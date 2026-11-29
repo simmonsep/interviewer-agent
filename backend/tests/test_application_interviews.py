@@ -15,6 +15,77 @@ def post(c,path,b,key=None):return c.post(path,json=b,headers={'Idempotency-Key'
 def stop(c,g,s):return c.post(base(g)+f"/interviews/{s['id']}/stop",json={'expected_version':s['version']}).json()
 def getapp(c,g,a):return c.get(url(g)+'/'+a['id']).json()
 
+
+@pytest.mark.parametrize('use_resume',[True,False])
+def test_review_actions_keep_the_original_target_and_material_after_goal_change(context,worker_settings,pg_settings,use_resume):
+    from interview_agent.contracts.operations import QueueMessage
+    from interview_agent.interviews.repository import InterviewRepository
+    from interview_agent.interviews.worker import worker_for
+    from test_position_bindings import manual
+    from test_worker import resources
+
+    c,g=context
+    prefix=base(g)
+    assert source(c,g).status_code==201
+    draft=post(c,prefix+'/materials/resume-imports',{'expected_version':1,'expected_revision':1}).json()
+    saved=manual(c,g).json()
+    assert post(c,prefix+'/selection',{'expected_version':1,'snapshot_id':saved['snapshot_id'],
+        'run_id':saved['runs'][0]['id'],'acknowledge_unknown':True}).status_code==200
+
+    async def advance(session):
+        async with resources(worker_settings) as (old,queue):
+            async with old.pool.connection() as conn:
+                r=await (await conn.execute(
+                    "SELECT id,job_id,goal_version FROM app.career_interview_runs "
+                    "WHERE session_id=%s AND status='PENDING'",(session['id'],))).fetchone()
+            await queue.publish(QueueMessage(operation_id=str(r['id']),job_id=str(r['job_id']),
+                                             resource_version=r['goal_version']))
+            assert await worker_for(InterviewRepository(old.pool),queue,provider='scripted').once()
+
+    s=create(c,g,max_questions=1,use_resume=use_resume,allow_project_questions=False).json()
+    link=f"{prefix}/interviews/{s['id']}/application-draft"
+    assert post(c,link,{}).status_code==404
+    arun(advance(s));s=view(c,g,s)
+    assert answer(c,g,s,'不知道，只加volatile。').status_code==202
+    arun(advance(s));s=view(c,g,s)
+    assert s['status']=='COMPLETED'
+    [item]=s['report']['retest']
+    assert post(c,prefix+'/messages',{'expected_version':1,'message':'切换到新的 AI 方向',
+        'conditions':{'direction':'AI 应用开发'},'jd_text':'新 JD 需要构建 Agent。'}).status_code==202
+
+    key=uuid4().hex
+    created=post(c,link,{},key)
+    assert created.status_code==201,created.text
+    app=created.json()
+    assert app['status']=='DRAFT' and app['events']==[]
+    assert app['package']['source_session_id']==s['id']
+    assert app['package']['target']==s['target']
+    assert app['package']['material'].get('id')==(draft['draft_id'] if use_resume else None)
+    assert app['training_sessions'][0]['id']==s['id']
+    observation=app['training_observations'][0]
+    assert observation['answer_id']==item['answer_id']
+    assert observation['binding']['origin']=='pre_application_review'
+    assert post(c,link,{},key).json()['id']==app['id']
+    assert post(c,link,{}).json()['id']==app['id']
+
+    focused=post(c,prefix+'/interviews',{'expected_version':2,'mode':'coaching',
+        'focus_session_id':s['id'],'focus_observation_id':item['observation_id']}).json()
+    assert focused['target']==s['target'] and focused['draft_id'] is None
+    assert focused['policy']['role']=='java-backend'
+    arun(advance(focused));focused=view(c,g,focused)
+    q=question(focused)['payload']
+    assert focused['run']['model_requests']==0
+    assert q['text']==item['question']
+    assert q['focus']['source_answer_id']==item['answer_id']
+    assert q['focus'].get('source_draft_id')==(draft['draft_id'] if use_resume else None)
+    assert stop(c,g,focused)['status']=='COMPLETED'
+    assert post(c,prefix+f"/interview-memory/{item['observation_id']}/retract",
+                {'reason':'已撤回该观察'}).status_code==200
+    assert not getapp(c,g,app)['training_observations']
+    refused=post(c,prefix+'/interviews',{'expected_version':2,'mode':'coaching',
+        'focus_session_id':s['id'],'focus_observation_id':item['observation_id']})
+    assert refused.status_code==409 and refused.json()['code']=='focus_observation_not_retestable'
+
 def test_historical_package_project_question_and_completed_feedback(context,worker_settings,pg_settings):
     c,g=context;src=source(c,g).json();r=analyze(c,g,worker_settings);confirm(c,g,r)
     a=application(c,g,source_id=src['source_id'],expected_material_revision=2)
@@ -38,6 +109,9 @@ def test_historical_package_project_question_and_completed_feedback(context,work
     assert hidden['training_sessions'][0]['binding']['interview_round']=='一面'
     answer(c,g,s);arun(process(worker_settings));s=view(c,g,s);assert s['status']=='COMPLETED'
     v=getapp(c,g,a);assert len(v['training_observations'])==2 and v['status']=='SUBMITTED'
+    existing=post(c,base(g)+f"/interviews/{s['id']}/application-draft",{})
+    assert existing.status_code==200 and existing.json()['id']==a['id']
+    assert existing.json()['version']==v['version'] and existing.json()['package']==original
     assert all(o['binding']['package_sha256']==s['application']['package_sha256'] for o in v['training_observations'])
     assert all(h['verification']=='training_observation_not_rejection_cause' and h['origin']=='scripted_protocol' for h in v['review']['training_hypotheses'])
     assert any(x['kind']=='retest_topic' and 'session:'+s['id'] in x['evidence_refs'] for x in v['review']['actions'])

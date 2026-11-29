@@ -34,7 +34,8 @@ interface Props {
  openSessionId?:string|null;
  onOpenHandled?:()=>void;
  /** F07Z-142: after a session ends the same page can hand over to the next step (applications). */
- onOpenApplications?:()=>void;
+ onOpenApplications?:(applicationId?:string)=>void;
+ onOpenWiki?:()=>void;
  /** F07Z-150: the shell owns navigation, so history rows use the same route as everything else. */
  onOpenSession?:(id:string)=>void;
  /** F07Z-143: the confirmed target name (job title when one is selected), shown on the review. */
@@ -147,6 +148,8 @@ function interviewError(error:unknown):string{
    idempotency_conflict:'同一幂等键已用于不同请求，请刷新页面后重新操作。',
    interview_in_progress:'该目标已有进行中的面试，请从历史记录打开原场次。',
    interview_session_limit:'该目标的面试场次已达上限。',
+   focus_observation_not_retestable:'这条观察已撤回或已不适合复测。可以查看更新后的复盘。',
+   focus_source_role_changed:'这道复测题属于原场的岗位方向，请从原复盘重新打开。',
    question_bank_disabled:'该题库已停用，请重新选择已启用题库。',
    question_bank_role_not_supported:'该题库没有适用于 AI 应用岗位的题目。',
    idempotency_key_required:'请求缺少有效的幂等键，请刷新页面重试。',
@@ -166,7 +169,7 @@ function bankLabel(bank:BankSummary):string{
  return `${bank.name} · v${bank.version} · ${bank.origin==='builtin'?'内置':'私有'} · ${bank.item_count} 题`;
 }
 
-export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,onGoalRefresh,variant='web',agentMode='interview',onAgentModeChange,assessmentMode='scripted',onContext,openSessionId,onOpenHandled,onOpenApplications,onOpenSession,goalTitle,hasSelectedJob,jobKeyPoints}:Props){
+export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,onGoalRefresh,variant='web',agentMode='interview',onAgentModeChange,assessmentMode='scripted',onContext,openSessionId,onOpenHandled,onOpenApplications,onOpenWiki,onOpenSession,goalTitle,hasSelectedJob,jobKeyPoints}:Props){
  const desktop=variant==='desktop';
  const base=`/api/career-goals/${goalId}/interviews`;
  const storageKey=`${storagePrefix(userId)}${goalId}`;
@@ -376,7 +379,7 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
   const gen=++epoch.current;
   // F07Z-165 A: the server re-checks the source observation and freezes the question text.
   const body={expected_version:goalRef.current.version,role:state.policy.role,mode:'coaching',
-   max_questions:2,duration_seconds:3600,
+   max_questions:2,duration_seconds:3600,use_resume:false,
    question_banks:state.question_banks.map(bank=>({bank_id:bank.bank_id,version:bank.version})),
    focus_session_id:state.id,focus_observation_id:item.observationId};
   const command:Command={kind:'create',url:base,key:crypto.randomUUID(),body};
@@ -384,6 +387,34 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
   const ok=await runCommand(command,gen);
   if(ok)setNotice('已按这条建议开一场定向陪练；首题就是建议题，作答记在新场，不改原场记录。');
   lock.current=false;setBusy(false);
+ }
+ async function openApplicationFromReview(){
+  if(!onOpenApplications)return;
+  const state=current.current;
+  if(!state||state.status!=='COMPLETED'||(!state.application?.id&&state.target?.kind!=='selected_job')){
+   onOpenApplications();return;
+  }
+  if(lock.current)return;
+  lock.current=true;setBusy(true);setError('');setErrorDetail(null);
+  const gen=epoch.current;
+  try{
+   const value=await post<{id:string}>(`${base}/${state.id}/application-draft`,{},`review-application-${state.id}`);
+   notifyDataChanged('application');
+   if(gen===epoch.current)onOpenApplications(value.id);
+  }catch(e){
+   if(gen!==epoch.current)return;
+   if(e instanceof ApiError&&e.status===401)onAuthLost();
+   else{
+    const messages:Record<string,string>={
+     application_review_job_details_missing:'本场岗位缺少公司或职位信息。可在申请跟踪中核对并补充。',
+     application_review_material_unavailable:'本场简历版本已不可用。请核对材料后再建立申请。',
+     application_review_source_unavailable:'本场复盘已不可用，请刷新记录。',
+     goal_cancelled:'当前目标已结束，申请档案只读。',
+    };
+    const message=e instanceof ApiError?messages[e.code]:undefined;
+    setError(message??interviewError(e));setErrorDetail(errorDetailOf(e));
+   }
+  }finally{lock.current=false;setBusy(false);}
  }
  async function submit(event:FormEvent){
   event.preventDefault();
@@ -629,6 +660,13 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
   void openSession(openSessionId).then(()=>onOpenHandled?.());
  },[desktop,openSessionId]);
  const report=session?.report??null;
+ const jdCoverage=report?.jd_coverage??[];
+ const coreCoverage=jdCoverage.filter(item=>item.importance==='core');
+ const countedCoverage=coreCoverage.length?coreCoverage:jdCoverage;
+ const importanceLabels={core:'核心',standard:'相关',optional:'加分／可选'};
+ const canReviewWiki=session?.status==='COMPLETED'&&Boolean(
+  report?.experience_references?.length||report?.public_references?.length||
+  report?.jd_coverage?.some(item=>item.planned_sources.includes('public_experience')));
  // F07Z-148: a finished session invalidates the rail badge, the workbench progress and the
  // recent-session list. One event, no full reload, no duplicated state.
  useEffect(()=>{
@@ -636,7 +674,9 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
  },[session?.id,session?.status]);
  // F07Z-143: the review view model. Pure derivation from the session; this panel still owns
  // polling, submission and the pending-command state machine.
- const review=session?getInterviewReviewPresentation({session,goalTitle:goalTitle??null,hasSelectedJob}):null;
+ const review=session?getInterviewReviewPresentation({session,
+  goalTitle:session.application?.title??session.target?.title??session.target?.direction??
+   (session.target?.kind==='user_jd'?'按 JD 准备的面试':goalTitle??null),hasSelectedJob}):null;
  // F07Z-67: an open session's own mode wins. Otherwise opening a 陪练 session from history
  // while the shell's last choice was 实战 would show the wrong agent on that session.
  const sessionMode:('interview'|'coaching'|null)=session?(session.policy.mode==='coaching'?'coaching':'interview'):null;
@@ -755,6 +795,8 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
     用哪一条由面试官判断，不会因为库里没有合适题而停止。</p>}
   {question&&!terminal&&<><span className="eyebrow">当前题 · {session.events.filter(e=>e.kind==='question').length}/{session.policy.max_questions}</span>
     <h2 className="interview-question" data-testid="interview-question">{questionText(question)}</h2>
+    {(question.payload as QuestionPayload).source==='answer_followup'&&
+     <p className="fine-print" data-testid="interview-adaptive-followup">依据上一答追问 · 无已核验参考答案</p>}
     {(question.payload as QuestionPayload).source==='jd_generated'&&
      <p className="fine-print" data-testid="interview-generated-source">{(question.payload as QuestionPayload).generated?.target_kind==='direction'
       ?'岗位方向练习题':'按 JD 生成'} · 无已核验参考答案</p>}
@@ -767,33 +809,39 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
    {session.status==='FAILED'&&<p className="error">本场失败：{runErrorLabel[session.run?.error_code??'']??session.run?.error_code??'后台任务未完成'}。已保存的记录仍可回读。</p>}
    {terminal&&Boolean(report?.generated_questions)&&
     <p className="fine-print" data-testid="review-generated-count">本场实际使用 {report?.generated_questions} 道按岗位生成的题。</p>}
+   {terminal&&Boolean(report?.adaptive_followup_count)&&
+    <p className="fine-print">本场依据回答临场追问 {report?.adaptive_followup_count} 次。</p>}
    {terminal&&Boolean(report?.wiki_questions)&&
     <p className="fine-print" data-testid="review-wiki-count">本场从 Wiki 复用了 {report?.wiki_questions} 个提问回合。</p>}
-   {terminal&&report?.jd_coverage&&report.jd_coverage.length>0&&
+   {terminal&&jdCoverage.length>0&&
     <details className="d-card" data-testid="review-jd-coverage">
-     <summary>岗位考点 · 问到 {report.jd_coverage.filter(item=>item.asked_count>0).length}/{report.jd_coverage.length} 项</summary>
-     <ul>{report.jd_coverage.map(item=><li key={item.id}>{item.quote} · {
+     <summary>{coreCoverage.length?'岗位核心考点':'岗位考点'} · 问到 {countedCoverage.filter(item=>item.asked_count>0).length}/{countedCoverage.length} 项</summary>
+     <ul>{jdCoverage.map(item=><li key={item.id}>{item.importance&&`${importanceLabels[item.importance]} · `}{item.quote} · {
       item.asked_count>0?`问到 ${item.asked_count} 次`:item.planned_sources.length?'有候选，未问到':'未匹配候选'
      }</li>)}</ul>
     </details>}
-   {terminal&&Boolean(report?.public_references?.length)&&
-    <details className="d-card" data-testid="review-public-references">
-     <summary>本场题目引用的官方资料</summary>
-     {report?.public_references?.map(item=><div key={item.id+item.question_title}>
-      <p>{item.question_title} · <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a></p>
-      <blockquote>{item.quote}</blockquote>
+   {terminal&&report?.imported_experience&&
+    <details className="d-card" data-testid="review-imported-experience">
+     <summary>本场面经 · 实际问到 {report.imported_experience.questions.length} 道</summary>
+     <p>{report.imported_experience.label} · 准备时选入 {report.imported_experience.selected_questions} 道候选</p>
+     {report.imported_experience.questions.length===0&&<p>本场没有问到所选面经的题目。</p>}
+     {report.imported_experience.questions.map(item=><div key={item.question_event_id}>
+      <p>{item.question}</p><blockquote>{item.quote}</blockquote>
      </div>)}
     </details>}
-   {terminal&&Boolean(report?.experience_references?.length)&&
-    <details className="d-card" data-testid="review-experience-references">
-     <summary>本场题目参考的公开面经</summary>
-     {report?.experience_references?.map(item=><div key={item.id+item.question_title}>
-      <p>{item.question_title} · <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a></p>
-      <blockquote>{item.quote}</blockquote>
+   {terminal&&report?.saved_experience&&
+    <details className="d-card" data-testid="review-saved-experience">
+     <summary>已保存的面经 · 实际问到 {report.saved_experience.questions.length} 道</summary>
+     <p>本场匹配到 {report.saved_experience.candidate_count} 道候选。</p>
+     {report.saved_experience.questions.map(item=><div key={item.question_event_id}>
+      <p>{item.question}{item.wording==='user_edited'?'（已编辑）':''}</p><blockquote>{item.quote}</blockquote>
      </div>)}
     </details>}
+   {onOpenWiki&&canReviewWiki&&<div className="d-set-actions">
+    <button className="secondary" type="button" onClick={onOpenWiki}>查看面试 Wiki</button>
+   </div>}
    {terminal&&review&&<InterviewReview review={review} busy={busy} desktop={desktop}
-    onOpenApplications={desktop?onOpenApplications:undefined} onStartAnother={startAnother}
+    onOpenApplications={desktop&&onOpenApplications?()=>void openApplicationFromReview():undefined} onStartAnother={startAnother}
     onStartRetest={startFocus}
     onRefresh={()=>void refresh().catch(()=>{})}/>}
    </div>

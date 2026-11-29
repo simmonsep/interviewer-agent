@@ -1,8 +1,9 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useImperativeHandle,useRef,useState,type Ref} from 'react';
 import {api,post,ApiError,describeError} from './api.ts';
 import {notifyDataChanged} from './dataEvents.ts';
 import {getPositionBrief} from './positionBrief.ts';
 import {PositionBriefCard} from './PositionBriefCard.tsx';
+import type {ResearchProgress} from './workbenchCopy.ts';
 
 interface Check{field:string;status:string;hard:boolean;source_path:string;source_quote:string|null;user_ref:{goal_version:number;field:string;value:unknown};note:string}
 interface Match{snapshot_id:string;outcome:string;checks:Check[];agent_reviewed:boolean}
@@ -30,7 +31,8 @@ function claimValue(field:string,value:unknown){
  }if(field==='recruitment')return ({intern:'实习',campus:'应届校招',experienced:'社会招聘',unknown:'尚未确认'}[String(value)]??String(value));if(Array.isArray(value))return value.length?value.join('、'):'未声明';return typeof value==='object'?JSON.stringify(value):String(value);}
 
 export interface ResearchSelection{snapshotId:string;title:string;company:string|null;sourceId:string}
-export function JobResearchPanel({userId,goalId,version,jdText,direction,cancelled,goalStatus,automatic,onGoalRefresh,onAuthLost,onSelection,applicationIntent,onOpenApplications}:{
+export interface ResearchCommands{searchSuggested:(keyword:string)=>void}
+export function JobResearchPanel({userId,goalId,version,jdText,direction,cancelled,goalStatus,automatic,onGoalRefresh,onAuthLost,onSelection,applicationIntent,onOpenApplications,onResearchProgress,commandsRef,onPrepareSelected,onOpenMaterials,onResumePreparation}:{
  userId:string;goalId:string;version:number;jdText:string;direction:string;cancelled:boolean;goalStatus:string;automatic:boolean;
  onGoalRefresh:()=>void;onAuthLost:()=>void;
  /** The selected job is owned by the server; this only mirrors it into the shell context bar. */
@@ -39,6 +41,11 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
  applicationIntent?:boolean;
  /** F07Z-145: after a selection, offer the hand-off explicitly - never navigate on our own. */
  onOpenApplications?:()=>void;
+ onResearchProgress?:(value:ResearchProgress)=>void;
+ commandsRef?:Ref<ResearchCommands>;
+ onPrepareSelected?:(snapshotId:string,useResume:boolean)=>void;
+ onOpenMaterials?:()=>void;
+ onResumePreparation?:()=>void;
 }){
  const storageKey=`py-career:${userId}:research:${goalId}:${version}`;
  const [view,setView]=useState<View|null>(null),[keyword,setKeyword]=useState(direction),[source,setSource]=useState('tme-campus'),[jobId,setJobId]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -76,9 +83,9 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
  useEffect(()=>{void refresh();},[goalStatus]);
  const active=view?.runs.some(r=>!r.stale&&['PENDING','RUNNING'].includes(r.status))??false;
  useEffect(()=>{if(!active)return;const timer=setInterval(()=>void refresh(),1000);return()=>clearInterval(timer);},[active]);
- async function submit(kind:'search'|'detail'|'import_jd'){
+ async function submit(kind:'search'|'detail'|'import_jd',suggestedKeyword?:string){
   if(lock.current)return;lock.current=true;setBusy(true);setError('');
-  const body={expected_version:version,kind,source_id:kind==='import_jd'?'tme-campus':source,keyword:kind==='search'?keyword:'',job_id:kind==='detail'?jobId:''};
+  const body={expected_version:version,kind,source_id:kind==='import_jd'||suggestedKeyword?'tme-campus':source,keyword:kind==='search'?(suggestedKeyword??keyword):'',job_id:kind==='detail'?jobId:''};
   if(!pending.current||JSON.stringify(pending.current.body)!==JSON.stringify(body))pending.current={key:crypto.randomUUID(),body};
   sessionStorage.setItem(storageKey,JSON.stringify(pending.current));
   const n=++sequence.current;
@@ -150,6 +157,20 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
  const items=(view?.items??[]).filter(x=>x.run_id===currentRun?.id
    ||(x.source_id==='user-jd'&&x.current_snapshot_id===x.snapshot_id))
   .filter(x=>{if(seen.has(x.snapshot_id))return false;seen.add(x.snapshot_id);return true;});
+ const hasChoices=items.some(item=>item.included
+   &&view?.runs.find(run=>run.id===item.run_id)?.result?.matches?.some(match=>
+      match.snapshot_id===item.snapshot_id&&match.outcome!=='excluded'));
+ const loaded=view!==null;
+ useEffect(()=>{
+  if(loaded)onResearchProgress?.({goalId,version,status:currentRun?.status??null,hasChoices,
+                                delegated:currentRun?.mode==='agent'});
+ },[loaded,goalId,version,currentRun?.status,currentRun?.mode,hasChoices,onResearchProgress]);
+ useImperativeHandle(commandsRef,()=>({searchSuggested(value){
+  if(!value.trim()||busy||active||cancelled)return;
+  setSource('tme-campus');
+  setKeyword(value);
+  void submit('search',value);
+ }}));
  const executed=currentRun?.result?.executed_request??(currentRun?.mode==='agent'?null:currentRun?.request);
  // F07Z-151: the brief always describes the SELECTED position, not whichever card is on screen.
  const briefItem=view?.selected?items.find(item=>item.snapshot_id===view.selected?.snapshot_id):undefined;
@@ -158,11 +179,24 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
   ?briefRun?.result?.matches?.find(match=>match.snapshot_id===briefItem.snapshot_id)??null
   :null;
  const brief=briefItem?getPositionBrief({item:briefItem,match:briefMatch}):null;
+ const selectedSnapshotId=view?.selected?.snapshot_id;
  const disabled=busy||active||cancelled||(automatic&&['PENDING','RUNNING'].includes(goalStatus))||(view?.runs.some(r=>!r.stale&&r.status==='WAITING_CREDENTIALS')??false);
  return <section className="card job-research" aria-label="岗位来源与列表">
   <h2>岗位来源与列表</h2><p>先读取真实岗位，再比较要求。当前支持腾讯音乐关键词首屏最多5条，或按两来源的岗位ID读取详情；覆盖范围有限，在招状态待核验。</p>
   {view?.selected&&<p className="notice" role="status">已选择岗位用于后续准备；这不是投递或资格认证。该目标版本的选择已保存，修改目标后可重新选择。</p>}
   {brief&&<PositionBriefCard brief={brief}/>}
+  {selectedSnapshotId&&!applicationIntent&&!cancelled&&onPrepareSelected&&<div className="d-set-actions" data-testid="selected-job-next">
+   {onResumePreparation
+    ?<button type="button" className="primary" onClick={onResumePreparation}>继续本场准备或面试</button>
+    :<>
+     <button type="button" className="primary" data-testid="selected-job-prepare"
+      onClick={()=>onPrepareSelected(selectedSnapshotId,true)}>按此岗位准备面试</button>
+     <button type="button" className="text-button" data-testid="selected-job-prepare-no-resume"
+      onClick={()=>onPrepareSelected(selectedSnapshotId,false)}>不带简历准备</button>
+     {onOpenMaterials&&<button type="button" className="text-button" data-testid="selected-job-open-materials"
+      onClick={onOpenMaterials}>整理这个岗位的简历</button>}
+    </>}
+  </div>}
   {view?.selected&&applicationIntent&&onOpenApplications&&<div className="notice d-position-next" role="status"
    data-testid="position-to-application">
    <strong>岗位已选定</strong>

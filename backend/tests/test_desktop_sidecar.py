@@ -15,6 +15,7 @@ from interview_agent.desktop import sidecar
     ('interview-prep', 'interview_agent.interview_prep.worker'),
     ('materials', 'interview_agent.materials.worker'),
     ('career', 'interview_agent.career.worker'),
+    ('research', 'interview_agent.career.research_worker'),
 ])
 def test_each_worker_kind_starts_its_own_module(kind, module, monkeypatch):
     target = importlib.import_module(module)

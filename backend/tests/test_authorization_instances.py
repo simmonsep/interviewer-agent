@@ -13,7 +13,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from interview_agent.api.app import create_app
-from interview_agent.billing.config import default_policy
+from interview_agent.interviews.billing import default_interview_policy
 from test_postgres import pg_settings, query, signup  # noqa: F401  (fixtures re-exported)
 
 
@@ -195,7 +195,7 @@ def test_legacy_callers_keep_the_deterministic_id(pg_settings, tmp_path, monkeyp
         with client_for_model(pg_settings[0], model) as client:
             client.headers['Origin'] = pg_settings[0].origin
             signup(client)
-            policy = default_policy().with_model_settings(
+            policy = default_interview_policy().with_model_settings(
                 {'base_url': 'https://api.deepseek.com', 'model': 'deepseek-chat'})
             legacy = f'desktop-live-{policy.digest[:10]}-500'
             created.append(legacy)

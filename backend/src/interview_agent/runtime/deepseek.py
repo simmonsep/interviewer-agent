@@ -118,6 +118,15 @@ def provider_output_failure(value):
     return "invalid_provider_tool_calls", diagnostics
 
 
+class PayloadTooLarge(BillingUnavailable):
+    """The encoded request was rejected before reserving or sending anything."""
+
+    def __init__(self, request_bytes, limit_bytes):
+        super().__init__("model_payload_rejected")
+        self.request_bytes = request_bytes
+        self.limit_bytes = limit_bytes
+
+
 class BudgetedTransport(httpx.AsyncBaseTransport):
     def __init__(self, inner, ledger, claim, context, tracer=None):
         self.inner, self.ledger, self.claim, self.context = inner, ledger, claim, context
@@ -151,6 +160,11 @@ class BudgetedTransport(httpx.AsyncBaseTransport):
             self.failure_code = "model_payload_rejected"
             _dump_rejection(request, body, payload, checks, policy.max_payload_bytes)
             span.fail(self.failure_code)
+            span.end()
+            if checks.get("within_bytes") is False and all(
+                passed for name, passed in checks.items() if name != "within_bytes"
+            ):
+                raise PayloadTooLarge(len(body), policy.max_payload_bytes)
             raise BillingUnavailable(self.failure_code)
         call_id = None
         response = None

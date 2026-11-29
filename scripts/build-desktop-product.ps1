@@ -8,7 +8,7 @@
 #
 # The result is a self-contained directory that can be copied outside the source tree:
 #   <dest>/interview-desktop-probe.exe   host (window, startup, sidecar supervision)
-#   <dest>/sidecar/                      frozen Python (API + 4 Workers)
+#   <dest>/sidecar/                      frozen Python (API + 5 Workers)
 #   <dest>/sidecar/web/                  built desktop frontend served by that API
 #   <dest>/settings/                     external api.json / worker.json (not bundled)
 #   <dest>/README.txt                    how to configure and run
@@ -159,13 +159,13 @@ The executable finds ./sidecar and ./settings relative to itself, independent of
 working directory, so the folder can be copied anywhere outside the source tree.
 Put api.json and worker.json in ./settings (or point INTERVIEW_DESKTOP_CONFIG_DIR at
 another directory). Only test-database, scripted-provider configuration is accepted.
-The host starts the local API plus four Workers - interview, interview-prep, materials and
-career (coordinator) - which is why five interview-sidecar processes appear in the process
+The host starts the local API plus five Workers - interview, interview-prep, materials,
+career (coordinator) and research - which is why six interview-sidecar processes appear in the process
 list (src-tauri/src/main.rs start_workers). It then opens the workbench served by that same
 API at http://127.0.0.1:3100.
 Closing the window stops only the processes it started; a port already in use by
 another program is reported, never adopted.
-All four Workers run with the free scripted protocol provider. No live model is
+Workers start with the free scripted protocol provider. No live model is
 started by this program, and no model request is made unless you configure one
 yourself in ./settings/model.json.
 Logs and state: ./run-data. The local frontend can no longer be served by Vite in this

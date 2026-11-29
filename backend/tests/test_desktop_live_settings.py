@@ -6,13 +6,14 @@ saving never activates by itself.
 """
 import asyncio
 import json
+import sys
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
 from interview_agent.api.app import create_app
 from interview_agent.billing.config import default_policy
-from interview_agent.interviews.billing import InterviewPolicy
+from interview_agent.interviews.billing import InterviewPolicy, default_interview_policy
 from test_postgres import pg_settings, query, signup  # noqa: F401  (fixtures re-exported)
 
 PASSWORD = 'Synthetic-live-9f3a2b7c1d'
@@ -28,6 +29,31 @@ def test_embedded_default_policy_matches_the_config_file(project_root):
     """The frozen desktop has no configs/ directory; the embedded copy must not drift."""
     assert default_policy().digest == InterviewPolicy.load(
         project_root / 'configs/ja05-deepseek-flash.json').digest
+
+
+def test_live_interview_policy_uses_the_wider_body_limit():
+    """12/20-round sessions carry more topics, so the interview authorization is 64 KiB."""
+    policy = default_interview_policy()
+    assert policy.max_payload_bytes == 65536
+    assert policy.digest != default_policy().digest
+
+
+def test_manual_worker_uses_shared_default_unless_policy_is_explicit(monkeypatch, project_root):
+    from interview_agent.interviews import worker
+
+    policies = []
+
+    async def capture(args):
+        policies.append(args.policy)
+
+    monkeypatch.setattr(worker, 'run', capture)
+    command = ['worker', '--config', 'example.json', '--provider', 'live']
+    monkeypatch.setattr(sys, 'argv', command)
+    worker.main()
+    legacy = project_root / 'configs/ja05-deepseek-flash.json'
+    monkeypatch.setattr(sys, 'argv', [*command, '--policy', str(legacy)])
+    worker.main()
+    assert policies == [None, legacy]
 
 
 def test_enabling_live_creates_a_capped_authorization(pg_settings, tmp_path, monkeypatch):
@@ -54,7 +80,7 @@ def test_enabling_live_creates_a_capped_authorization(pg_settings, tmp_path, mon
             row = query(pg_settings[1],
                         'SELECT policy_hash,max_nano FROM app.model_authorizations WHERE id=%s',
                         (authorization,))[0]
-            expected = default_policy().with_model_settings(
+            expected = default_interview_policy().with_model_settings(
                 {'base_url': 'https://api.deepseek.com', 'model': 'deepseek-chat'})
             assert row['policy_hash'] == expected.digest
             assert row['max_nano'] == 500_000_000

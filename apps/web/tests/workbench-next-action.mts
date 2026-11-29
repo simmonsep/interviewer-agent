@@ -59,6 +59,9 @@ try {
 
   // ---------------------------------------------------------------- 2. create the goal (scripted, 0 cost)
   await page.locator('textarea[aria-label="求职意向或补充说明"]').fill('研二，想在上海找 AI 应用 / Agent 开发实习。');
+  // Keep this test on the save-JD path. A missing direction without a JD now has a
+  // different, explicit clarification hand-off covered by workbench-research-handoff.
+  await page.getByRole('textbox',{name:'职位说明 JD',exact:true}).fill('岗位职责是开发 Python Agent 和工具调用服务。');
   const typed = await page.evaluate(() => {
     const pane = document.querySelector('.desktop-pane') as HTMLElement;
     return [...pane.querySelectorAll('button.primary')].filter(button => !(button as HTMLButtonElement).disabled).length;

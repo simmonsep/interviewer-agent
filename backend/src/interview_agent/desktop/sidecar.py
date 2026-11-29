@@ -109,6 +109,8 @@ def worker(kind, config, provider, authorization=None, credentials=None, policy=
         from interview_agent.interview_prep import worker as target
     elif kind == 'career':
         from interview_agent.career import worker as target
+    elif kind == 'research':
+        from interview_agent.career import research_worker as target
     else:
         from interview_agent.materials import worker as target
     asyncio.run(target.run(args), loop_factory=selector_loop)
@@ -138,7 +140,7 @@ def main():
     check.add_argument('--allow-live', action='store_true')
     worker_cmd = commands.add_parser('worker')
     worker_cmd.add_argument('--config', required=True)
-    worker_cmd.add_argument('--kind', choices=['interview', 'interview-prep', 'materials', 'career'], required=True)
+    worker_cmd.add_argument('--kind', choices=['interview', 'interview-prep', 'materials', 'career', 'research'], required=True)
     worker_cmd.add_argument('--provider', choices=['disabled', 'scripted', 'live'], default='scripted')
     # F07Z-62: live is explicit and capped; `vault` means Windows Credential Manager.
     worker_cmd.add_argument('--authorization')

@@ -254,4 +254,64 @@ def test_budget_refusal_waits_for_the_payload_check_not_the_other_way_round():
     asyncio.run(scenario())
     assert not sent
 
+def test_interview_body_limit_can_expand_without_expanding_the_cost_caps():
+    import asyncio
+    import httpx
+    from pydantic import ValidationError
+    from interview_agent.billing.config import LivePolicy
+    from interview_agent.interviews.billing import InterviewPolicy
+    from interview_agent.runtime.deepseek import BudgetedTransport, PayloadTooLarge
+
+    standard = _policy()
+    raw = standard.model_dump()
+    wider = InterviewPolicy.model_validate({**raw, 'max_payload_bytes': 65536})
+    assert wider.digest != standard.digest
+    assert wider.reservation_nano == standard.reservation_nano
+    assert {k: v for k, v in wider.model_dump().items() if k != 'max_payload_bytes'} == {
+        k: v for k, v in raw.items() if k != 'max_payload_bytes'
+    }
+    with pytest.raises(ValidationError):
+        LivePolicy.model_validate(wider.model_dump())
+    with pytest.raises(ValidationError):
+        InterviewPolicy.model_validate({**raw, 'max_payload_bytes': 131072})
+
+    class Ledger:
+        def __init__(self, policy):
+            self.policy = policy
+            self.reserved = []
+
+        async def reserve(self, claim, context, payload_hash, payload_bytes):
+            self.reserved.append(payload_bytes)
+            return 'offline-call'
+
+        async def settle(self, *args, **kwargs):
+            return True
+
+    sent = []
+
+    def handle(request):
+        sent.append(len(request.content))
+        return httpx.Response(200, json={'usage': {}})
+
+    async def scenario():
+        encoded = _request(standard).content
+        body = encoded.ljust(34766)
+        original_ledger = Ledger(standard)
+        expanded_ledger = Ledger(wider)
+        original = BudgetedTransport(httpx.MockTransport(handle), original_ledger, None, {})
+        expanded = BudgetedTransport(httpx.MockTransport(handle), expanded_ledger, None, {})
+        try:
+            with pytest.raises(PayloadTooLarge):
+                await original.handle_async_request(_request(standard, body_bytes=body))
+            assert not original_ledger.reserved and not sent
+            await expanded.handle_async_request(_request(wider, body_bytes=body))
+            with pytest.raises(PayloadTooLarge):
+                await expanded.handle_async_request(_request(wider, body_bytes=encoded.ljust(65537)))
+            assert expanded_ledger.reserved == sent == [34766]
+        finally:
+            await original.aclose()
+            await expanded.aclose()
+
+    asyncio.run(scenario())
+
 

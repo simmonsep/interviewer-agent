@@ -2,7 +2,7 @@
 
 The question is narrow: can a conservative early-stop rule remove model calls on provably
 unproductive rounds while leaving every legal sample successful? The samples are frozen scripted
-sequences through the real graph (same tools, same validation, same four-round ceiling).
+sequences through the real graph (same tools, same validation, same five-round ceiling).
 """
 import asyncio
 
@@ -37,15 +37,15 @@ def test_repeated_identical_reads_are_visible_in_the_diagnostic():
     with pytest.raises(InterviewFailure, match='interview_model_limit') as caught:
         asyncio.run(interview(scope, provider, asyncio.Event()))
     progress = caught.value.diagnostic['progress']
-    assert progress['rounds'] == 4
-    assert progress['read_rounds'] == 3
+    assert progress['rounds'] == 5
+    assert progress['read_rounds'] == 4
     assert progress['new_evidence_rounds'] == 1          # only the first read was new
-    assert progress['repeated_read_rounds'] == 2        # rounds 3 and 4 repeated round 2
+    assert progress['repeated_read_rounds'] == 3        # rounds 3 through 5 repeated round 2
     assert would_stop_early(progress) is True
 
 
-def test_the_rule_cannot_save_a_call_inside_the_four_round_ceiling():
-    """The rule needs two repeats; with the scope read first, those land on round four."""
+def test_two_repeated_reads_only_become_visible_at_round_four():
+    """Counting the saved round measures the heuristic without actually stopping the graph."""
     scope = mixed()
     topic_id = scope['pack']['topic_order'][0]
     provider = RepeatedReads(topic_id)
@@ -56,10 +56,10 @@ def test_the_rule_cannot_save_a_call_inside_the_four_round_ceiling():
                      if entry.get('tool') == 'read_topics' and entry.get('new_topics') == 0]
     stop_round = repeat_rounds[1] if len(repeat_rounds) > 1 else None
     assert stop_round == 4
-    assert max(0, 4 - stop_round) == 0
+    assert caught.value.diagnostic['model_rounds'] - stop_round == 1
 
 
-def test_the_legal_fourth_round_correction_is_not_no_progress():
+def test_the_same_rejection_across_three_submissions_is_a_stall_signal():
     scope = mixed()
     payload = project(scope).model_dump()
     payload['question_text'] = 'SYNTHETIC-PRIVATE-TEXT'   # rejected, then never reused
@@ -68,8 +68,8 @@ def test_the_legal_fourth_round_correction_is_not_no_progress():
         asyncio.run(interview(scope, provider, asyncio.Event()))
     progress = caught.value.diagnostic['progress']
     assert progress['candidate_produced'] is False
-    assert progress['identical_rejected_submissions'] == 1   # two submissions, both rejected
-    assert would_stop_early(progress) is False
+    assert progress['identical_rejected_submissions'] == 2
+    assert would_stop_early(progress) is True
 
 
 def test_a_successful_correction_reports_a_produced_candidate():

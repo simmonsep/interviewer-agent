@@ -9,6 +9,8 @@ from interview_agent.runtime.store import canonical
 
 AUTHORIZATION_ID = "py-mig-08-20261026-cny2"
 MAX_AUTHORIZED_NANO = 2_000_000_000
+DEFAULT_OPERATION_ATTEMPTS = 5
+MAX_OPERATION_ATTEMPTS = 12
 
 # The desktop has no external configs/ directory once frozen, so the same conservative
 # policy is embedded here. The values mirror configs/ja05-deepseek-flash.json; a test pins
@@ -27,7 +29,7 @@ DEFAULT_LIVE_POLICY = {
     # the first fuse. A later decision raised the per-round ceiling to 5 and the fuse to 72
     # (13 tasks x 5 + margin). The money cap below still bounds actual spending.
     "max_http_attempts": 72,
-    "max_operation_attempts": 5,
+    "max_operation_attempts": DEFAULT_OPERATION_ATTEMPTS,
     "timeout_seconds": 45,
     "input_miss_nano_cny_per_token": 2000,
     "input_hit_nano_cny_per_token": 40,
@@ -57,7 +59,7 @@ class LivePolicy(Contract):
     # plus two self-corrections still has to fit under one authorization.
     # The per-run ceiling is derived from the batch count (2 reads + batches + 4);
     # this field bounds it, and the monetary cap bounds spending.
-    max_operation_attempts: Annotated[int, Field(ge=1, le=12)]
+    max_operation_attempts: Annotated[int, Field(ge=1, le=MAX_OPERATION_ATTEMPTS)]
     timeout_seconds: Literal[45]
     input_miss_nano_cny_per_token: Literal[2000]
     input_hit_nano_cny_per_token: Literal[40]

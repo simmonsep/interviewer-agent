@@ -178,6 +178,15 @@ def test_the_live_planner_sends_no_response_format_field(project_root):
     assert "response_format" not in bodies[0] and bodies[0].get("tools")
 
 
+def test_generation_prompt_asks_for_one_question_per_uncovered_requirement():
+    """F07Z-193 review: the blind review found 4 of 12 core clauses had no generated question."""
+    from interview_agent.interview_prep.planning import GENERATION_PROMPT
+    assert 'must_cover=true' in GENERATION_PROMPT
+    assert '同一 target_requirement_id 最多一题' in GENERATION_PROMPT
+    assert '实现类要求' in GENERATION_PROMPT and '与评测类同等优先' in GENERATION_PROMPT
+    assert '纯软技能' in GENERATION_PROMPT and '应填写对应的 target_requirement_id' in GENERATION_PROMPT
+
+
 COMPLETION_USAGE = {"prompt_tokens": 40, "completion_tokens": 20, "total_tokens": 60,
                     "prompt_cache_hit_tokens": 0, "prompt_cache_miss_tokens": 40}
 
@@ -246,7 +255,7 @@ def test_empty_account_jd_questions_reach_the_frozen_session_and_report(
     from test_interview_repository import answer, process, question, view as session_view
 
     client, _, _uid = context
-    jd = "负责多轮 Agent 的会话恢复；工具执行；离线评测；多模态图像保真度。"
+    jd = "岗位职责\n负责多轮 Agent 的会话恢复；工具执行；离线评测；Python 异步取消；多模态图像保真度。"
     goal_response = post(client, "/api/career-goals/", {
         "message": "按 JD 练习完整面试", "jd_text": jd, "conditions": {"direction": "Agent 开发"}})
     assert goal_response.status_code == 202, goal_response.text
@@ -255,6 +264,7 @@ def test_empty_account_jd_questions_reach_the_frozen_session_and_report(
         "会话恢复": "服务重启后，如何让同一个会话继续等待人工输入？",
         "工具执行": "调用外部写入工具成功后进程崩溃，重放时如何避免重复写入？",
         "离线评测": "离线评测如何区分工具选错与工具执行失败？",
+        "Python 异步取消": "Python 中取消一个异步工具任务时，如何处理正在执行的子任务和资源清理？",
     }
     body = {
         "rationale": "准备题目：" + next(iter(prompts.values())),
@@ -267,12 +277,19 @@ def test_empty_account_jd_questions_reach_the_frozen_session_and_report(
     owner = pg_settings[1]
     prep = run_mock_plan(worker_settings, owner, client, goal, tmp_path,
                          json.dumps(body, ensure_ascii=False), requests=requests,
-                         role="ai-application", profile="full", use_resume=False)
+                         role="ai-application", profile="full", use_resume=False,
+                         preferred_topics=['Python', '离线评测'])
     assert prep["status"] == "WAITING_FOR_USER", prep["error_code"]
     assert len(requests) == 2
     delivered = [json.loads(m["content"]) for m in requests[1]["messages"] if m["role"] == "tool"]
     assert delivered[0]["jd_or_direction"] == jd and delivered[0]["existing_questions"]
-    assert len(delivered[0]["jd_requirements"]) == 4
+    assert len(delivered[0]["jd_requirements"]) == 5
+    assert delivered[0]['jd_preference_terms'] == ['Python', '离线评测']
+    assert {row['quote'] for row in delivered[0]['jd_requirements'] if row.get('user_preferred')} == {
+        'Python 异步取消', '离线评测',
+    }
+    assert all(row['must_cover'] == (row.get('importance') == 'core' and not row['planned_sources'])
+               for row in delivered[0]["jd_requirements"])
     assert prep["plan"]["generated_question_count"] == len(prompts)
     assert "generated_questions" not in prep["plan"]
     assert all(text not in json.dumps(prep, ensure_ascii=False) for text in prompts.values())
@@ -294,6 +311,7 @@ def test_empty_account_jd_questions_reach_the_frozen_session_and_report(
     first = question(session)["payload"]
     assert first["source"] == "jd_generated" and first["has_reference"] is False
     assert first["text"] in prompts.values() and first["topic_id"].startswith("g-")
+    assert first['generated']['target_quote'] in ('Python 异步取消', '离线评测')
     assert first["generated"]["target_quote"] in jd
     assert first["generated"]["target_kind"] == "user_jd"
     assert session_view(client, goal, session)["events"] == session["events"]
@@ -313,11 +331,89 @@ def test_empty_account_jd_questions_reach_the_frozen_session_and_report(
     assert session["report"]["questions"] >= 10
     coverage = {item["quote"]: item for item in session["report"]["jd_coverage"]}
     assert all(coverage[quote]["asked_count"] > 0 for quote in
-               ("负责多轮 Agent 的会话恢复", "工具执行", "离线评测"))
+               ("负责多轮 Agent 的会话恢复", "工具执行", "离线评测", "Python 异步取消"))
     assert coverage["多模态图像保真度"]["planned_sources"] == []
     assert coverage["多模态图像保真度"]["asked_count"] == 0
     assert session["observations"][0]["label"] == "inconclusive"
     assert "claimed-reference" not in json.dumps(session)
+
+
+@pytest.mark.parametrize('reply', ['了解，我在测试环境部署过。', '不太了解，也没用过。', None])
+def test_bonus_familiarity_routes_before_deep_question(context, worker_settings, pg_settings, tmp_path, reply):
+    from test_interview_prep_repository import post
+    from test_interview_repository import answer, process, question, view as session_view
+
+    client, _, _ = context
+    core = '熟练使用 Python 开发服务'
+    bonus = '有 Kubernetes 经验优先'
+    goal = post(client, '/api/career-goals/', {
+        'message':'按 JD 练一场', 'jd_text':f'任职要求\n{core}，{bonus}。',
+        'conditions':{'direction':'AI 应用开发'},
+    }).json()
+    plan = {'rationale':'准备核心与备用技术题。', 'generated_questions':[
+        {'title':'Python 任务取消', 'target_quote':core, 'question':'Python 请求取消时如何释放子任务资源？'},
+        {'title':'Kubernetes', 'target_quote':bonus, 'question':'滚动更新时怎样降低 Kubernetes 服务中断？'},
+    ]}
+    prep = run_mock_plan(worker_settings, pg_settings[1], client, goal, tmp_path,
+                         json.dumps(plan, ensure_ascii=False), profile='full', use_resume=False)
+    assert prep['status'] == 'WAITING_FOR_USER', prep.get('error_code')
+    assert confirm(client, goal, prep).status_code == 200
+    assert arun(once(worker_settings))
+    opened = view(client, goal, prep['id'])
+    assert opened['status'] == 'SUCCEEDED', opened.get('error_code')
+    arun(process(worker_settings))
+    session = session_view(client, goal, {'id':opened['session_id']})
+    assert question(session)['payload']['generated']['target_quote'] == core
+    assert answer(client, goal, session, '我会先等待子任务清理，再关闭连接。').status_code == 202
+    arun(process(worker_settings))
+    session = session_view(client, goal, session)
+    check = question(session)
+    assert check['payload']['kind'] == 'familiarity'
+    assert check['payload']['text'] == '关于「Kubernetes」，你有了解或实践经验吗？'
+    path = base(goal) + f"/interviews/{session['id']}"
+    if reply is None:
+        assert post(client, path+'/skip', {'expected_version':session['version'], 'question_id':check['id']}).status_code == 202
+    else:
+        assert answer(client, goal, session, reply).status_code == 202
+    arun(process(worker_settings))
+    session = session_view(client, goal, session)
+    following = question(session)['payload']
+    engaged = bool(reply and reply.startswith('了解'))
+    assert (following['topic_id'] == check['payload']['topic_id']) is engaged
+    if engaged:
+        assert following['kind'] == 'base' and following['parent_question_id'] == check['id']
+    stopped = client.post(path+'/stop', json={'expected_version':session['version']}).json()
+    report = stopped['report']
+    coverage = next(item for item in report['jd_coverage'] if item['quote'] == bonus)
+    assert coverage['asked_count'] == int(engaged)
+    assert len(report['observations']) == 1 and report['unreviewed_answer_ids'] == []
+
+
+def test_selected_job_truncation_is_reported_without_changing_the_stored_jd(context, worker_settings, pg_settings):
+    from test_interview_prep_repository import post
+    from test_position_bindings import manual
+
+    client, goal, _uid = context
+    tail = '负责数据治理端到端验证。'
+    jd = '岗位职责：负责 Java 接口超时与重试。' * 130 + tail
+    assert len(jd) > 2500
+    selected = manual(client, goal, jd=jd)
+    assert selected.status_code == 201, selected.text
+    job = selected.json()
+    result = post(client, base(goal) + '/selection', {
+        'expected_version': 1, 'run_id': job['runs'][0]['id'],
+        'snapshot_id': job['snapshot_id'], 'acknowledge_unknown': True,
+    })
+    assert result.status_code == 200, result.text
+    prep = create(client, goal, profile='full', use_resume=False)
+    assert prep.status_code == 202, prep.text
+    assert arun(once(worker_settings))
+    plan = view(client, goal, prep.json()['id'])['plan']
+    assert plan['jd_input_scope'] == {'prepared_chars': 2500, 'char_limit': 2500, 'truncated': True}
+    assert all(tail not in row['quote'] for row in plan['jd_coverage'])
+    snapshot = query(pg_settings[1], 'SELECT payload FROM app.career_job_snapshots WHERE id=%s',
+                     (job['snapshot_id'],))[0]['payload']
+    assert snapshot['raw_text'].endswith(tail)
 
 
 @pytest.mark.parametrize("usable_plan", [True, False], ids=["private-plus-generated", "generation-fallback"])
@@ -391,6 +487,7 @@ def test_full_preparation_tracks_user_direction_without_inventing_a_jd(context, 
 @pytest.mark.parametrize('has_passage,automatic,case', [
     (True, False, 'interrupts'), (True, True, 'interrupts'), (False, True, 'interrupts'),
     (True, True, 'stores'), (True, True, 'structured-output'),
+    (True, True, 'ranked-streaming'), (True, True, 'langchain-middleware'),
 ])
 def test_preparation_public_reference_is_attached_only_after_exact_read(
         context, worker_settings, pg_settings, tmp_path, has_passage, automatic, case):
@@ -404,11 +501,20 @@ def test_preparation_public_reference_is_attached_only_after_exact_read(
         'interrupts': (TOPIC, 'LangGraph' if automatic else 'Agent', '中断恢复', PASSAGE),
         'stores': ('langgraph-stores', 'LangGraph', '跨线程记忆',
                    'Compile the graph with both the checkpointer and the store to share preferences.'),
-        'structured-output': ('langchain-structured-output', 'LangChain', '结构化输出',
+        'structured-output': ('langchain-structured-output', 'LangChain', 'structured output',
                               "For models that don't support native structured output, use a tool-backed schema."),
+        'ranked-streaming': ('langchain-streaming', 'LangChain', '流式输出',
+                             'When streaming, choose from `updates` (agent progress) and messages for tokens.'),
+        'langchain-middleware': ('langchain-middleware', 'LangChain', '中间件',
+                                 'Call the handler once (normal flow), or multiple times (retry logic).'),
     }
     topic, framework, anchor, passage = cases[case]
     jd = f'负责 {framework} {anchor}与 SECRET-JD-PLACEHOLDER。'
+    if case == 'structured-output':
+        jd = 'Build AI agents with structured output, parallel API orchestration. Experience with LangChain.'
+    if case == 'ranked-streaming':
+        jd = ('加分项：会用 LangGraph 中断\n也了解 LangChain 流式输出\n'
+              '岗位职责：用 LangChain 流式输出传达工具进度。')
     goal = post(client, '/api/career-goals/', {'message': '做 JD 训练', 'jd_text': jd}).json()
     doc_requests = []
 
@@ -423,9 +529,25 @@ def test_preparation_public_reference_is_attached_only_after_exact_read(
         {'title': '识别来源', 'target_quote': anchor, 'question': f'哪些信号可以说明{anchor}的设计没有生效？',
          'source_id': topic, 'source_quote': 'Fabricated evidence from the model output.'},
     ]
+    if case == 'structured-output':
+        questions.append({'title': '其他岗位职责', 'target_quote': 'parallel API orchestration',
+                          'question': '怎样验证两个并行 API 的结果都正确交付？',
+                          'source_id': topic, 'source_quote': passage})
+    if case == 'ranked-streaming':
+        questions[0]['target_requirement_id'] = 'r3'
+        questions.extend([
+            {'title': '其他条款', 'target_quote': anchor, 'target_requirement_id': 'r2',
+             'question': '怎样排查为什么 UI 只收到模型输出，没有收到工具进度？',
+             'source_id': topic, 'source_quote': passage},
+            {'title': '有歧义的条款', 'target_quote': anchor,
+             'question': '批处理与流式交付适合哪些不同的产品场景？',
+             'source_id': topic, 'source_quote': passage},
+        ])
+        questions[1]['target_requirement_id'] = 'r3'
     model_requests = []
     prep = run_mock_plan(worker_settings, pg_settings[1], client, goal, tmp_path,
-                         json.dumps({'generated_questions': questions}), requests=model_requests,
+                         json.dumps({'generated_questions': questions, 'official_reference_decision': 'use'}),
+                         requests=model_requests,
                          reference_lookup=lookup, lookup_topic=None if automatic else topic,
                          role='ai-application', profile='full', use_resume=False)
     assert prep['status'] == 'WAITING_FOR_USER', prep['error_code']
@@ -434,11 +556,20 @@ def test_preparation_public_reference_is_attached_only_after_exact_read(
         assert all(t['function']['name'] != 'lookup_official_reference' for t in model_requests[0]['tools'])
         delivered = [json.loads(m['content']) for m in model_requests[1]['messages'] if m['role'] == 'tool']
         assert delivered[0]['official_reference']['status'] == ('retrieved' if has_passage else 'no_passage')
+        if case == 'structured-output':
+            assert delivered[0]['official_reference']['target_quote'] == anchor
+            assert lookup.citation_checks['anchor_mismatch'] == 1
+        if case == 'ranked-streaming':
+            assert delivered[0]['official_reference']['target_requirement_id'] == 'r3'
+            assert lookup.citation_checks['anchor_mismatch'] == 2
+            assert prep['plan']['generated_question_count'] == len(questions)
     else:
         assert not model_requests[-1].get('tools')
     assert [(str(req.url), req.content) for req in doc_requests] == [(CATALOG[topic].url, b'')]
     assert prep['plan']['public_reference_status'] == ('retrieved' if has_passage else 'no_passage')
     assert prep['plan']['public_reference_count'] == int(has_passage)
+    assert prep['plan'].get('public_reference_decision') == ('adopted' if has_passage else None)
+    assert lookup.scope_deliveries == int(has_passage)
     assert passage not in str(prep)
     assert confirm(client, goal, prep).status_code == 200
     assert arun(once(worker_settings))

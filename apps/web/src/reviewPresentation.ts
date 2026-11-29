@@ -4,7 +4,7 @@
 //   * no invented facts (no duration, no date, no "reviewed" state) - only fields that exist;
 //   * "复盘可查看" is the strongest claim available, because a report existing is not proof
 //     that the user read it (there is no reviewed_at in the product yet).
-import {stopReasonLabel,type AnswerPayload,type InterviewSession,type Observation,
+import {stopReasonLabel,type AnswerPayload,type InterviewReference,type InterviewSession,type Observation,
   type QuestionPayload} from './interviewContracts.ts';
 import {getApplicationEntryAction,type ApplicationEntryKind} from './applicationEntry.ts';
 
@@ -24,10 +24,12 @@ export interface ReviewAnswer {
   /** F07Z-145 PART E: display-only fold; the text itself is never shortened. */
   fold: boolean;
   /** F07Z-159/162: where the question came from, and the strategy card if one was used. */
-  source: 'role_pack' | 'builtin_bank' | 'private_bank' | 'project_material' | null;
+  source: string | null;
   strategyId: string | null;
   /** F07Z-163: the frozen card title, or null when the id is unknown/absent. */
   strategyTitle: string | null;
+  /** Exact parent question and answer events for a live follow-up. */
+  followupFrom: {questionId: string; index: number} | null;
 }
 
 export interface ReviewFacts {
@@ -40,8 +42,10 @@ export interface ReviewFacts {
   stopReason: string | null;
 }
 
+type ReviewReference = InterviewReference & {questions: Pick<ReviewAnswer, 'questionId' | 'index'>[]};
+
 export interface ReviewNext {
-  kind: ApplicationEntryKind;
+  kind: ApplicationEntryKind | 'session-application';
   primary: string;
   secondary: string;
   description: string;
@@ -74,6 +78,8 @@ export interface ReviewPresentation {
   unanswered: number;
   modelSummary: string | null;
   observations: Observation[];
+  publicReferences: ReviewReference[];
+  experienceReferences: ReviewReference[];
   /** 新增业务 1: what the interviewer actually took from the user's bank. */
   bankUsage: {bankQuestions: number; totalQuestions: number;
     declaration: 'used' | 'not_relevant' | 'unknown' | null;
@@ -99,19 +105,28 @@ const SCRIPTED_NOTE = '本次复盘仅整理作答记录，不提供真实能力
 function collectAnswers(session: InterviewSession | null): ReviewAnswer[] {
   if (!session) return [];
   const questions = session.events.filter(event => event.kind === 'question');
-  const answers = new Map<string, AnswerPayload>();
+  const questionPositions = new Map(questions.map((event, index) => [event.id, index]));
+  const answers = new Map<string, {id: string; seq: number; payload: AnswerPayload}>();
   for (const event of session.events) {
     if (event.kind !== 'answer') continue;
     const payload = event.payload as AnswerPayload;
     // The backend writes the answer's question_id as the QUESTION EVENT id
     // (interviews/repository.py:267), not the bank item id in the payload.
-    answers.set(payload.question_id, payload);
+    answers.set(payload.question_id, {id: event.id, seq: event.seq, payload});
   }
   const strategyTitles = new Map<string, string>(
     (session?.strategies ?? []).map(item => [item.id, item.title]));
   return questions.map((event, index) => {
     const payload = event.payload as QuestionPayload;
-    const given = answers.get(event.id) ?? answers.get(payload.question_id) ?? null;
+    const given = (answers.get(event.id) ?? answers.get(payload.question_id))?.payload;
+    const parentId = payload.parent_question_id;
+    const parentIndex = parentId ? questionPositions.get(parentId) : undefined;
+    const cited = parentId ? answers.get(parentId) : undefined;
+    const followup = payload.source === 'answer_followup' ? payload.adaptive_followup : undefined;
+    const followupFrom = followup?.answer_quote && parentId && parentIndex !== undefined && parentIndex < index
+      && cited && cited.id === followup.answer_id && cited.seq > questions[parentIndex].seq && cited.seq < event.seq
+      && cited.payload.text.includes(followup.answer_quote)
+      ? {questionId: parentId, index: parentIndex + 1} : null;
     return {
       index: index + 1,
       questionId: event.id,
@@ -120,9 +135,10 @@ function collectAnswers(session: InterviewSession | null): ReviewAnswer[] {
       assisted: Boolean(given?.assisted),
       // A visual threshold, not a data cut: the full text stays in the DOM and behind the toggle.
       fold: Boolean(given && given.text.length > REVIEW_COLLAPSE_THRESHOLD),
-      source: (payload.source as ReviewAnswer['source']) ?? null,
+      source: payload.source ?? null,
       strategyId: payload.strategy_id ?? null,
       strategyTitle: payload.strategy_id ? (strategyTitles.get(payload.strategy_id) ?? null) : null,
+      followupFrom,
     };
   });
 }
@@ -147,6 +163,13 @@ export function getInterviewReviewPresentation(input: {
   const session = input.session;
   const report = session?.report ?? null;
   const answers = collectAnswers(session);
+  const questionIndexes = new Map(answers.map(item => [item.questionId, item.index]));
+  const withQuestionLinks = (references: InterviewReference[]) => references.map(reference => ({
+    ...reference, questions: [...new Set(reference.question_event_ids ?? [])].flatMap(questionId => {
+      const index = questionIndexes.get(questionId);
+      return index === undefined ? [] : [{questionId,index}];
+    }),
+  }));
   const unanswered = answers.filter(item => item.answer === null).length;
   const mode = reviewMode(session);
   const state: ReviewState = report ? 'ready' : session?.status === 'FAILED' ? 'failed' : 'preparing';
@@ -187,6 +210,8 @@ export function getInterviewReviewPresentation(input: {
     unanswered,
     modelSummary: report?.model_summary ?? null,
     observations: report?.observations ?? [],
+    publicReferences: withQuestionLinks(report?.public_references ?? []),
+    experienceReferences: withQuestionLinks(report?.experience_references ?? []),
     bankUsage: report?.bank_usage
       ? {bankQuestions: report.bank_usage.bank_questions,
          totalQuestions: report.bank_usage.total_questions,
@@ -210,6 +235,10 @@ export function getInterviewReviewPresentation(input: {
       id: item.id, version: item.version, name: item.name, origin: item.origin ?? 'preinstalled',
     })),
     next: (() => {
+      if(session?.status==='COMPLETED'&&(session.application?.id||session.target?.kind==='selected_job')){
+        return {kind:'session-application',primary:session.application?.id?'查看关联申请':'按本场岗位准备申请',
+          secondary:'另开一场', description:'沿用本场的岗位和简历记录。实际投递进展由你确认。'};
+      }
       // F07Z-145: one resolver decides the label and the destination; this view only supplies
       // the fact it needs (is a job already selected?) and the wording for a pending report.
       const entry = getApplicationEntryAction({hasSelectedJob: input.hasSelectedJob === true});

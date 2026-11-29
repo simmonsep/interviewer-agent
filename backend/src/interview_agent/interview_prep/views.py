@@ -19,7 +19,12 @@ class PreparationView(Contract):
     max_questions: PositiveInt
     duration_seconds: PositiveInt
     draft_id: UuidString | None
+    preferred_topics: list[str] = []
     use_resume: bool = True
+    experience_import_id: UuidString | None = None
+    experience_scope: Literal["prefer", "only"] = "prefer"
+    experience_selected_questions: int | None = None
+    experience_total_questions: int | None = None
     plan: dict | None
     plan_sha256: str | None
     decision: dict | None

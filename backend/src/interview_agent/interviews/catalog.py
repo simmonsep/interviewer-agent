@@ -1,4 +1,5 @@
 """Small authored role packs, not company questions or a validated scoring system."""
+from .familiarity import available_questions
 
 VERSION='ja05-role-pack-v1'
 TOPICS={
@@ -30,6 +31,7 @@ TOPICS={
 }
 ROLES={'java-backend':['java-concurrency','sql-isolation','redis-lock','http-idempotency'],
        'ai-application':['agent-tools','sql-isolation','redis-lock','http-idempotency']}
+SAVED_EXPERIENCE = 'saved_experience'
 
 
 def pack(role):
@@ -38,6 +40,13 @@ def pack(role):
 
 
 def topic(scope,identity):
+    view = _topic(scope, identity)
+    if identity != 'project':
+        view['questions'] = available_questions(scope, identity, view['title'], view['questions'])
+    return view
+
+
+def _topic(scope,identity):
     if identity=='project':
         if not scope['facts']:raise ValueError('material_required_for_project')
         return {'id':'project','title':'个人贡献深挖',
@@ -47,21 +56,23 @@ def topic(scope,identity):
                 'questions':[{'id':'project-contribution','kind':'project',
                               'text':'选择references中的fact_id；按project_focus由服务端生成问题，question_text留空。',
                               'submission':{'action':'ask_question','topic_id':'project','question_id':'project-contribution',
-                                            'question_text':'','explanation':'','summary':'','project_focus':'contribution','observation':None}}],
+                                            'project_focus':'contribution'}}],
                 'submission_note':'fact_id必须取本次references[].id；若scope.answer存在，须另外填写有当前回答与引用的observation；首题observation为null。'}
     item=scope['pack']['topics'].get(identity)
     if item is None:raise ValueError('topic_not_in_pack')
-    if item.get('bank_item') or item.get('generated'):
+    if item.get('bank_item') or item.get('generated') or item.get(SAVED_EXPERIENCE):
         has_reference=item['has_reference']
         return {'id':identity,'title':item['title'],'has_reference':has_reference,
-                **({'bank_item':item['bank_item']} if item.get('bank_item') else {'generated':item['generated']}),
+                **{key:item[key] for key in ('bank_item','generated','public_reference',
+                                             'experience_reference','wiki') if key in item},
+                **({SAVED_EXPERIENCE: True} if item.get(SAVED_EXPERIENCE) else {}),
                 'references':[{'id':identity+'-reference','text':item['reference'] or item['base'],'url':item['url'],
                                'origin':'bank_declared_reference' if has_reference else 'question_context_only_not_answer'}],
                 'question_text_policy':'frozen_use_registered_text',
                 'submission_note':'Use exact questions[].id, question_text empty and fact_id null; include current-answer observation separately. Missing probe/retest is unavailable, never invent IDs.',
                 'questions':[{'id':identity+'-'+kind,'kind':kind,'text':item[kind],
-                              'submission':{'action':'ask_question','topic_id':identity,'question_id':identity+'-'+kind,
-                                            'question_text':'','fact_id':None,'explanation':'','summary':''}}
+                              'submission':{'action':'ask_question','topic_id':identity,
+                                            'question_id':identity+'-'+kind}}
                              for kind in ('base','probe','retest') if item.get(kind)]}
     return {'id':identity,'title':item['title'],
             'references':[{'id':identity+'-reference','text':item['reference'],'url':item['url'],

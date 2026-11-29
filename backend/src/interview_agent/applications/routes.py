@@ -14,6 +14,12 @@ def mount(router):
         aid,created=await repo(request).create(user,goal_id,key,value)
         response.status_code=201 if created else 200
         return await repo(request).get(user,goal_id,aid)
+    @router.post('/{goal_id}/interviews/{session_id}/application-draft')
+    async def from_interview(goal_id:UuidString,session_id:UuidString,request:Request,response:Response,
+                             user:PrincipalDep,key:IdempotencyKeyDep):
+        aid,created=await repo(request).create_from_interview(user,goal_id,session_id,key)
+        response.status_code=201 if created else 200
+        return await repo(request).get(user,goal_id,aid)
     @router.get('/{goal_id}/applications/{application_id}')
     async def get(goal_id:UuidString,application_id:UuidString,request:Request,user:PrincipalDep):
         return await repo(request).get(user,goal_id,application_id)

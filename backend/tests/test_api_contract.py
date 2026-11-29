@@ -178,10 +178,14 @@ def test_preparation_create_and_read_have_one_shape(client):
         "id", "status", "goal_version", "version", "role", "mode", "max_questions",
         "duration_seconds", "draft_id", "plan", "plan_sha256", "decision", "session_id",
         # F07Z-166: the explicit "no resume" flag round-trips; F07Z-167: the frozen profile.
-        "use_resume", "profile",
+        "use_resume", "profile", "preferred_topics",
         # S05 L3-4: the read-only window into what this preparation froze for cross-session use.
-        "frozen_memory", "error_code", "attempt", "created_at"}
+        "frozen_memory", "error_code", "attempt", "created_at",
+        # F07Z-196/F07Z-200: selected experience source, scope and preview counts.
+        "experience_import_id", "experience_scope", "experience_selected_questions",
+        "experience_total_questions"}
     assert view["status"] in {"PENDING", "RUNNING"} and view["session_id"] is None
+    assert view["preferred_topics"] == []
     read = client.get(f"/api/career-goals/{g['id']}/interview-preparations/{view['id']}")
     assert read.status_code == 200 and read.json()["id"] == view["id"]
 

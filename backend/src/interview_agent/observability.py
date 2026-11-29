@@ -62,7 +62,7 @@ _CATEGORY_RULES = (
     ("budget", ("model_budget_exhausted", "model_authorization_unavailable", "model_authorization_mismatch",
                 "model_usage_unknown", "model_execution_expired", "model_context_changed",
                 "model_not_enabled", "model_credentials_unavailable", "interview_resume_requires_new_input")),
-    ("provider", ("model_payload_rejected", "invalid_provider_tool_calls", "invalid_provider_reasoning",
+    ("provider", ("model_payload_rejected", "interview_context_too_large", "invalid_provider_tool_calls", "invalid_provider_reasoning",
                   "model_response_too_large", "http_error", "usage_unavailable", "usage_invalid",
                   "usage_outside_reservation", "interview_provider_or_graph_error", "invalid_interview_response",
                   "request_outcome_unknown")),

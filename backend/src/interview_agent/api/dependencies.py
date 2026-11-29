@@ -24,6 +24,7 @@ ERROR_DESCRIPTIONS = {
     401: "authentication_required",
     404: "resource_unavailable",
     409: "version_conflict, idempotency_conflict or a route-specific conflict",
+    413: "request_too_large",
     422: "a route-specific semantic rejection (for example email_already_registered)",
 }
 

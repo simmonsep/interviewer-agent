@@ -111,3 +111,17 @@ def preferred_private_ids(topics: dict[str, dict], *, jd_text: str = '', directi
             matched.append((score, order, topic_id))
     matched.sort(key=lambda row: (-row[0], row[1]))
     return [topic_id for _, _, topic_id in matched[:limit]]
+
+
+def opening_private_ids(scope, topics=None):
+    context = scope.get('training_context') or {}
+    if topics is None:
+        topics = scope['pack']['topics']
+    jd = context.get('jd_text', '')
+    preferred = preferred_private_ids(topics, jd_text=jd, direction=context.get('direction', ''))
+    if not preferred:
+        preferred = [identity for identity, topic in topics.items() if topic.get('saved_experience')][:5]
+    if scope.get('experience_selection') and not preferred and not jd:
+        # When there is no JD, selecting a specific source is itself the opening preference.
+        return [identity for identity, topic in topics.items() if topic.get('imported_experience')][:5]
+    return preferred

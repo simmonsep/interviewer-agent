@@ -391,10 +391,8 @@ impl Host {
         Err("sidecar_ready_timeout".into())
     }
 
-    /// The interview, materials and career Workers are the three the shipped features
-    /// need. The career coordinator is not optional: without it a new goal stays
-    /// PENDING for ever, so the top-bar one-sentence input and the one-click
-    /// preparation pipeline would never run in the shipped product.
+    /// Coordination and research have separate queues. Both must run for a goal to
+    /// progress from a single sentence to a sourced shortlist.
     ///
     /// F07Z-112: interview and materials follow their own switches; career stays scripted.
     /// Each live worker gets the authorization id the API created from that capability's cap.
@@ -405,6 +403,7 @@ impl Host {
             ("interview-prep", "worker-interview-prep.log"),
             ("materials", "worker-materials.log"),
             ("career", "worker-career.log"),
+            ("research", "worker-research.log"),
         ] {
             let log = self.log(log_name)?;
             let capability = match kind {

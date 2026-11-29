@@ -20,9 +20,29 @@ from uuid import uuid4
 pytestmark=[pytest.mark.postgres,pytest.mark.redis]
 
 
+def test_wider_interview_payload_cannot_reuse_standard_authorization(pg_settings, worker_settings, project_root):
+    owner = pg_settings[1]
+    identity = 'synthetic-wider-body-' + uuid4().hex
+    standard = InterviewPolicy.load(project_root / 'configs/ja05-deepseek-flash.json')
+    wider = InterviewPolicy.model_validate({**standard.model_dump(), 'max_payload_bytes': 65536})
+
+    async def check():
+        await authorize(owner, standard, identity)
+        async with resources(worker_settings) as (old, _):
+            ledger = InterviewLedger(old.pool, wider, identity)
+            with pytest.raises(BillingUnavailable, match='model_authorization_unavailable'):
+                await ledger.reserve(None, {}, 'a' * 64, 34766)
+            assert (await ledger.summary())['http_attempts'] == 0
+
+    try:
+        arun(check())
+    finally:
+        query(owner, 'DELETE FROM app.model_authorizations WHERE id=%s RETURNING id', (identity,))
+
+
 def setup(request,kind,worker_settings,owner,*,continuation=True):
     if kind=='research':
-        c,g=request.getfixturevalue('delegated');arun(coordinate(worker_settings));r=jobs(c,g)['runs'][0]
+        c,g=request.getfixturevalue('delegated');arun(coordinate(worker_settings,goal_id=g['id']));r=jobs(c,g)['runs'][0]
         return c,g,ResearchRepository,research_note(owner,r['id']),'career_research_runs'
     c,g=request.getfixturevalue('material_context')
     if kind=='materials':
@@ -55,6 +75,62 @@ def test_terminal_or_admission_wait_returns_parent_without_extra_work(request,wo
     assert row['error_code']=={'cap':'attempt_limit','admission':'model_usage_unknown','failed':'synthetic_role_failed'}[failure]
     assert row['status'] in ('FAILED','CANCELLED') if failure!='admission' else row['status']=='WAITING_CREDENTIALS'
     assert goal(c,g)==after
+
+
+def test_interview_context_failure_pauses_parent_even_with_continuation(request, worker_settings, pg_settings):
+    from interview_agent.career.repository import CareerRepository
+    from interview_agent.career.worker import worker_for as career_worker
+    from interview_agent.interviews.worker import worker_for as interview_worker
+    from test_career_goals import message_for
+    from test_career_handoffs import endpoint
+    from test_interview_repository import answer, view
+
+    c, g = request.getfixturevalue('material_context')
+    owner = pg_settings[1]
+    proposal = message_for(owner, g)
+
+    async def prepare():
+        async with resources(worker_settings) as (old, queue):
+            await queue.publish(proposal)
+            assert await career_worker(CareerRepository(old.pool), queue, mode='scripted').once()
+
+    arun(prepare())
+    response = post(c, endpoint(g, proposal.operation_id, 'training'),
+                    {'expected_version': 1, 'role': 'java-backend', 'continue_on_completion': True})
+    assert response.status_code == 202, response.text
+    session = response.json()
+    first = interview_note(owner, session)
+
+    async def open_question():
+        async with resources(worker_settings) as (old, queue):
+            await queue.publish(first)
+            assert await interview_worker(InterviewRepository(old.pool), queue, provider='scripted').once()
+
+    arun(open_question())
+    session = view(c, g, session)
+    answer_text = '我会说明事务边界，并保留这条答题记录。'
+    assert answer(c, g, session, answer_text).status_code == 202
+    note = interview_note(owner, session)
+    before = goal(c, g)
+    assert before['status'] == 'WAITING_FOR_TOOL'
+
+    async def stop():
+        async with resources(worker_settings) as (old, _):
+            repo = InterviewRepository(old.pool)
+            claim = await repo.claim(note)
+            assert claim
+            assert await repo.fail_assessment(claim, code='interview_context_too_large')
+            assert await repo.can_ack(note)
+
+    arun(stop())
+    after = goal(c, g)
+    assert after['status'] == 'WAITING_FOR_USER'
+    assert len(after['steps']) == len(before['steps'])
+    assert after['model_requests'] == before['model_requests']
+    failed = view(c, g, session)
+    assert failed['status'] == 'FAILED' and failed['run']['error_code'] == 'interview_context_too_large'
+    assert [event['payload']['text'] for event in failed['events'] if event['kind'] == 'answer'] == [answer_text]
+    assert len([event for event in failed['events'] if event['kind'] == 'question']) == 1
 
 
 @pytest.mark.parametrize('kind',['materials','research'])

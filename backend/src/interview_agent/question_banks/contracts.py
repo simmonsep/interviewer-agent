@@ -7,6 +7,8 @@ from .programming import JavaProgramming
 
 Role=Literal['java-backend','ai-application']
 Slug=Annotated[str,Field(min_length=1,max_length=40,pattern=r'^[a-zA-Z0-9][a-zA-Z0-9_-]*$')]
+QUESTIONS_PER_BANK = 20
+PRIVATE_BANK_LIMIT = 20
 
 
 class ChoiceOption(Contract):
@@ -97,7 +99,7 @@ class BankItem(Contract):
 class BankDocument(Contract):
     schema_version:Literal[1,2,3]=1
     name:Annotated[str,Field(min_length=1,max_length=80)]
-    items:Annotated[list[BankItem],Field(min_length=1,max_length=20)]
+    items:Annotated[list[BankItem],Field(min_length=1,max_length=QUESTIONS_PER_BANK)]
 
     @model_validator(mode='after')
     def schema_for_choices(self):

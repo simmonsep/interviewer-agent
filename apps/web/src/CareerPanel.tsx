@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
 import type {Theme} from './shell.ts';
-import type {ResearchSelection} from './JobResearchPanel.tsx';
+import type {ResearchCommands,ResearchSelection} from './JobResearchPanel.tsx';
 import {MaterialsPanel} from './MaterialsPanel.tsx';
 import {ModelSettingsSection} from './ModelSettingsPanel.tsx';
 import {AgentPolicySection} from './AgentPolicySection.tsx';
@@ -13,17 +13,17 @@ import {WrittenPanel} from './WrittenPanel.tsx';
 import {AlgorithmPracticePanel} from './AlgorithmPracticePanel.tsx';
 import {ApplicationsPanel} from './ApplicationsPanel.tsx';
 import {api,post,ApiError,describeError} from './api.ts';
-import {getGoalPresentation,getWorkbenchPrimaryAction} from './workbenchCopy.ts';
+import {getCareerHandoff,getGoalPresentation,getWorkbenchPrimaryAction,type ResearchProgress} from './workbenchCopy.ts';
 import {getAsyncActionCopy} from './asyncActionCopy.ts';
 import {onDataChanged} from './dataEvents.ts';
 import {getPositionBrief,getBriefKeyPoints,type BriefItem,type BriefMatch} from './positionBrief.ts';
 import {getCareerProgress,shouldExplainOptionalStages,OPTIONAL_STAGE_HINT} from './careerProgress.ts';
 import {JobResearchPanel} from './JobResearchPanel.tsx';
 import {InterviewPanel,type InterviewContext} from './InterviewPanel.tsx';
-import {formatRemaining,statusLabel} from './interviewContracts.ts';
+import {ACTIVE_STATUSES,formatRemaining,statusLabel} from './interviewContracts.ts';
 import {AgentConsole,AgentArtifacts,type AgentWorkflow,type AgentPane} from './AgentConsole.tsx';
 import {AgentDock,type AgentKind} from './AgentDock.tsx';
-import {AgentPipeline} from './AgentPipeline.tsx';
+import {AgentPipeline,type PipelineCommands} from './AgentPipeline.tsx';
 import {useRailSignals} from './railSignals.ts';
 import {dragSurfaceProps,hasWindowControl,railCaptionProps,windowAction,windowState} from './windowControl.ts';
 
@@ -125,6 +125,7 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
  // the one-shot request to open a specific session from the workbench list.
  const desktop=variant==='desktop';
  const [pane,setPane]=useState<'workbench'|'artifacts'|'interview'|'written'|'research'|'materials'|'apps'|'banks'|'settings'>('workbench');
+ const [wikiVisit,setWikiVisit]=useState(0);
  // F07Z-143: switching panes keeps the old scroll offset, so a long review could hand the user a
  // page that opens halfway down. Each pane opens at its own top (title + target name first).
  useEffect(()=>{
@@ -147,6 +148,9 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
  // Mirrored from the research pane so the context bar can name the chosen job; the
  // server owns the selection, this is display only.
  const [selection,setSelection]=useState<ResearchSelection|null>(null);
+ const [researchProgress,setResearchProgress]=useState<ResearchProgress|null>(null);
+ const researchCommands=useRef<ResearchCommands>(null);
+ const pipelineCommands=useRef<PipelineCommands>(null);
  const [goals,setGoals]=useState<{id:string;direction:string;status:string;version:number}[]>([]);
  // The agent's run artifacts are fetched once by the console and shared with the
  // side rail, so the two views never disagree about what the agent has produced.
@@ -347,7 +351,8 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
   {goal.profile&&<div><h3>待确认的提取建议</h3><p>方向：{goal.profile.direction?.value??'未知'}；城市：{goal.profile.cities.map(v=>v.value).join('、')||'未知'}；招聘类型：{goal.profile.recruitment?.value??'未知'}</p>
    <button className="text-button" disabled={busy} onClick={()=>{setDirection(goal.profile?.direction?.value??direction);setCities(goal.profile?.cities.map(x=>x.value).join('、')||cities);}}>将建议填入下方，确认后再保存</button></div>}
   {goal.action&&<p className="career-action">{goal.action.text}</p>}
-  {goal.status==='WAITING_FOR_TOOL'&&<p className="notice">{goal.conditions.auto_research&&goal.action?.type==='prepare_job_research'?'研究提议已提交，后台研究Agent将继续；结果会显示在下方。':'需求已保存。可在下方读取岗位；开启自动研究可由研究Agent继续，整场训练将在后续阶段接入。'}</p>}
+  {goal.status==='WAITING_FOR_TOOL'&&goal.action?.type==='prepare_job_research'&&
+   <p className="notice">{goal.conditions.auto_research?'后台研究 Agent 将继续，结果会显示在下方。':'可以在下方用已确认的方向查询岗位。'}</p>}
   {goal.status==='WAITING_FOR_USER'&&<p className="notice">这一步需要你补充信息：在上方表单回答后保存，后台会接着协调。</p>}
   {goal.status==='WAITING_CREDENTIALS'&&<p className="notice">模型凭据、授权或额度尚未就绪，已停止调用。输入仍保留；完成本机配置后可发送新消息继续。</p>}
   {last?.tool_log&&<p className="fine-print">本轮动作：{last.tool_log.map(t=>({read_goal:'读取目标',ask_user:'提出澄清',prepare_job_research:'准备岗位研究',prepare_training:'准备训练',finish:'结束'}[t.tool]??'校验动作')+(t.status==='error'?'（未通过校验）':'')).join(' → ')}</p>}
@@ -404,7 +409,7 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
  // ---- Desktop shell -------------------------------------------------------
  // Same state, same handlers, same InterviewPanel instance: the panes only change
  // what is visible. Progress / countdown / status appear once, in the context bar.
- const activeSession=ctx?.history.find(item=>!['COMPLETED','FAILED','CANCELLED'].includes(item.status))??null;
+ const activeSession=ctx?.history.find(item=>ACTIVE_STATUSES.includes(item.status))??null;
  const terminal=ctx?.status?['COMPLETED','FAILED','CANCELLED'].includes(ctx.status):false;
  const answering=ctx?.status==='WAITING_FOR_USER';
  const remaining=ctx?.deadlineAt?Math.max(0,ctx.deadlineAt-now):0;
@@ -416,6 +421,7 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
  const hasSelectedJob=chain?.selectedJob??Boolean(selection);
  const jobKeyPoints=chain?.jobKeyPoints??null;
  const [applicationIntent,setApplicationIntent]=useState(false);
+ const [reviewApplication,setReviewApplication]=useState<{goalId:string;id:string}|null>(null);
  // F07Z-150: one stable locator for a session. The URL carries only the goal + session ids
  // (never the answers, the target name or any other content).
  const openSessionAt=(id:string)=>{
@@ -521,10 +527,16 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
   waitingForUser:ctx?.status==='WAITING_FOR_USER',hasSelectedJob}):null;
  // F07Z-145: the review and the workbench share this. No job yet → research first (with the
  // intent remembered) instead of a form that would refuse the submission.
- const openApplicationEntry=()=>{
+ const openApplicationEntry=(applicationId?:string)=>{
+  if(applicationId&&goal){
+   setReviewApplication({goalId:goal.id,id:applicationId});
+   setApplicationIntent(false);setPane('apps');return;
+  }
   if(!hasSelectedJob){setApplicationIntent(true);setPane('research');return;}
   setPane('apps');
  };
+ const endedPreparedSessionId=ctx?.history.find(item=>
+  item.id===prepState?.session_id&&!ACTIVE_STATUSES.includes(item.status))?.id;
  const prepNext=(()=>{
   if(!prepState)return null;
   if(prepState.status==='PENDING'||prepState.status==='RUNNING')
@@ -534,22 +546,41 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
   if(['FAILED','STALE','REJECTED','CANCELLED'].includes(prepState.status))
    return {kind:'retry' as const,label:'重新准备',description:`上次准备未完成${prepState.error_code?`（${prepState.error_code}）`:''}；可以重新生成计划。`};
   if(prepState.status==='SUCCEEDED'&&prepState.session_id){
-   const session=ctx?.history.find(item=>item.id===prepState.session_id);
-   if(!session||!['COMPLETED','FAILED','CANCELLED'].includes(session.status))
+   if(prepState.session_id!==endedPreparedSessionId)
     return {kind:'open' as const,label:'继续本场',sessionId:prepState.session_id,
      description:'准备已确认，这场面试已创建；打开继续作答，不会重复开场。'};
   }
   return null;
  })();
- const workbenchNext=prepNext
-  ?{label:prepNext.label,description:prepNext.description}
-  :(progress?{label:progress.nextAction.label,description:progress.nextAction.description}:null);
+ const researchKeyword=goal?.conditions.direction.trim()||goal?.profile?.direction?.value.trim().slice(0,80)||'';
+ const careerHandoff=goal&&!activeSession&&!finished.length
+  ?getCareerHandoff({status:goal.status,action:goal.action,keyword:researchKeyword,hasSelectedJob,
+    research:researchProgress?.goalId===goal.id&&researchProgress.version===goal.version?researchProgress:null})
+  :null;
+ const workbenchNext=prepNext??careerHandoff??progress?.nextAction??null;
+ const resumeCurrentTraining=activeSession
+  ?()=>openSessionAt(activeSession.id)
+  :prepNext&&prepNext.kind!=='retry'?()=>setPane('workbench'):undefined;
+ function prepareFromCurrentGoal(options:Parameters<PipelineCommands['prepare']>[0]){
+  if(!goal)return;
+  if(resumeCurrentTraining){resumeCurrentTraining();return;}
+  setPane('workbench');
+  pipelineCommands.current?.prepare({...options,expectedVersion:goal.version,profile:'full'});
+ }
  const runNextAction=()=>{
   if(prepNext){
    if(prepNext.kind==='busy')return;
    if(prepNext.kind==='confirm'){window.dispatchEvent(new CustomEvent('py-prep-confirm'));return;}
    if(prepNext.kind==='retry'){window.dispatchEvent(new CustomEvent('py-prep-retry'));return;}
    if(prepNext.kind==='open'){openSessionAt(prepNext.sessionId);return;}
+  }
+  if(careerHandoff){
+   if(careerHandoff.kind==='clarify')focusAgentInput();
+   if(careerHandoff.kind==='research'||careerHandoff.kind==='search'){
+    setPane('research');
+    if(careerHandoff.kind==='search')researchCommands.current?.searchSuggested(researchKeyword);
+   }
+   return;
   }
   if(!progress)return;
   switch(progress.nextAction.kind){
@@ -747,7 +778,7 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
         disabled={busy||goal.status==='CANCELLED'} onClick={primaryAction}>{primaryLabel}</button>}
       </div>
       {goal&&<p className="fine-print">{provenance}</p>}
-      {goal&&goalJustCreated&&progress?.currentStage==='materials'&&
+      {goal&&goalJustCreated&&!careerHandoff&&progress?.currentStage==='materials'&&
        <p className="notice" data-testid="goal-created-next">{getAsyncActionCopy('goal-create','success').feedbackTitle}。{getAsyncActionCopy('goal-create','success').feedbackBody}</p>}
       {error&&<p role="alert" className="error">{error}</p>}
       {goal&&<details className="d-goal-details" open={formOpen} onToggle={e=>{if(e.target===e.currentTarget)setFormOpen((e.target as HTMLDetailsElement).open);}}>
@@ -764,18 +795,24 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
           :<span data-testid="empty-create-goal">{primaryLabel}</span>}</button></div></div>}
       </>}
      </section>
-      {goal&&progress&&<nav className="d-progress" aria-label="求职进度" title={progress.summary} data-testid="career-progress">
-       {progress.stages.map(stage=><span key={stage.key} className={`d-progress-step d-progress-${stage.state}`}
-        data-stage={stage.key} data-state={stage.state}
-        aria-current={stage.state==='current'?'step':undefined}>
-        <span className="d-progress-mark" aria-hidden="true">{stage.state==='completed'?'✓':stage.state==='current'?'●':stage.state==='attention'?'!':'○'}</span>{stage.label}</span>)}
+      {goal&&progress&&<nav className="d-progress" aria-label="求职进度" title={careerHandoff?.label??progress.summary} data-testid="career-progress">
+       {progress.stages.map(stage=>{
+        const state=careerHandoff&&stage.state==='current'?'upcoming':stage.state;
+        return <span key={stage.key} className={`d-progress-step d-progress-${state}`}
+         data-stage={stage.key} data-state={state}
+         aria-current={state==='current'?'step':undefined}>
+         <span className="d-progress-mark" aria-hidden="true">{state==='completed'?'✓':state==='attention'?'!':state==='current'?'●':'○'}</span>{stage.label}</span>;
+       })}
       </nav>}
-      {goal&&progress&&shouldExplainOptionalStages(progress)&&
+      {goal&&progress&&!careerHandoff&&shouldExplainOptionalStages(progress)&&
        <p className="fine-print d-progress-hint" data-testid="progress-optional-hint">{OPTIONAL_STAGE_HINT}</p>}
-      {!goalRoutePending&&<AgentPipeline goal={goal} onOpenPane={next=>setPane(next)}
+      {!goalRoutePending&&<AgentPipeline goal={goal} onOpenPane={next=>setPane(next)} commandsRef={pipelineCommands}
+       hasJobDescription={hasSelectedJob||Boolean(goal?.jd_text.trim())}
        next={workbenchNext}
-       nextDisabled={prepNext?.kind==='busy'}
+       nextDisabled={prepNext?.kind==='busy'||(!prepNext&&careerHandoff?.kind==='waiting')}
        nextUseResume={!noResume}
+       endedPreparedSessionId={endedPreparedSessionId}
+       hasActiveInterview={Boolean(activeSession)||prepNext?.kind==='open'}
        onNext={runNextAction} onOpenSession={id=>openSessionAt(id)}/>}
      {!goalRoutePending&&<AgentDock goal={goal} onLaunch={launchAgent}/>}
      {!goalRoutePending&&<div className="d-workbench">
@@ -844,6 +881,7 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
      {goal?<InterviewPanel key={goal.id} variant="desktop" userId={userId} goalId={goal.id} goalVersion={goal.version} goalStatus={goal.status}
       assessmentMode={assessmentMode} agentMode={agentMode} onAgentModeChange={setAgentMode} onAuthLost={onAuthLost} onGoalRefresh={()=>void refresh()} onContext={receiveContext}
       openSessionId={openSessionId} onOpenHandled={()=>setOpenSessionId(null)} onOpenApplications={openApplicationEntry}
+      onOpenWiki={()=>{setPane('settings');setWikiVisit(value=>value+1);}}
       onOpenSession={openSessionAt}
       goalTitle={goalView.title} hasSelectedJob={hasSelectedJob} jobKeyPoints={jobKeyPoints}/>
       :<GoalNeeded title="面试需要先有求职目标"
@@ -854,6 +892,9 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
      {goal?<JobResearchPanel key={`${goal.id}:${goal.version}`} userId={userId} goalId={goal.id} version={goal.version}
        jdText={goal.jd_text} direction={goal.conditions.direction} cancelled={goal.status==='CANCELLED'}
        goalStatus={goal.status} automatic={goal.conditions.auto_research??false}
+       commandsRef={researchCommands} onResearchProgress={setResearchProgress}
+       onPrepareSelected={(selectedSnapshotId,use_resume)=>prepareFromCurrentGoal({selectedSnapshotId,use_resume})}
+       onOpenMaterials={()=>launchAgent('resume')} onResumePreparation={resumeCurrentTraining}
        onGoalRefresh={()=>void refresh()} onAuthLost={onAuthLost} onSelection={setSelection}
        applicationIntent={applicationIntent} onOpenApplications={()=>{setApplicationIntent(false);setPane('apps');}}/>
       :<GoalNeeded title="岗位研究需要先有求职目标"
@@ -863,7 +904,8 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
     <div className="desktop-pane" hidden={pane!=='materials'} data-testid="materials-pane">
      {goal?<MaterialsPanel key={`${goal.id}:${goal.version}`} goalId={goal.id} version={goal.version}
        goalStatus={goal.status} cancelled={goal.status==='CANCELLED'} resumeFocus={resumeFocus}
-       onAuthLost={onAuthLost} onGoalRefresh={()=>void refresh()} onStartInterview={()=>setPane('interview')}
+       onAuthLost={onAuthLost} onGoalRefresh={()=>void refresh()}
+       onStartInterview={draftId=>prepareFromCurrentGoal({draftId,use_resume:true,selectedSnapshotId:selection?.snapshotId})}
       goalTitle={goalView.title} jobKeyPoints={jobKeyPoints}/>
       :<GoalNeeded title="材料与简历需要先有求职目标"
         note="材料挂在当前求职目标下。先在工作台保存一句求职意向，再回来整理简历。"
@@ -872,6 +914,9 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
     <div className="desktop-pane" hidden={pane!=='apps'} data-testid="apps-pane">
      {goal?<ApplicationsPanel key={`${goal.id}:${goal.version}`} goalId={goal.id} version={goal.version}
        cancelled={goal.status==='CANCELLED'} active={pane==='apps'} onAuthLost={onAuthLost} onGoalRefresh={()=>void refresh()}
+      requestedApplicationId={reviewApplication?.goalId===goal.id?reviewApplication.id:undefined}
+      onApplicationRequestHandled={id=>setReviewApplication(previous=>previous?.id===id?null:previous)}
+      onOpenSourceSession={openSessionAt}
       goalTitle={goalView.title} onOpenResearch={()=>{setApplicationIntent(true);setPane('research');}}/>
       :<GoalNeeded title="申请跟踪需要先有求职目标"
         note="投递记录挂在当前求职目标下。先在工作台保存一句求职意向，再回来记录。"
@@ -891,6 +936,11 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
     <div className="desktop-pane" hidden={pane!=='banks'} data-testid="banks-pane">
      <QuestionBanksPanel onAuthLost={onAuthLost}
       goalId={goal?.id} goalVersion={goal?.version}
+      onPracticeExperience={(id,scope)=>{
+       setPane('workbench');
+       if(!goal){setFormOpen(true);window.setTimeout(()=>formRef.current?.focus(),0);return;}
+       window.dispatchEvent(new CustomEvent('py-prep-experience',{detail:{id,scope}}));
+      }}
       onStarted={id=>{setWrittenRequest(id);setPane('written');}}/>
     </div>
     <div className="desktop-pane" hidden={pane!=='settings'} data-testid="settings-pane">
@@ -923,7 +973,7 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
       <SkillsSection/>
       <StrategiesSection/>
       <ConnectorsSection/>
-      <InterviewWikiSection/>
+      <InterviewWikiSection key={wikiVisit} reveal={wikiVisit>0}/>
       <ModelSettingsSection/>
       <section className="d-set-group" data-testid="local-data">
        <h2>本机数据</h2>

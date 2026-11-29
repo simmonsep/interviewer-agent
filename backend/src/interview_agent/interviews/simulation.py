@@ -12,6 +12,8 @@ FULL = 'full'
 FULL_MAX_QUESTIONS = 12
 FULL_DURATION_SECONDS = 2700
 FULL_TARGET_MINIMUM = 10
+EXTENDED_MAX_QUESTIONS = 20
+EXTENDED_DURATION_SECONDS = 3600
 FULL_SETUP_GRACE_SECONDS = 300
 # Inside the last three minutes the interviewer may finish below the target instead of opening a
 # new complex question; the design document calls this closing time.
@@ -21,19 +23,21 @@ FULL_CLOSING_SECONDS = 180
 def resolved(profile, max_questions, duration_seconds):
     """Server-side numbers for this request. Non-full requests keep the caller's values."""
     if profile == FULL:
+        if max_questions > FULL_MAX_QUESTIONS:
+            return max_questions, EXTENDED_DURATION_SECONDS
         return FULL_MAX_QUESTIONS, FULL_DURATION_SECONDS
     return max_questions, duration_seconds
 
 
-def minimum_questions(profile, capacity):
-    """How many asked rounds a normal finish must have.
+def target_minimum(max_questions):
+    """The normal full-session target is ten; extended sessions target their explicit length."""
+    return max_questions if max_questions > FULL_MAX_QUESTIONS else FULL_TARGET_MINIMUM
 
-    Full simulation wants ten, but a small topic pack must still be able to finish: the server
-    never demands more rounds than it has valid candidates for.
-    """
+
+def minimum_questions(profile, capacity, *, max_questions=FULL_MAX_QUESTIONS):
     if profile != FULL:
         return None
-    return min(FULL_TARGET_MINIMUM, max(1, capacity))
+    return min(target_minimum(max_questions), max(1, capacity))
 
 
 def capacity(topic_order, topics, facts, project_allowed):

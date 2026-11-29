@@ -12,10 +12,13 @@ export interface QuestionPayload {
   origin?:string;practice_record_id?:string;
   // F07Z-159/162: which source the question came from, and the frozen strategy id if one was used.
   source?:'role_pack'|'builtin_bank'|'private_bank'|'project_material'|string;
-  generated?:{target_kind:'direction'|'user_jd'|'selected_job'};
+  generated?:{target_kind:'direction'|'user_jd'|'selected_job';target_requirement_id?:string};
   wiki?:{id:string;version:number;topic_key:string};
+  imported_experience?:{import_id:string;start:number;end:number};
+  saved_experience?:{preview_id:string;source_sha256:string;start:number;end:number;wording:string};
   strategy_id?:string;
   fallback_reason?:string;
+  adaptive_followup?:{answer_id:string;answer_quote:string;question:string};
 }
 export interface SessionSkill {
   id:string;version:number;name:string;origin:'preinstalled'|'user_install'|string;author?:string|null;
@@ -38,17 +41,30 @@ export interface Observation {
   evidence_source?:{id:string;url:string;origin:string;version:string};
   correction?:string|null;
 }
+export interface InterviewReference {
+  id:string;title:string;url:string;quote:string;question_title:string;
+  fetched_at?:string;content_sha256?:string;
+  question_event_ids?:string[]|null;
+  origin?:'wiki_reused'|'current_preparation'|'public_experience'|null;
+  wiki?:QuestionPayload['wiki']|null;
+}
+
 export interface InterviewReport {
   stop_reason:string|null;model_summary:string|null;questions:number;answers:number;
   assisted_answers:number;observations:Observation[];semantic_scoring_eligible:boolean;
   unreviewed_answer_ids:string[];next_actions:string[];summary_origin?:string;
   generated_questions?:number;
   wiki_questions?:number;
-  jd_coverage?:{id:string;quote:string;planned_sources:string[];asked_count:number}[];
-  public_references?:{id:string;title:string;url:string;quote:string;question_title:string;
-    fetched_at:string;content_sha256:string}[];
-  experience_references?:{id:string;title:string;url:string;quote:string;question_title:string;
-    fetched_at:string;content_sha256:string}[];
+  adaptive_followup_count?:number;
+  jd_coverage?:{id:string;quote:string;planned_sources:string[];asked_count:number;followup_count?:number;
+   importance?:'core'|'standard'|'optional';
+   section?:'responsibility'|'required'|'unspecified'|'preferred'}[];
+  public_references?:InterviewReference[]|null;
+  experience_references?:InterviewReference[]|null;
+  imported_experience?:{import_id:string;label:string;source_sha256:string;selected_questions:number;
+    questions:{question_event_id:string;question:string;quote:string;start:number;end:number}[]};
+  saved_experience?:{candidate_count:number;
+    questions:{question_event_id:string;question:string;quote:string;preview_id:string;wording:string}[]};
   // 新增业务 1: how many questions actually came from the selected bank.
   bank_usage?:{bank_questions:number;total_questions:number;
     declaration?:'used'|'not_relevant'|'unknown'|null};
@@ -72,6 +88,8 @@ export interface InterviewSession {
     // no question event exists yet (the first question may never have been generated).
     include_practice_mistakes?:boolean;practice_mistake_count?:number};
   pack_version:string;deadline_at:string;question_banks:BankSummary[];
+  target?:{kind:string;title?:string;direction?:string;snapshot_id?:string};
+  application?:{id:string;title?:string}|null;
   skills?:SessionSkill[];
   strategies?:SessionStrategy[];
   events:InterviewEvent[];observations:Observation[];report:InterviewReport|null;
@@ -100,6 +118,8 @@ export const runErrorLabel:Record<string,string>={
   model_authorization_unavailable:'模型调用授权未就绪，本场已暂停。',
   model_budget_exhausted:'调用额度已用尽，已停止新请求。',
   model_usage_unknown:'上次调用费用不明确，已停止新请求。',
+  interview_context_too_large:'本轮上下文超出请求上限',
+  model_payload_rejected:'模型请求格式与当前配置不符',
   attempt_limit:'后台任务重试次数已达上限。',
   interview_failed:'后台面试任务失败。'
 };

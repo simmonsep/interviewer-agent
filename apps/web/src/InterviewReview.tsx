@@ -3,11 +3,12 @@
 // It renders what `reviewPresentation` derived; it never fetches, never re-generates and never
 // scores. The `interview-report` test id stays on the facts block because existing suites read
 // the end reason and the scripted note from there.
-import {useState} from 'react';
+import {useId,useState} from 'react';
 import {observationLabel,reviewStopReason,type ReviewPresentation,type ReviewRetest} from './reviewPresentation.ts';
 
 // F07Z-159/162: the same labels the interviewer used when the question was created.
-const sourceLabel:Record<string,string>={role_pack:'角色基础题',builtin_bank:'内置题库',private_bank:'你的题库',project_material:'项目材料',wiki_reused:'面试 Wiki'};
+const sourceLabel:Record<string,string>={role_pack:'角色基础题',builtin_bank:'内置题库',private_bank:'你的题库',project_material:'项目材料',wiki_reused:'面试 Wiki',answer_followup:'临场追问',jd_generated:'按岗位生成',public_experience:'公开面经',jd_familiarity:'加分项了解度确认'};
+const referenceOrigin={wiki_reused:'复用 Wiki',current_preparation:'本场查证',public_experience:'公开面经'};
 
 export function InterviewReview({review,busy,desktop,onOpenApplications,onStartAnother,onRefresh,onStartRetest}:{
   review:ReviewPresentation;
@@ -22,7 +23,20 @@ export function InterviewReview({review,busy,desktop,onOpenApplications,onStartA
   const facts=review.facts;
   // F07Z-145 PART E: the full answer is always in the DOM; this only lifts the clamp.
   const [expanded,setExpanded]=useState<Record<string,boolean>>({});
+  const answerPrefix=useId();
+  const answerAnchor=(questionId:string)=>`${answerPrefix}-answer-${questionId}`;
   const toggle=(key:string)=>setExpanded(value=>({...value,[key]:!value[key]}));
+  const openQuestion=(questionId:string,expand=false)=>{
+    const original=document.getElementById(answerAnchor(questionId));
+    if(!original)return;
+    if(expand)setExpanded(value=>value[questionId]?value:{...value,[questionId]:true});
+    original.focus({preventScroll:true});
+    original.scrollIntoView({block:'start'});
+  };
+  const referenceGroups=[
+   {kind:'public',title:'本场题目引用的官方资料',items:review.publicReferences},
+   {kind:'experience',title:'本场题目参考的公开面经',items:review.experienceReferences},
+  ];
   return <section className="d-review" data-testid="interview-review" data-review-state={review.state}
    aria-label="面试复盘">
    <header className="d-review-head">
@@ -68,10 +82,28 @@ export function InterviewReview({review,busy,desktop,onOpenApplications,onStartA
     </>:<p className="muted">这场还没有可读的报告。</p>}
    </section>
 
+   {referenceGroups.filter(group=>group.items.length>0).map(group=><details className="d-card"
+    key={group.kind} data-testid={`review-${group.kind}-references`}>
+    <summary>{group.title}</summary>
+    {group.items.map(item=><div key={item.question_event_ids?.[0]??item.id+item.question_title}>
+     <p>{item.question_title} · <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a>
+      {item.origin&&<> · {referenceOrigin[item.origin]}{item.wiki&&` v${item.wiki.version}`}</>}
+     </p>
+     <blockquote>{item.quote}</blockquote>
+     {item.questions.map(question=><button className="text-button d-answer-toggle" type="button"
+      key={question.questionId} onClick={()=>openQuestion(question.questionId)}>
+      查看第 {question.index} 题
+     </button>)}
+    </div>)}
+   </details>)}
+
    <section className="d-review-block" data-testid="review-answers" aria-label="你的作答">
     <h3>你的作答{review.answers.length>0?`（${review.answers.length} 题）`:''}</h3>
     {review.answers.length===0&&<p className="muted">这场没有记录到题目事件。</p>}
-    {review.answers.map(item=><article className="d-review-answer" key={item.questionId}>
+    {review.answers.map(item=>{
+     const from=item.followupFrom;
+     return <article className="d-review-answer" key={item.questionId}
+     id={answerAnchor(item.questionId)} tabIndex={-1} aria-label={`第 ${item.index} 题及作答`}>
      <span className="eyebrow">问题 {item.index}</span>
      <p className="d-review-question">{item.question}</p>
      {(item.source||item.strategyId)&&<p className="fine-print d-review-origin"
@@ -79,6 +111,10 @@ export function InterviewReview({review,busy,desktop,onOpenApplications,onStartA
       {item.source&&<>来源：{sourceLabel[item.source]??item.source}</>}
       {item.strategyId&&<>{item.source?' · ':''}追问策略：{item.strategyTitle??item.strategyId}</>}
      </p>}
+     {from&&<button type="button" className="text-button d-answer-toggle"
+      onClick={()=>openQuestion(from.questionId,true)}>
+      回看第 {from.index} 题的原答
+     </button>}
      <span className="eyebrow d-review-answer-label">你的回答</span>
      {item.answer!==null
       ?<>
@@ -90,7 +126,7 @@ export function InterviewReview({review,busy,desktop,onOpenApplications,onStartA
       </>
       :<p className="muted">这一题没有作答。</p>}
      {item.assisted&&<span className="tag">已辅导</span>}
-    </article>)}
+    </article>;})}
    </section>
 
    {review.observations.length>0&&<section className="d-review-block" data-testid="review-observations"

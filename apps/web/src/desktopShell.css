@@ -1024,6 +1024,7 @@
 .desktop-shell .d-pipeline-head{align-items:flex-start}
 .desktop-shell .d-pipeline-cta{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
 .desktop-shell .d-pipeline-why{margin:2px 0 6px;font-size:12.5px;color:var(--d-ink-2);max-width:58ch}
+.desktop-shell .d-pipeline-focus{display:grid;gap:4px;max-width:38ch;margin-top:8px}
 .desktop-shell .d-pipeline-run-alt{font-size:12.5px;color:var(--d-ink-3);padding:2px 0}
 .desktop-shell .d-pipeline-run-alt:hover:not(:disabled){color:var(--d-accent)}
 

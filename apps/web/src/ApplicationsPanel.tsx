@@ -8,7 +8,7 @@ import {notifyDataChanged} from './dataEvents.ts';
 interface Summary{id:string;status:string;version:number}
 interface Event{id:string;kind:string;payload:Record<string,unknown>;package_revision:number;created_at:string}
 interface Detail{id:string;version:number;status:string;current_package_revision:number;submitted_package_revision:number|null;
- package:{company:string;title:string;entry_url?:string;material:{kind:string}};
+ package:{company:string;title:string;entry_url?:string;source_session_id?:string;material:{kind:string;version?:number}};
  packages:{revision:number;sha256:string;payload:Record<string,unknown>}[];
  events:Event[];
  training_sessions:{id:string;status:string}[];training_observations:unknown[];written_observations:unknown[];
@@ -19,12 +19,16 @@ const statusTag:Record<string,string>={DRAFT:'',SUBMITTED:'done',INTERVIEW:'done
 const evidenceText:Record<string,string>={user_confirmation:'我自己确认的',receipt_note:'有回执/邮件为证'};
 const materialText:Record<string,string>={none:'未附材料',draft:'附了简历草稿',source:'附了原始材料'};
 
-export function ApplicationsPanel({goalId,version,cancelled,active,onAuthLost,onGoalRefresh,goalTitle,onOpenResearch}:{
+export function ApplicationsPanel({goalId,version,cancelled,active,onAuthLost,onGoalRefresh,goalTitle,onOpenResearch,
+ requestedApplicationId,onApplicationRequestHandled,onOpenSourceSession}:{
  goalId:string;version:number;cancelled:boolean;active:boolean;onAuthLost:()=>void;onGoalRefresh:()=>void;
  /** F07Z-143: the confirmed target name, so this page is not context-free. */
  goalTitle?:string|null;
  /** F07Z-145: the page keeps its own guard, and now offers the way out of it. */
  onOpenResearch?:()=>void;
+ requestedApplicationId?:string;
+ onApplicationRequestHandled?:(id:string)=>void;
+ onOpenSourceSession?:(id:string)=>void;
 }){
  const [items,setItems]=useState<Summary[]>([]),[detail,setDetail]=useState<Detail|null>(null);
  const [materialRevision,setMaterialRevision]=useState(0),[hasJob,setHasJob]=useState<boolean|null>(null);
@@ -39,6 +43,7 @@ export function ApplicationsPanel({goalId,version,cancelled,active,onAuthLost,on
  // F05C：粘贴邮件解析已下线（多此一举）。进度改为从用户已登录的站点页面同步，
  // 见下方 SiteSyncPanel；事件仍由用户确认后写入，状态机不变。
  const alive=useRef(true),lock=useRef(false);
+ const detailRef=useRef<HTMLElement>(null);
 
  const load=useCallback(async()=>{
   try{
@@ -96,6 +101,14 @@ export function ApplicationsPanel({goalId,version,cancelled,active,onAuthLost,on
   if(alive.current)setDetail(value);
  });
 
+ useEffect(()=>{
+  if(active&&requestedApplicationId&&!lock.current)
+   void open(requestedApplicationId).finally(()=>onApplicationRequestHandled?.(requestedApplicationId));
+ },[active,requestedApplicationId,busy]);
+ useEffect(()=>{
+  if(active&&detail?.id)detailRef.current?.focus();
+ },[active,detail?.id]);
+
  const progress=()=>run(async()=>{
   if(!detail)return;
   const value=await post<Detail>(`/api/career-goals/${goalId}/applications/${detail.id}/progress`,
@@ -116,6 +129,7 @@ export function ApplicationsPanel({goalId,version,cancelled,active,onAuthLost,on
   setDetail(value);setAvailabilityNote('');
   setNotice('到岗意向已记录。');notifyDataChanged('application');
  });
+ const originalSource=detail?.packages[0]?.payload.source_session_id;
 
  return <div className="d-apps">
   <header className="d-pane-head" data-testid="apps-head"><h1>申请跟踪</h1>
@@ -157,13 +171,17 @@ export function ApplicationsPanel({goalId,version,cancelled,active,onAuthLost,on
 
   <SiteSyncPanel goalId={goalId} cancelled={cancelled} onChanged={()=>void load()}/>
 
-  {detail&&<section className="card d-card" aria-label="投递详情">
+  {detail&&<section ref={detailRef} tabIndex={-1} className="card d-card" aria-label="投递详情">
    <div className="d-card-head"><h2>{detail.package.company} · {detail.package.title}</h2>
     <span className={`tag ${statusTag[detail.status]??''}`}>{statusText[detail.status]??detail.status}</span></div>
    <p className="muted">材料包第 <span className="d-num d-num-sm">{detail.current_package_revision}</span> 版 · {materialText[detail.package.material.kind]??detail.package.material.kind}
+    {detail.package.material.version!=null&&` v${detail.package.material.version}`}
     {detail.package.entry_url&&<> · <a href={detail.package.entry_url} target="_blank" rel="noreferrer">原链接</a>
      <button type="button" className="text-button" title="复制到系统浏览器打开" onClick={()=>void navigator.clipboard?.writeText(detail.package.entry_url!).then(()=>{
       setNotice('链接已复制，可粘贴到浏览器打开。');}).catch(()=>{})}>复制链接</button></>}</p>
+   {typeof originalSource==='string'&&onOpenSourceSession&&
+    <button type="button" className="text-button" data-testid="application-source-review"
+     onClick={()=>onOpenSourceSession(originalSource)}>查看来源面试复盘</button>}
    {detail.review?.warnings&&detail.review.warnings.length>0&&
     <p className="fine-print">提示：{detail.review.warnings.join('；')}</p>}
 

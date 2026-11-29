@@ -27,6 +27,8 @@ def test_focus_first_question_is_the_frozen_retest_and_costs_no_model_round(cont
     c, g = context
     source = completed(c, g, worker_settings, mode='coaching')
     item = suggestion_of(source)
+    draft=post(c,base(g)+f"/interviews/{source['id']}/application-draft",{})
+    assert draft.status_code==409 and draft.json()['code']=='application_review_job_required'
     created = focus(c, g, source, item)
     assert created.status_code == 202, created.text
     focused = created.json()

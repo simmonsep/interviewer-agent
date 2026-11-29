@@ -13,7 +13,7 @@ import pytest
 from interview_agent.interviews.agent import interview
 from interview_agent.interviews.catalog import pack, topic
 from interview_agent.interviews.context import compile_interview_context, read_answer
-from interview_agent.interviews.contracts import Decision
+from interview_agent.interviews.contracts import Decision, validate_decision
 from interview_agent.interviews.simulation import capacity, minimum_questions
 from interview_agent.runtime.types import AssistantResponse, ToolCall
 from test_interview_agent import observation, scope, scripted
@@ -169,6 +169,38 @@ def test_a_rejected_citation_gets_a_repair_and_can_resubmit():
     assert any('"repair"' in getattr(message, 'text', '') for message in seen)
 
 
+def test_finishing_below_the_minimum_returns_the_remaining_rounds():
+    """F07Z-193: a rejected finish tells the model how many rounds are still required."""
+    s = scope()
+    first = {'id': str(uuid4()), 'topic_id': 'java-concurrency', 'question_id': 'java-concurrency-base',
+             'kind': 'base', 'text': '旧题', 'assisted': False}
+    s.update(question_history=[first], current_question=first, answer=None)
+    s['policy']['minimum_questions'] = 2
+    s['policy']['max_questions'] = 3
+    good = Decision(action='ask_question', topic_id='sql-isolation',
+                    question_id='sql-isolation-base').model_dump()
+    seen = []
+
+    class Model:
+        n = 0
+
+        async def complete(self, messages, tools):
+            self.n += 1
+            seen.extend(messages)
+            name, args = [('read_interview_scope', {}),
+                          ('submit_interview_action', {'action': 'finish'}),
+                          ('read_topics', {'topic_ids': ['sql-isolation']}),
+                          ('submit_interview_action', good)][self.n - 1]
+            return AssistantResponse(tool_calls=[ToolCall(id=str(self.n), name=name, arguments=args)])
+
+    value = asyncio.run(interview(s, Model(), asyncio.Event()))
+    assert value.topic_id == 'sql-isolation'
+    failed = next(item for item in value.tool_log if item['status'] == 'error')
+    assert failed['error_code'] == 'minimum_coverage_not_met'
+    repair = [m for m in seen if 'rounds_still_required' in getattr(m, 'text', '')]
+    assert repair and '"rounds_still_required": 1' in getattr(repair[0], 'text', '')
+
+
 def test_a_fifth_round_can_repair_a_rejected_submission():
     """F07Z-167: five requests per round allow scope + read + two rejections + one repair."""
     s = scope()
@@ -289,6 +321,38 @@ def test_a_project_question_without_facts_returns_a_repair():
     assert failed['error_code'] == 'project_question_not_enabled'
     assert any('"project_questions":false' in getattr(message, 'text', '').replace(' ', '')
                for message in seen)
+
+
+def test_generated_no_reference_question_drops_a_malformed_model_observation():
+    """F07Z-193: the server owns this observation, so a bad answer_id must not block the decision."""
+    from interview_agent.interviews.generated_questions import question_topics
+    topics = question_topics([{'title': 'SSE 重连', 'question': 'SSE 断线后怎样保证顺序？', 'probe': '',
+                               'target_quote': 'streaming', 'kind': 'knowledge',
+                               'difficulty': 'foundation'}], 'user_jd')
+    identity = next(iter(topics))
+    question = {'id': str(uuid4()), 'topic_id': identity, 'question_id': identity + '-base',
+                'kind': 'base', 'text': 'SSE 断线后怎样保证顺序？', 'assisted': False}
+    s = {'policy': {'role': 'ai-application', 'mode': 'interview', 'version': 'v',
+                    'max_questions': 1, 'minimum_questions': 1, 'allow_project_questions': False},
+         'pack': {'topics': topics, 'topic_order': [identity], 'version': 'v'},
+         'facts': [], 'question_history': [question], 'current_question': question,
+         'answer': {'id': str(uuid4()), 'text': '用 last-event-id 续传。', 'assisted': False},
+         'prior_observations': [], 'target': {}, 'assisted_topics': []}
+    value = validate_decision(s, {'action': 'finish',
+                                  'observation': {'answer_id': 'not-a-uuid', 'label': 'needs_probe',
+                                                  'summary': 'x', 'answer_quote': 'y',
+                                                  'evidence_id': 'z', 'evidence_quote': 'w'}})
+    assert value.action == 'finish' and value.observation.label == 'inconclusive'
+
+
+def test_a_verified_question_still_rejects_a_malformed_observation():
+    s = scope(answer='我不清楚。')
+    with pytest.raises(Exception):
+        validate_decision(s, {'action': 'ask_question', 'topic_id': 'sql-isolation',
+                              'question_id': 'sql-isolation-base',
+                              'observation': {'answer_id': 'not-a-uuid', 'label': 'needs_probe',
+                                              'summary': 'x', 'answer_quote': 'y',
+                                              'evidence_id': 'z', 'evidence_quote': 'w'}})
 
 
 def test_capacity_counts_authored_questions_and_project_focuses():

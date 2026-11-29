@@ -6,6 +6,7 @@ import pytest
 from interview_agent.interview_prep import checkpointer
 from interview_agent.interview_prep.repository import PreparationRepository
 from interview_agent.interview_prep.worker import worker_for
+from interview_agent.contracts.operations import QueueMessage
 from interview_agent.interviews.contracts import CreateInterview
 from interview_agent.interviews.repository import InterviewRepository
 from interview_agent.worker.queue import OutboxDispatcher
@@ -58,10 +59,14 @@ def view(client, goal, prep_id):
     return client.get(base(goal) + f'/interview-preparations/{prep_id}').json()
 
 
-async def once(settings):
+async def once(settings, prep=None):
     async with resources(settings) as (old, queue):
         repo = PreparationRepository(old.pool)
-        await OutboxDispatcher(repo, queue).dispatch()
+        if prep is None:
+            await OutboxDispatcher(repo, queue).dispatch()
+        else:
+            await queue.publish(QueueMessage(operation_id=prep['id'], job_id=prep['id'],
+                                             resource_version=prep['version']))
         worker = worker_for(repo, queue, pool=old.pool,
                             saver_factory=lambda: checkpointer.saver(settings.database))
         return await worker.once()
@@ -234,8 +239,8 @@ def test_current_preparation_is_goal_scoped_and_needs_no_local_id(context, worke
     assert c.get(base(other) + '/interview-preparations/current').status_code == 404
 
 
-def test_explicit_no_resume_skips_the_bound_draft_in_both_layers(material_context, worker_settings, pg_settings):
-    """F07Z-166: a bound resume is a default, never something the user cannot turn off."""
+@pytest.mark.parametrize('resume_mode',['bound','without_resume','selected_changed','binding_changed'])
+def test_selected_position_and_resume_intake_is_preserved(material_context, worker_settings, pg_settings, checkpoints, resume_mode):
     from test_material_repository import process as material_process, source, start, view as material_view
     from test_position_bindings import manual, position_id_for
 
@@ -249,26 +254,98 @@ def test_explicit_no_resume_skips_the_bound_draft_in_both_layers(material_contex
     created = manual(client, goal)
     assert created.status_code == 201, created.text
     position_id = position_id_for(pg_settings, created.json()['snapshot_id'])
+    saved = created.json()
+    snapshot = saved['snapshot_id']
+    assert post(client, base(goal)+'/selection', {
+        'expected_version':1, 'run_id':saved['runs'][0]['id'],
+        'snapshot_id':snapshot, 'acknowledge_unknown':True,
+    }).status_code == 200
     binding = client.get(f"/api/career-goals/{goal['id']}/positions/{position_id}/binding").json()
     assert binding['active']['resume_draft_id'] == latest['id']
 
-    prep = create(client, goal, use_resume=False).json()
-    assert prep['use_resume'] is False and prep['draft_id'] is None
+    should_use_resume = resume_mode != 'without_resume'
+    expected_draft = latest['id'] if should_use_resume else None
+    body = {'expected_version':1, 'role':'java-backend', 'max_questions':2,
+            'use_resume':should_use_resume, 'selected_snapshot_id':snapshot}
+    key = uuid4().hex
+    path = base(goal)+'/interview-preparations'
+    response = post(client, path, body, key)
+    assert response.status_code == 202, response.text
+    prep = response.json()
+    assert prep['use_resume'] is should_use_resume and prep['draft_id'] == expected_draft
     assert prep['plan'] is None
 
-    arun(once(worker_settings))
+    assert arun(once(worker_settings, prep))
     planned = view(client, goal, prep['id'])
     assert planned['status'] == 'WAITING_FOR_USER'
-    assert planned['plan']['draft'] is None and planned['plan']['use_resume'] is False
+    assert (planned['plan']['draft'] or {}).get('id') == expected_draft
+    assert planned['plan']['use_resume'] is should_use_resume
     assert planned['plan']['resume_item_indexes'] == []
+    assert planned['plan']['selection']['snapshot_id'] == snapshot
 
-    confirm(client, goal, planned)
-    arun(once(worker_settings))
+    if resume_mode in {'selected_changed','binding_changed'}:
+        if resume_mode == 'selected_changed':
+            assert client.delete(base(goal)+'/selection?expected_version=1').status_code == 200
+        else:
+            imported = post(client, base(goal)+'/materials/resume-imports', {
+                'expected_version':1, 'expected_revision':1,
+            })
+            assert imported.status_code == 201
+            newer = imported.json()['draft_id']
+            assert client.put(f"{base(goal)}/positions/{position_id}/binding",
+                headers={'Idempotency-Key':uuid4().hex},
+                json={'expected_version':binding['position_version'], 'draft_id':newer}).status_code == 201
+        assert view(client, goal, prep['id'])['status'] == 'STALE'
+        assert confirm(client, goal, planned).status_code == 409
+        assert post(client, path, body, key).json()['id'] == prep['id']
+        fresh = post(client, path, body)
+        if resume_mode == 'selected_changed':
+            assert fresh.status_code == 409 and fresh.json()['code'] == 'context_changed'
+        else:
+            assert fresh.status_code == 202 and fresh.json()['draft_id'] == newer
+        assert not interviews(pg_settings[1], goal['id'])
+        return
+
+    approved = confirm(client, goal, planned).json()
+    assert arun(once(worker_settings, approved))
     done = view(client, goal, planned['id'])
     assert done['status'] == 'SUCCEEDED' and done['session_id']
     payload = query(pg_settings[1], 'SELECT input_payload FROM app.career_interviews WHERE id=%s',
                     (done['session_id'],))[0]['input_payload']
-    assert payload['draft_id'] is None and payload['facts'] == []
+    assert payload['draft_id'] == expected_draft
+    assert bool(payload['facts']) is should_use_resume
+    assert payload['target']['snapshot_id'] == snapshot
+
+
+def test_binding_added_after_review_is_not_silently_used(material_context, worker_settings, pg_settings, checkpoints):
+    from test_material_repository import source
+    from test_position_bindings import manual, position_id_for
+
+    client, goal = material_context
+    assert source(client, goal).status_code == 201
+    saved = manual(client, goal).json()
+    snapshot = saved['snapshot_id']
+    position_id = position_id_for(pg_settings, snapshot)
+    assert post(client, base(goal)+'/selection', {
+        'expected_version':1, 'run_id':saved['runs'][0]['id'],
+        'snapshot_id':snapshot, 'acknowledge_unknown':True,
+    }).status_code == 200
+    prep = create(client, goal, selected_snapshot_id=snapshot).json()
+    assert arun(once(worker_settings, prep))
+    planned = view(client, goal, prep['id'])
+    assert planned['status'] == 'WAITING_FOR_USER' and planned['plan']['draft'] is None
+
+    imported = post(client, base(goal)+'/materials/resume-imports', {'expected_version':1,'expected_revision':1})
+    assert imported.status_code == 201
+    assert client.put(f"{base(goal)}/positions/{position_id}/binding",
+        headers={'Idempotency-Key':uuid4().hex},
+        json={'expected_version':1,'draft_id':imported.json()['draft_id']}).status_code == 201
+    approved = confirm(client, goal, planned).json()
+    assert arun(once(worker_settings, approved))
+    done = view(client, goal, prep['id'])
+    assert done['status'] == 'SUCCEEDED'
+    session = client.get(base(goal)+'/interviews/'+done['session_id']).json()
+    assert session['draft_id'] is None
 
 
 @pytest.fixture

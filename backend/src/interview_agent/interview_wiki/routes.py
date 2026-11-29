@@ -1,6 +1,7 @@
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Request
+from pydantic import Field
 
 from interview_agent.api.dependencies import PrincipalDep, errors
 from interview_agent.contracts.common import Contract, PositiveInt
@@ -33,8 +34,20 @@ class WikiVersionView(Contract):
     topic_key: str
     version: PositiveInt
     status: Literal['pending', 'active', 'archived', 'withdrawn']
-    source_event_id: UuidString
+    source_event_id: UuidString | None = None
+    source_kind: Literal['question_event', 'public_source'] = 'question_event'
+    source_public_id: UuidString | None = None
     document: WikiDocumentView
+
+
+class WikiDraftCreate(Contract):
+    source_id: UuidString
+    title: Annotated[str, Field(min_length=1, max_length=80)]
+    question: Annotated[str, Field(min_length=1, max_length=400)]
+    probe: Annotated[str, Field(max_length=400)] = ''
+    kind: Literal['knowledge', 'scenario'] = 'scenario'
+    difficulty: Literal['foundation', 'intermediate', 'advanced'] = 'intermediate'
+    quote: Annotated[str, Field(min_length=16, max_length=240)]
 
 
 class WikiListView(Contract):
@@ -52,6 +65,11 @@ def routes():
     @router.get('', response_model=WikiListView, response_model_exclude_none=True, responses=errors(401))
     async def listing(request: Request, user: PrincipalDep):
         return await WikiRepository(request.app.state.pool).listing(user)
+
+    @router.post('/drafts', response_model=WikiVersionView, response_model_exclude_none=True,
+                 responses=errors(400, 401, 404, 409))
+    async def create_draft(value: WikiDraftCreate, request: Request, user: PrincipalDep):
+        return await WikiRepository(request.app.state.pool).create_from_public_source(user, value)
 
     @router.post('/{version_id}/review', response_model=WikiVersionView, response_model_exclude_none=True,
                  responses=errors(400, 401, 404, 409))

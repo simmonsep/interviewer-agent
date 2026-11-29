@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 
 from interview_agent import observability
 from interview_agent.career.repository import digest
+from interview_agent.interview_wiki import frozen_questions
 from interview_agent.interviews.simulation import resolved
 from interview_agent.materials.repository import MaterialRepository
 from interview_agent.storage.auth import require_session
@@ -50,7 +51,12 @@ def view(row):
         'profile': row.get('profile'),
         'max_questions': row['max_questions'], 'duration_seconds': row['duration_seconds'],
         'draft_id': str(row['draft_id']) if row['draft_id'] else None,
+        'preferred_topics': (row['frozen'] or {}).get('preferred_topics', []),
         'use_resume': row['use_resume'],
+        'experience_import_id': ((row['frozen'] or {}).get('experience_selection') or {}).get('import_id'),
+        'experience_scope': ((row['frozen'] or {}).get('experience_selection') or {}).get('scope', 'prefer'),
+        'experience_selected_questions': ((row['frozen'] or {}).get('experience_selection') or {}).get('selected_questions'),
+        'experience_total_questions': ((row['frozen'] or {}).get('experience_selection') or {}).get('total_questions'),
         'plan': plan, 'plan_sha256': row['plan_sha256'], 'decision': row['decision'],
         'session_id': str(row['session_id']) if row['session_id'] else None,
         'frozen_memory': [{'id': item.get('id'), 'topic_id': item.get('topic_id'),
@@ -90,38 +96,59 @@ class PreparationRepository:
             (gid, user_id))).fetchone()
         if not goal:
             raise ApiError('resource_unavailable', 404)
-        # F07Z-152: default to the selected position's bound resume when none is given.
-        # F07Z-166: an explicit "no resume" wins over that default.
-        if value.use_resume and value.draft_id is None:
-            bound=await (await conn.execute('''SELECT b.resume_draft_id FROM app.career_job_selections sel
-                JOIN app.career_job_snapshots s ON s.id=sel.snapshot_id
-                JOIN app.career_position_bindings b ON b.position_id=s.position_id AND b.active
-                WHERE sel.goal_id=%s AND sel.goal_version=%s''',(gid,goal['version']))).fetchone()
-            if bound:value=value.model_copy(update={'draft_id':str(bound['resume_draft_id'])})
         body = value.model_dump(mode='json')
         # Keep the hash of requests created before this field existed.
         if value.use_resume:
             body.pop('use_resume', None)
         if value.draft_id is None:
             body.pop('draft_id')
+        if value.selected_snapshot_id is None:
+            body.pop('selected_snapshot_id')
+        if not value.preferred_topics:
+            body.pop('preferred_topics')
         if not value.resume_item_indexes:
             body.pop('resume_item_indexes')
         if value.allow_project_questions is None:
             body.pop('allow_project_questions')
         if not value.question_banks:
             body.pop('question_banks')
+        if not value.experience_import_id:
+            body.pop('experience_import_id')
+        if value.experience_scope == 'prefer':
+            body.pop('experience_scope', None)
         hashed = digest(body)
         prior = await (await conn.execute(
-            'SELECT id,request_hash FROM app.career_interview_preparations WHERE goal_id=%s AND request_id=%s',
+            'SELECT id,request_hash,draft_id,frozen FROM app.career_interview_preparations WHERE goal_id=%s AND request_id=%s',
             (gid, key))).fetchone()
         if prior:
-            if prior['request_hash'] != hashed:
+            # Older rows hashed the resolved bound draft rather than the caller's original request.
+            legacy_bound_hash = (
+                digest({**body, 'draft_id':str(prior['draft_id'])})
+                if not (prior['frozen'] or {}).get('preparation_intake') and prior['draft_id']
+                and value.use_resume and value.draft_id is None else None
+            )
+            if prior['request_hash'] not in (hashed, legacy_bound_hash):
                 raise ApiError('idempotency_conflict', 409)
             return str(prior['id']), False
         if goal['version'] != value.expected_version or goal['status'] == 'CANCELLED':
             raise ApiError('version_conflict', 409)
+        from interview_agent.question_banks.repository import BankRepository
+        banks = BankRepository(self.pool)
+        experience = (await banks._experience_import(conn, user_id, value.experience_import_id)
+                      if value.experience_import_id else None)
+        material_repo = MaterialRepository(self.pool)
+        target = await material_repo._target(conn, goal)
+        full_jd = (value.profile == 'full' and target['kind'] != 'direction'
+                   and value.experience_scope != 'only')
+        if value.preferred_topics and not full_jd:
+            raise ApiError('preferred_topics_require_full_jd', 400)
         if value.role is None:
-            value = value.model_copy(update={'role': await self._resolved_role(conn, goal)})
+            fallback = (experience.role if experience else
+                        'ai-application' if full_jd and not value.question_banks else None)
+            value = value.model_copy(update={'role': await self._resolved_role(
+                conn, goal, fallback=fallback)})
+        if experience and experience.role != value.role:
+            raise ApiError('experience_role_mismatch', 409)
         active = await (await conn.execute(
             "SELECT id FROM app.career_interview_preparations WHERE goal_id=%s AND status IN "
             "('PENDING','RUNNING','WAITING_FOR_USER') FOR UPDATE", (gid,))).fetchone()
@@ -131,21 +158,36 @@ class PreparationRepository:
             'SELECT count(*) AS n FROM app.career_interview_preparations WHERE goal_id=%s', (gid,))).fetchone()
         if count['n'] >= PREPARATION_LIMIT:
             raise ApiError('preparation_limit', 409)
-        material = await MaterialRepository(self.pool)._state(conn, gid)
+        material = await material_repo._state(conn, gid)
+        if value.selected_snapshot_id and value.selected_snapshot_id != target.get('snapshot_id'):
+            raise ApiError('context_changed', 409)
+        bound_draft_id = None
+        if value.use_resume and value.draft_id is None:
+            from interview_agent.career.bindings import BindingRepository
+            bound_draft_id = await BindingRepository(self.pool).selected_draft(conn, gid, goal['version'])
+            if bound_draft_id:
+                value = value.model_copy(update={'draft_id': bound_draft_id})
         if value.draft_id:
             draft = await (await conn.execute(
                 'SELECT * FROM app.career_material_drafts WHERE id=%s AND goal_id=%s',
                 (value.draft_id, gid))).fetchone()
             if not draft:
                 raise ApiError('resource_unavailable', 404)
-            target = await MaterialRepository(self.pool)._target(conn, goal)
             if (draft['goal_version'] != goal['version'] or draft['material_revision'] != material['revision']
-                    or digest(draft['payload']['target']) != digest(target)):
+                    or (not bound_draft_id and digest(draft['payload']['target']) != digest(target))):
                 raise ApiError('draft_stale', 409)
-        selected = {}
-        if value.question_banks:
-            from interview_agent.question_banks.repository import BankRepository
-            await BankRepository(self.pool).resolve(conn, user_id, value.role, value.question_banks)
+        selected = {'preparation_intake': {'target_sha256': digest(target), 'bound_draft_id': bound_draft_id}}
+        if value.preferred_topics:
+            selected['preferred_topics'] = value.preferred_topics
+        if experience:
+            target_text = target.get('requirements') or target.get('text') or target.get('direction') or ''
+            source = await banks.experience_selection(conn, user_id, experience, target_text)
+            selected['experience_selection'] = {**source, 'scope': value.experience_scope}
+            selected['question_banks'] = [
+                {key: bank[key] for key in ('bank_id', 'version')} for bank in source['banks']
+            ]
+        elif value.question_banks:
+            await banks.resolve(conn, user_id, value.role, value.question_banks)
             selected['question_banks'] = body['question_banks']
         if value.allow_project_questions is not None:
             selected['allow_project_questions'] = value.allow_project_questions
@@ -196,6 +238,8 @@ class PreparationRepository:
                     raise ApiError('preparation_already_decided', 409)
                 return view(row)
             if row['status'] != 'WAITING_FOR_USER':
+                if row['error_code'] == 'experience_source_changed':
+                    return view(row)
                 raise ApiError('preparation_not_awaiting_confirmation', 409)
             if row['version'] != value.expected_version:
                 raise ApiError('version_conflict', 409)
@@ -327,8 +371,16 @@ class PreparationRepository:
 
     async def mark_waiting(self, claim, plan):
         async with self.pool.connection() as conn, conn.transaction():
-            if not await self._owned(conn, claim):
+            owned = await self._owned(conn, claim)
+            if not owned:
                 return False
+            if plan and plan.get('wiki_suggestion'):
+                from interview_agent.interview_wiki.repository import record_public_draft
+                plan = dict(plan)
+                suggestion = plan.pop('wiki_suggestion')
+                created = await record_public_draft(conn, owned['user_id'], owned['role'], suggestion)
+                if created:
+                    plan['wiki_draft_count'] = 1
             row = await (await conn.execute(
                 '''UPDATE app.career_interview_preparations SET status='WAITING_FOR_USER',plan=%s,
                    plan_sha256=%s,lease_until=NULL,revision=revision+1,updated_at=clock_timestamp()
@@ -391,7 +443,7 @@ class PreparationRepository:
 
     # ------------------------------------------------------------------ internals
 
-    async def _resolved_role(self, conn, goal):
+    async def _resolved_role(self, conn, goal, *, fallback=None):
         """F07Z-166: one deterministic resolver, shared with the auto-prepared path."""
         from interview_agent.career.roles import resolve_role
         selected = await (await conn.execute(
@@ -401,9 +453,9 @@ class PreparationRepository:
             (goal['id'], goal['version']))).fetchone()
         role = resolve_role(direction=(goal['conditions'] or {}).get('direction') or '',
                             title=(selected or {}).get('title') or '', message='')
-        if role is None:
+        if role is None and fallback is None:
             raise ApiError('role_required', 409)
-        return role
+        return role or fallback
 
     async def _locked(self, conn, gid, pid, user_id):
         row = await (await conn.execute(
@@ -418,16 +470,32 @@ class PreparationRepository:
         if row['status'] not in ACTIVE:
             return row
         goal = await (await conn.execute(
-            'SELECT version,status FROM app.career_goals WHERE id=%s', (row['goal_id'],))).fetchone()
+            'SELECT id,version,status,jd_text,conditions FROM app.career_goals WHERE id=%s', (row['goal_id'],))).fetchone()
         material = await MaterialRepository(self.pool)._state(conn, row['goal_id'])
         if (not goal or goal['status'] == 'CANCELLED' or goal['version'] != row['goal_version']
                 or material['revision'] != row['material_revision']):
             return await self._finish(conn, row['id'], 'STALE', 'context_changed')
-        wiki = (row['frozen'] or {}).get('wiki_question')
+        if intake := (row['frozen'] or {}).get('preparation_intake'):
+            target = await MaterialRepository(self.pool)._target(conn, goal)
+            if digest(target) != intake['target_sha256']:
+                return await self._finish(conn, row['id'], 'STALE', 'context_changed')
+            if bound_draft_id := intake['bound_draft_id']:
+                from interview_agent.career.bindings import BindingRepository
+                if await BindingRepository(self.pool).selected_draft(conn, goal['id'], goal['version']) != bound_draft_id:
+                    return await self._finish(conn, row['id'], 'STALE', 'context_changed')
+        wiki = frozen_questions(row['frozen'] or {})
         if wiki:
-            from interview_agent.interview_wiki.repository import usable
-            if not await usable(conn, row['user_id'], wiki['wiki']['id']):
+            from interview_agent.interview_wiki.repository import versions_usable
+            if not await versions_usable(conn, row['user_id'], [question['wiki']['id'] for question in wiki]):
                 return await self._finish(conn, row['id'], 'STALE', 'wiki_source_withdrawn')
+        if source := (row['frozen'] or {}).get('experience_selection'):
+            from interview_agent.question_banks.repository import BankRepository
+            if not await BankRepository(self.pool).experience_banks_current(conn, row['user_id'], source):
+                return await self._finish(conn, row['id'], 'STALE', 'experience_source_changed')
+        if candidates := (row['frozen'] or {}).get('saved_experiences'):
+            from interview_agent.question_banks.experience_knowledge import still_usable
+            if not await still_usable(conn, row['user_id'], candidates):
+                return await self._finish(conn, row['id'], 'STALE', 'experience_source_changed')
         return row
 
     async def _finish(self, conn, pid, status, code=None, detail=None):
@@ -441,35 +509,81 @@ class PreparationRepository:
         """Read the goal and material state, including the private planner's question basis."""
         from interview_agent.materials.repository import MaterialRepository as Materials
         from interview_agent.career.repository import digest
-        from interview_agent.connectors.interview_experiences import experience_wiki_topic
-        from interview_agent.connectors.public_reference import explicit_topic
-        from interview_agent.interview_wiki.repository import active_question
-        from interview_agent.interviews.jd_coverage import include_generated, requirements
+        from interview_agent.connectors.interview_experiences import search_target
+        from interview_agent.connectors.public_reference import wiki_reference_topic
+        from interview_agent.interview_wiki.repository import active_questions
+        from interview_agent.interviews.jd_coverage import (
+            JD_INPUT_CHAR_LIMIT, include_generated, job_description, official_reference_targets,
+            preference_matches, priority, requirements,
+        )
         from interview_agent.interviews.catalog import pack
         from interview_agent.question_banks.contracts import BankRef
+        from interview_agent.question_banks.experience_knowledge import retrieve, topics_for
+        from interview_agent.question_banks.public_sources import load as load_public_sources
+        from interview_agent.question_banks.public_sources import topic_key as public_topic_key
         from interview_agent.question_banks.repository import BankRepository
         intake = row['frozen'] or {}
         bank_refs = [BankRef.model_validate(ref) for ref in intake.get('question_banks', [])]
+        experience_only = (intake.get('experience_selection') or {}).get('scope') == 'only'
         role_pack = pack(row['role'])
         topics = role_pack['topics']
+        saved_experiences = []
         async with self.pool.connection() as conn:
             goal = await (await conn.execute(
                 'SELECT * FROM app.career_goals WHERE id=%s', (row['goal_id'],))).fetchone()
             target = await Materials(self.pool)._target(conn, goal)
-            target_text = (target.get('requirements') or target.get('text') or target.get('direction') or '').strip()[:2500]
+            if (planned_intake := intake.get('preparation_intake')) and digest(target) != planned_intake['target_sha256']:
+                raise ApiError('context_changed', 409)
+            selection = None
+            if target['kind'] == 'selected_job':
+                selection = await (await conn.execute('''SELECT j.snapshot_id,j.carried_from_version,s.payload
+                    FROM app.career_job_selections j JOIN app.career_job_snapshots s ON s.id=j.snapshot_id
+                    WHERE j.goal_id=%s AND j.goal_version=%s AND j.snapshot_id=%s''',
+                    (row['goal_id'], row['goal_version'], target['snapshot_id']))).fetchone()
+                if selection is None:
+                    raise ApiError('context_changed', 409)
+            profile_full = row.get('profile') == 'full'
+            target_text, target_truncated = job_description(target, selection['payload'] if selection and profile_full else None)
             if bank_refs:
-                selected_pack, _ = await BankRepository(self.pool).resolve(conn, row['user_id'], row['role'], bank_refs)
+                banks = BankRepository(self.pool)
+                if (source := intake.get('experience_selection')) and not await banks.experience_banks_current(
+                    conn, row['user_id'], source,
+                ):
+                    raise ApiError('experience_source_changed', 409)
+                selected_pack, _ = await banks.resolve(conn, row['user_id'], row['role'], bank_refs)
                 topics = {**selected_pack['topics'], **topics}
-            coverage = requirements(target_text, topics) if row.get('profile') == 'full' else []
-            wiki = None
-            if row.get('profile') == 'full' and row['role'] == 'ai-application' and not row['draft_id']:
-                wiki_topic = explicit_topic(target_text)
-                if wiki_topic:
-                    wiki = await active_question(conn, row['user_id'], wiki_topic)
-                if wiki is None:
-                    experience_topics = [key for item in coverage if (key := experience_wiki_topic(item['quote']))]
-                    if len(experience_topics) == 1:
-                        wiki = await active_question(conn, row['user_id'], experience_topics[0])
+            else:
+                saved_experiences = await retrieve(conn, row['user_id'], row['role'], target_text)
+                topics = {**topics_for(saved_experiences), **topics}
+            coverage = requirements(target_text, topics) if profile_full else []
+            preferred_topics = intake.get('preferred_topics', [])
+            unmatched_preferences = preference_matches(coverage, preferred_topics)
+            targets = {}
+            if not experience_only:
+                for item in sorted(coverage, key=priority):
+                    if key := public_topic_key(item['quote']):
+                        targets.setdefault(key, item['quote'])
+            stored_public = []
+            if targets:
+                stored_public = await load_public_sources(conn, row['user_id'], row['role'], targets)
+            wiki = []
+            published_wiki_reference_topics = []
+            if row.get('profile') == 'full' and not experience_only:
+                include_events = row['role'] == 'ai-application' and not row['draft_id']
+                official_targets = {}
+                if include_events:
+                    for match in official_reference_targets(coverage, target_text):
+                        official_targets.setdefault(match.topic_id, match)
+                keys = list(dict.fromkeys([*official_targets, *targets]))
+                wiki, published_wiki_reference_topics = await active_questions(
+                    conn, row['user_id'], row['role'], keys, include_events=include_events)
+                for question in wiki:
+                    if match := official_targets.get(wiki_reference_topic(question)):
+                        question['target_quote'] = match.quote
+                        if match.requirement_id:
+                            question['target_requirement_id'] = match.requirement_id
+                    elif quote := targets.get(question['wiki']['topic_key']):
+                        question['target_quote'] = quote
             draft = None
             if row['draft_id']:
                 draft_row = await (await conn.execute(
@@ -478,11 +592,14 @@ class PreparationRepository:
                 if draft_row:
                     draft = {'id': str(draft_row['id']), 'version': draft_row['version'],
                              'fact_count': len(draft_row['payload'].get('facts') or [])}
-            selection=await (await conn.execute('''SELECT snapshot_id,carried_from_version
-                FROM app.career_job_selections WHERE goal_id=%s AND goal_version=%s''',
-                (row['goal_id'],row['goal_version']))).fetchone()
         if wiki:
-            coverage = include_generated(coverage, [wiki], target['kind'])
+            coverage = include_generated(coverage, wiki, target['kind'])
+        jd_input_scope = None
+        if row.get('profile') == 'full' and target['kind'] != 'direction':
+            jd_input_scope = {
+                'prepared_chars': len(target_text), 'char_limit': JD_INPUT_CHAR_LIMIT,
+                'truncated': target_truncated,
+            }
         # Keep private question excerpts bounded in the model view. The full selection stays local.
         relevant = {topic_id for row_coverage in coverage for topic_id in row_coverage['candidates']}
         private_examples = [topic['base'] for topic_id, topic in topics.items()
@@ -490,19 +607,32 @@ class PreparationRepository:
         question_basis = ({
             'text': target_text, 'target_sha256': digest(target),
             'existing_questions': [topic['base'] for topic in role_pack['topics'].values()]
-                                  + private_examples + ([wiki['question']] if wiki else []),
+                                  + private_examples + [question['question'] for question in wiki],
             'known_questions': [topic[key] for topic in topics.values()
                                 for key in ('base', 'probe') if topic.get(key)]
-                               + ([wiki['question'], wiki['probe']] if wiki else []),
+                               + [question[key] for question in wiki for key in ('question', 'probe')],
         } if row.get('profile') == 'full' and target_text else None)
+        experience_search_required = bool(stored_public and search_target({
+            'role': row['role'], 'question_basis': question_basis,
+            'jd_coverage': coverage, 'stored_public_sources': stored_public,
+        }))
         return {
             'goal_version': goal['version'], 'goal_status': goal['status'],
             # The planner may only cite topics from this role's frozen pack.
-            'topic_order': list(role_pack['topic_order']),
+            'topic_order': [*(item['id'] for item in saved_experiences), *role_pack['topic_order']],
+            **({'saved_experiences': saved_experiences} if saved_experiences else {}),
             **({'question_basis': question_basis} if question_basis else {}),
-            **({'wiki_question': wiki} if wiki else {}),
+            **({'wiki_questions': wiki} if wiki else {}),
+            **({'published_wiki_reference_topics': published_wiki_reference_topics}
+               if published_wiki_reference_topics else {}),
             **({'jd_coverage': coverage} if coverage else {}),
-            **{key: intake[key] for key in ('question_banks', 'allow_project_questions') if key in intake},
+            **({'stored_public_sources': stored_public} if stored_public else {}),
+            **({'experience_search_required': experience_search_required} if stored_public else {}),
+            **({'jd_input_scope': jd_input_scope} if jd_input_scope else {}),
+            **({'preferred_topics': preferred_topics, 'unmatched_preferences': unmatched_preferences}
+               if preferred_topics else {}),
+            **{key: intake[key] for key in ('question_banks', 'allow_project_questions', 'experience_selection', 'preparation_intake')
+               if key in intake},
             'material_revision': row['material_revision'],
             'target': {k: target[k] for k in ('kind',) if k in target}
                       | ({'title': target['title'][:120]} if target.get('title') else {})

@@ -104,7 +104,7 @@ def test_saving_a_jd_alone_never_starts_a_preparation(career, worker_settings, p
     assert client.get(f"/api/career-goals/{goal['id']}/interview-preparations/current").status_code == 404
 
 
-def test_an_ambiguous_role_asks_once_instead_of_guessing(career, worker_settings, pg_settings):
+def test_a_mixed_jd_starts_preparation_without_requiring_a_role(career, worker_settings, pg_settings):
     client, _ = career
     goal = post(client, '/api/career-goals/', {
         'intent': 'training', 'request': 'training', 'message': '帮我练一场面试。',
@@ -112,10 +112,12 @@ def test_an_ambiguous_role_asks_once_instead_of_guessing(career, worker_settings
     arun(process(worker_settings, goal['id']))
 
     current = view(client, goal)
-    assert current['status'] == 'WAITING_FOR_USER'
-    assert current['action']['type'] == 'ask_user' and 'Java' in current['action']['text']
-    assert current['action']['fields'] == {}
-    assert preps(pg_settings[1], goal['id']) == []
+    assert current['status'] == 'WAITING_FOR_TOOL'
+    assert current['action']['type'] == 'prepare_training'
+    row, = preps(pg_settings[1], goal['id'])
+    prep = client.get(f"/api/career-goals/{goal['id']}/interview-preparations/current").json()
+    assert prep['id'] == str(row['id']) and prep['profile'] == 'full'
+    assert prep['preferred_topics'] == []
 
 
 def test_java_direction_prepares_a_java_role(career, worker_settings, pg_settings):

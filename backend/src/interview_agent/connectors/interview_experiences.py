@@ -28,14 +28,20 @@ LEVELS = ('实习', '校招', '社招')
 TECH_TERMS = {
     'LangGraph': ('LangGraph',), 'LangChain': ('LangChain',), 'Python': ('Python',),
     '检索增强': ('RAG', '检索增强', '向量检索'), '重排': ('Rerank', '重排', '重排序'),
-    '工具调用': ('工具调用', '工具执行', 'Function Calling'), 'MCP': ('MCP',),
-    '评测': ('评测', 'benchmark', '故障归因'), '会话状态': ('状态管理', '会话恢复', '检查点'),
-    '上下文压缩': ('上下文压缩', '记忆压缩'), '提示词': ('提示词', 'Prompt'),
+    '工具调用': ('工具调用', '工具执行', 'tool calling', 'tool-calling', 'function calling', 'function-calling'),
+    '结构化输出': ('结构化输出', 'structured output', 'structured outputs'),
+    '流式响应': ('流式响应', '流式输出', 'streaming responses', 'SSE'),
+    'MCP': ('MCP',),
+    '评测': ('评测', 'benchmark', '故障归因', 'evaluation harness', 'evaluation harnesses', 'LLM-as-a-judge'),
+    '会话状态': ('状态管理', '会话恢复', '检查点'),
+    '上下文压缩': ('上下文压缩', '记忆压缩'),
+    '提示词缓存': ('提示词缓存', 'prompt caching', 'prompt cache'), '提示词': ('提示词', 'Prompt'),
     'Redis': ('Redis',), 'MySQL': ('MySQL',), 'PostgreSQL': ('PostgreSQL',),
     'Spring Boot': ('Spring Boot', 'SpringBoot'), '消息队列': ('消息队列', 'Kafka', 'RabbitMQ'),
     '并发控制': ('并发控制', '分布式锁', '死锁'), '幂等': ('幂等', 'idempotency'),
     '事务': ('事务', 'MVCC'), 'JVM': ('JVM',), '微服务': ('微服务',),
 }
+BROAD_SEARCH_CONCEPTS = frozenset(('Python', '提示词'))
 QUESTION = re.compile(r'[？?]|如何|怎么|为什么|区别|问了|追问', re.IGNORECASE)
 INTERVIEW_ROUND = re.compile(
     r'(?:^|[\s｜|·/【】《》()（）:：—_-]|工程师|开发岗|岗位|实习生?|校招|社招|秋招)'
@@ -63,21 +69,38 @@ def experience_wiki_topic(text):
     return None
 
 
+def _search_concepts(quote):
+    concepts = [label for label, aliases in TECH_TERMS.items()
+                if any(contains(quote, alias) for alias in aliases)]
+    specific = [concept for concept in concepts if concept not in BROAD_SEARCH_CONCEPTS]
+    return tuple((specific or concepts)[:2])
+
+
 def search_target(scope):
+    from interview_agent.interviews.jd_coverage import priority
+
     role = ROLE_TERMS.get(scope.get('role'))
     if not role:
         return None
     level = next((level for level in LEVELS if level in scope['question_basis']['text']), '')
+    stored_quotes = {source['target_quote'] for source in scope.get('stored_public_sources', ())
+                     if source.get('target_quote')}
+    # Role, level and site are shared within this preparation. Equal ordered
+    # concepts produce the same outgoing query even for different JD clauses.
+    covered_queries = {_search_concepts(quote) for quote in stored_quotes}
+    choices = []
     for row in scope.get('jd_coverage', []):
-        if row['candidates']:
+        if row['candidates'] or row['quote'] in stored_quotes:
             continue
-        concepts = [label for label, aliases in TECH_TERMS.items()
-                    if any(contains(row['quote'], alias) for alias in aliases)][:2]
-        if concepts:
-            terms = tuple(dict.fromkeys(alias for concept in concepts for alias in TECH_TERMS[concept]))
-            query = ' '.join(part for part in (role, level, *concepts, '面经') if part)
-            return row['quote'], terms, query
-    return None
+        concepts = _search_concepts(row['quote'])
+        if concepts and concepts not in covered_queries:
+            choices.append(((priority(row), concepts[0] in BROAD_SEARCH_CONCEPTS), row['quote'], concepts))
+    if not choices:
+        return None
+    _, quote, concepts = min(choices, key=lambda choice: choice[0])
+    terms = tuple(dict.fromkeys(alias for concept in concepts for alias in TECH_TERMS[concept]))
+    query = ' '.join(part for part in (role, level, *concepts, '面经') if part)
+    return quote, terms, query
 
 
 def post_url(value):
@@ -255,6 +278,27 @@ class ExperienceLookup:
         self.citation_checks = Counter() if record_diagnostics else None
         self.capture_page = capture_page
         self.semantic_passages = semantic_passages
+        self.stored = False
+
+    def seed(self, sources):
+        """Seed verified fragments saved by an earlier session; no network or admit call."""
+        for source in sources or ():
+            identity = str(source.get('id') or '')
+            if not identity or not source.get('excerpt'):
+                continue
+            self.sources[identity] = {key: source[key] for key in
+                                      ('id', 'title', 'url', 'excerpt', 'content_sha256',
+                                       'fetched_at', 'target_quote') if key in source}
+            if not self.target_quote:
+                self.target_quote = str(source.get('target_quote') or '')
+        if self.sources:
+            self.stored = True
+            self.status = 'stored'
+
+    def delivered(self):
+        """Fragments actually delivered to the planner, including the ones not cited."""
+        return [source for identity, source in self.sources.items()
+                if identity in self.delivered_source_ids]
 
     async def lookup(self, scope, admit, *, max_chars=None):
         if self.status == 'not_requested':
@@ -358,12 +402,13 @@ class ExperienceLookup:
             key = f'{url}#{index}' if post_body else url
             identity = 'experience-' + sha256(key.encode()).hexdigest()[:20]
             self.sources[identity] = {'id': identity, 'title': title, 'url': url, 'excerpt': excerpt,
-                                      'content_sha256': content_sha256, 'fetched_at': fetched_at}
+                                      'content_sha256': content_sha256, 'fetched_at': fetched_at,
+                                      'target_quote': self.target_quote}
 
-    def citation(self, source_id, quote, target_quote):
+    def citation(self, source_id, quote, target_quote, *, diagnostic_prefix=''):
         outcome = self._citation_outcome(source_id, quote, target_quote)
         if self.citation_checks is not None:
-            self.citation_checks[outcome] += 1
+            self.citation_checks[diagnostic_prefix + outcome] += 1
         if outcome == 'verified':
             source = self.sources[source_id]
             return {key: value for key, value in source.items() if key != 'excerpt'} | {'quote': quote}
@@ -375,7 +420,8 @@ class ExperienceLookup:
             return 'incomplete_claim'
         if source_id not in self.delivered_source_ids:
             return 'source_not_delivered'
-        if not target_quote or target_quote not in self.target_quote:
+        target = self.sources[source_id].get('target_quote') or self.target_quote
+        if not target_quote or target_quote not in target:
             return 'different_target'
         if (not 16 <= len(quote) <= 240 or quote not in self.sources[source_id]['excerpt']
                 or review_flags(quote)):

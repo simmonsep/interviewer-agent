@@ -41,9 +41,19 @@ def notification(owner,identity):
     return QueueMessage(operation_id=identity,job_id=str(row['job_id']),resource_version=row['goal_version'])
 
 
-async def coordinate(settings,**kwargs):
+async def coordinate(settings,*,goal_id=None,**kwargs):
     async with resources(settings) as (old,queue):
-        repo=CareerRepository(old.pool);await OutboxDispatcher(repo,queue).dispatch()
+        repo=CareerRepository(old.pool)
+        if goal_id is None:
+            await OutboxDispatcher(repo,queue).dispatch()
+        else:
+            async with old.pool.connection() as conn:
+                row=await (await conn.execute(
+                    "SELECT id,job_id,goal_version FROM app.career_steps WHERE goal_id=%s AND status='PENDING' ORDER BY cycle DESC LIMIT 1",
+                    (goal_id,))).fetchone()
+            assert row is not None
+            await queue.publish(QueueMessage(operation_id=str(row['id']),job_id=str(row['job_id']),
+                                             resource_version=row['goal_version']))
         assert await coordinator_worker(repo,queue,mode=kwargs.pop('mode','scripted'),**kwargs).once()
 
 

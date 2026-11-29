@@ -9,12 +9,12 @@ from interview_agent.api.__main__ import selector_loop
 from interview_agent import observability
 from interview_agent.worker.config import WorkerSettings
 from interview_agent.worker.queue import QueueTransport,OutboxDispatcher,TaskWorker
-from interview_agent.billing.config import load_key, read_model_settings
+from interview_agent.billing.config import DEFAULT_OPERATION_ATTEMPTS, load_key, read_model_settings
 from interview_agent.billing.ledger import BillingUnavailable
 from interview_agent.runtime.deepseek import BudgetedTransport,DeepSeekProvider
 from .agent import interview,ScriptedInterviewer,InterviewFailure,system_prompt_for
 from .repository import InterviewRepository
-from .billing import InterviewPolicy,InterviewLedger,AUTHORIZATION_ID
+from .billing import InterviewPolicy,InterviewLedger,AUTHORIZATION_ID,default_interview_policy
 
 
 def worker_for(repo,queue,*,provider='disabled',policy=None,authorization=AUTHORIZATION_ID,credentials=None,inner_factory=None,tracer=None):
@@ -22,13 +22,15 @@ def worker_for(repo,queue,*,provider='disabled',policy=None,authorization=AUTHOR
     async def prepare(claim,lost):
         if await repo.cached(claim) is not None:return
         scope=await repo.context(claim);model=None
+        prefill_scope = scope['policy'].get('profile') == 'full'
+        max_rounds = DEFAULT_OPERATION_ATTEMPTS
         try:
-            if provider=='scripted':model=ScriptedInterviewer(scope,lambda:repo.admit_scripted(claim))
+            if provider=='scripted':model=ScriptedInterviewer(scope,lambda:repo.admit_scripted(claim),prefill_scope=prefill_scope)
             elif provider=='live':
                 if policy is None:
-                    from interview_agent.billing.config import default_policy
-                    effective=default_policy()
+                    effective=default_interview_policy()
                 else:effective=policy
+                max_rounds = effective.max_operation_attempts
                 try:
                     if credentials=='vault':
                         # The desktop stores the key in Windows Credential Manager; no
@@ -40,11 +42,16 @@ def worker_for(repo,queue,*,provider='disabled',policy=None,authorization=AUTHOR
                         key=SecretStr(raw)
                     else:key=load_key(credentials)
                 except (ValueError,TypeError):raise BillingUnavailable('model_credentials_unavailable') from None
-                model=DeepSeekProvider(key.get_secret_value(),BudgetedTransport(inner_factory() if inner_factory else httpx.AsyncHTTPTransport(retries=0),InterviewLedger(repo.pool,effective,authorization),claim,scope,tracer=tracer),system_prompt=system_prompt_for(scope),tracer=tracer)
+                inner = inner_factory() if inner_factory else httpx.AsyncHTTPTransport(retries=0)
+                ledger = InterviewLedger(repo.pool, effective, authorization)
+                transport = BudgetedTransport(inner, ledger, claim, scope, tracer=tracer)
+                prompt = system_prompt_for(scope, prefill_scope=prefill_scope, max_rounds=max_rounds)
+                model = DeepSeekProvider(key.get_secret_value(), transport, system_prompt=prompt, tracer=tracer)
             else:raise BillingUnavailable('model_not_enabled')
-            result=await interview(scope,model,lost,tracer=tracer)
+            result=await interview(scope,model,lost,tracer=tracer,prefill_scope=prefill_scope,max_rounds=max_rounds)
             if not lost.is_set():await repo.save(claim,result,'real_model' if provider=='live' else 'scripted_protocol')
-        except BillingUnavailable as error:await repo.fail_assessment(claim,waiting=True,code=error.code)
+        except BillingUnavailable as error:
+            await repo.fail_assessment(claim, waiting=error.code != 'model_payload_rejected', code=error.code)
         except InterviewFailure as error:await repo.fail_assessment(claim,code=error.code,diagnostic=error.diagnostic)
         finally:
             if model is not None and hasattr(model,'aclose'):await model.aclose()
@@ -66,8 +73,7 @@ async def run(args):
         repo=InterviewRepository(pool,projector=MemoryProjector(settings.database))
         queue=QueueTransport(redis,settings.stream+':interviews')
         if args.provider=='live':
-            from interview_agent.billing.config import default_policy
-            policy=InterviewPolicy.load(args.policy) if args.policy else default_policy()
+            policy=InterviewPolicy.load(args.policy) if args.policy else default_interview_policy()
         else:policy=None
         if policy is not None and args.model_config is not None:
             policy=policy.with_model_settings(read_model_settings(args.model_config))
@@ -79,10 +85,15 @@ async def run(args):
     finally:await redis.aclose();await pool.close()
 
 
-if __name__=='__main__':
+def main():
     parser=argparse.ArgumentParser(description='Whole-session interview/coaching Worker; disabled by default.')
     parser.add_argument('--config',type=Path,required=True);parser.add_argument('--provider',choices=['disabled','scripted','live'],default='disabled')
-    parser.add_argument('--policy',type=Path,default=Path('configs/ja05-deepseek-flash.json'));parser.add_argument('--authorization',default=AUTHORIZATION_ID)
+    parser.add_argument('--policy', type=Path, help='explicit policy JSON; defaults to the shared live interview policy')
+    parser.add_argument('--authorization',default=AUTHORIZATION_ID)
     parser.add_argument('--credentials',type=Path);parser.add_argument('--model-config',type=Path);parser.add_argument('--once',action='store_true')
     try:asyncio.run(run(parser.parse_args()),loop_factory=selector_loop)
     except KeyboardInterrupt:pass
+
+
+if __name__=='__main__':
+    main()

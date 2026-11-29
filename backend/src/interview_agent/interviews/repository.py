@@ -11,7 +11,11 @@ from interview_agent.materials.repository import MaterialRepository
 from interview_agent.applications.repository import ApplicationRepository
 from .catalog import pack,topic
 from .retest import suggestions as suggest_retest
-from .contracts import validate_decision,question_payload,project_summary_enabled,PROJECT_SUMMARY_VERSION
+from .contracts import (validate_decision,question_payload,project_summary_enabled,uses_server_observation,
+                        observation_references,PROJECT_SUMMARY_VERSION)
+from .followups import ADAPTIVE_VERSION, is_adaptive
+from .familiarity import VERSION as FAMILIARITY_VERSION, is_familiarity, optional_topics
+from interview_agent.billing.config import DEFAULT_OPERATION_ATTEMPTS
 from interview_agent.materials.resume_evidence import resume_evidence,select_resume_evidence
 
 ACTIVE={'PENDING','RUNNING','WAITING_FOR_USER','WAITING_CREDENTIALS'}
@@ -53,24 +57,56 @@ class InterviewRepository:
                 and (not s['input_payload'].get('material_alignment') or material['revision']==s['material_revision'])
                 and (bool(s['input_payload'].get('application')) or (
                     (not s['input_payload']['facts'] or material['revision']==s['material_revision'])
-                    and digest(await MaterialRepository(self.pool)._target(conn,goal))==digest(s['input_payload']['target']))))
+                    and (s['input_payload'].get('focus',{}).get('source_target_frozen') is True
+                         or digest(await MaterialRepository(self.pool)._target(conn,goal))==digest(s['input_payload']['target'])))))
 
-    async def _end(self,conn,s,status,reason,summary=None):
+    async def _retain_unasked_public_question(self, conn, user_id, session):
+        scope = session['input_payload']
+        pack = scope['pack']
+        topics = pack['topics']
+        candidates = {identity for identity, item in topics.items()
+                      if item.get('generated') and item.get('experience_reference') and not item.get('wiki')}
+        if not candidates or not session['question_count']:
+            return
+        rows = await (await conn.execute(
+            "SELECT payload->>'topic_id' AS topic_id FROM app.career_interview_events "
+            "WHERE session_id=%s AND kind='question'", (session['id'],),
+        )).fetchall()
+        asked = {row['topic_id'] for row in rows}
+        used_passages = {(reference['url'], reference['quote'])
+                         for identity in asked if (reference := topics.get(identity, {}).get('experience_reference'))}
+        from interview_agent.interview_wiki.repository import record_public_topic
+        for identity in pack['topic_order']:
+            if identity not in candidates or identity in asked:
+                continue
+            item = topics[identity]
+            reference = item['experience_reference']
+            if (reference['url'], reference['quote']) in used_passages:
+                continue
+            if await record_public_topic(conn, user_id, scope['policy']['role'], item):
+                self.tracer.record('interview.unasked_wiki_draft_saved', stage='interview',
+                                   session_id=str(session['id']), topic_id=identity)
+                return
+
+    async def _end(self,conn,s,status,reason,summary=None,*,user_id=None):
         await conn.execute('UPDATE app.career_interviews SET status=%s,stop_reason=%s,model_summary=%s,version=version+1,revision=revision+1 WHERE id=%s',(status,reason,summary,s['id']))
         await conn.execute("""UPDATE app.career_interview_runs SET status='CANCELLED',lease_until=NULL,fencing_token=fencing_token+1,revision=revision+1,error_code=%s
             WHERE session_id=%s AND status IN ('PENDING','RUNNING','WAITING_CREDENTIALS')""",(reason,s['id']))
         from interview_agent.career.handoffs import pause_tool_parent
         await pause_tool_parent(conn,s['goal_id'],s['input_payload'],reason,'interview')
+        if status == 'COMPLETED' and user_id is not None:
+            await self._retain_unasked_public_question(conn, user_id, s)
 
     async def _refresh(self,conn,root,s):
         if s['status'] in ACTIVE:
             now=(await (await conn.execute('SELECT clock_timestamp() AS now')).fetchone())['now']
-            from interview_agent.interview_wiki.repository import usable
-            wiki_id = s['input_payload'].get('wiki_version_id')
-            if wiki_id and not await usable(conn, root[0]['user_id'], wiki_id):
+            from interview_agent.interview_wiki import frozen_version_ids
+            from interview_agent.interview_wiki.repository import versions_usable
+            wiki_ids = frozen_version_ids(s['input_payload'])
+            if wiki_ids and not await versions_usable(conn, root[0]['user_id'], wiki_ids):
                 await self._end(conn, s, 'STALE', 'wiki_source_withdrawn')
             elif not await self._fresh(conn,*root,s):await self._end(conn,s,'STALE','context_changed')
-            elif s['deadline_at']<=now:await self._end(conn,s,'COMPLETED','deadline')
+            elif s['deadline_at']<=now:await self._end(conn,s,'COMPLETED','deadline',user_id=root[0]['user_id'])
             else:return s
             return await (await conn.execute('SELECT * FROM app.career_interviews WHERE id=%s',(s['id'],))).fetchone()
         return s
@@ -124,7 +160,8 @@ class InterviewRepository:
             return await self._create(conn,principal.user_id,gid,key,value,confirmation_step)
 
     async def create_for_owner(self,user_id,gid,key,value,*,generated_questions=(),generated_target_sha256=None,
-                               jd_coverage=()):
+                               jd_coverage=(),experience_selection=None,saved_experiences=None,
+                               preparation_intake=None):
         """Worker-only path: the caller already proved ownership (preparation row + goal lock).
 
         `_root` still filters the goal by `user_id`, so a wrong owner gets 404 like the API.
@@ -132,38 +169,47 @@ class InterviewRepository:
         async with self.pool.connection() as conn,conn.transaction():
             return await self._create(conn,user_id,gid,key,value,None,
                                       generated_questions=generated_questions,
-                                      generated_target_sha256=generated_target_sha256,jd_coverage=jd_coverage)
+                                      generated_target_sha256=generated_target_sha256,jd_coverage=jd_coverage,
+                                      experience_selection=experience_selection,saved_experiences=saved_experiences,
+                                      preparation_intake=preparation_intake)
 
     async def _create(self,conn,user_id,gid,key,value,confirmation_step,*,generated_questions=(),
-                      generated_target_sha256=None,jd_coverage=()):
+                      generated_target_sha256=None,jd_coverage=(),experience_selection=None,saved_experiences=None,
+                      preparation_intake=None):
         if confirmation_step:
             from uuid import UUID
             confirmation_step=str(UUID(confirmation_step))
         goal,material,memory=await self._root(conn,gid,user_id)
         if value.role is None:
             from interview_agent.career.roles import resolve_role
-            selected=await (await conn.execute('''SELECT s.payload->>'title' AS title
-                FROM app.career_job_selections sel JOIN app.career_job_snapshots s ON s.id=sel.snapshot_id
-                WHERE sel.goal_id=%s AND sel.goal_version=%s''',(gid,goal['version']))).fetchone()
-            role=resolve_role(direction=(goal['conditions'] or {}).get('direction') or '',
-                              title=(selected or {}).get('title') or '',message='')
+            if value.focus_session_id:
+                source=await (await conn.execute("SELECT input_payload#>>'{policy,role}' AS role "
+                    "FROM app.career_interviews WHERE goal_id=%s AND id=%s AND status='COMPLETED'",
+                    (gid,value.focus_session_id))).fetchone()
+                if not source:raise ApiError('focus_source_unavailable',404)
+                role=source['role']
+            else:
+                selected=await (await conn.execute('''SELECT s.payload->>'title' AS title
+                    FROM app.career_job_selections sel JOIN app.career_job_snapshots s ON s.id=sel.snapshot_id
+                    WHERE sel.goal_id=%s AND sel.goal_version=%s''',(gid,goal['version']))).fetchone()
+                role=resolve_role(direction=(goal['conditions'] or {}).get('direction') or '',
+                                  title=(selected or {}).get('title') or '',message='')
             if role is None:raise ApiError('role_required',409)
             value=value.model_copy(update={'role':role})
         # F07Z-152: a selected position's bound resume is the default for a new session. An explicit
         # draft_id still wins, and an application package keeps its own frozen material.
         bound_default=False
-        if not value.draft_id and not value.application_id and value.use_resume:
-            bound=await (await conn.execute('''SELECT b.resume_draft_id FROM app.career_job_selections sel
-                JOIN app.career_job_snapshots s ON s.id=sel.snapshot_id
-                JOIN app.career_position_bindings b ON b.position_id=s.position_id AND b.active
-                WHERE sel.goal_id=%s AND sel.goal_version=%s''',(gid,goal['version']))).fetchone()
+        if (preparation_intake is None and not value.draft_id and not value.application_id
+                and not value.focus_session_id and value.use_resume):
+            from interview_agent.career.bindings import BindingRepository
+            bound=await BindingRepository(self.pool).selected_draft(conn,gid,goal['version'])
             if bound:
-                value=value.model_copy(update={'draft_id':str(bound['resume_draft_id'])})
+                value=value.model_copy(update={'draft_id':bound})
                 bound_default=True
         body=value.model_dump(mode='json')
         if value.profile is None:body.pop('profile',None)
         # F07Z-167: the full profile is server-configured; everything below freezes these values.
-        from .simulation import FULL_SETUP_GRACE_SECONDS, capacity, minimum_questions, resolved
+        from .simulation import FULL_SETUP_GRACE_SECONDS, capacity, minimum_questions, resolved, target_minimum
         max_questions,duration_seconds=resolved(value.profile,value.max_questions,value.duration_seconds)
         # Keep the hash of requests created before this field existed.
         if value.use_resume:body.pop('use_resume',None)
@@ -185,6 +231,10 @@ class InterviewRepository:
             body['jd_coverage']=jd_coverage
         if generated_questions or jd_coverage:
             body['generated_target_sha256']=generated_target_sha256
+        if experience_selection:
+            body['experience_selection']=experience_selection
+        if saved_experiences:
+            body['saved_experience_ids']=[item['id'] for item in saved_experiences]
         hashed=digest(body)
         prior=await (await conn.execute('SELECT id,request_hash FROM app.career_interviews WHERE goal_id=%s AND request_id=%s',(gid,key))).fetchone()
         if prior:
@@ -215,12 +265,21 @@ class InterviewRepository:
             application.update(interview_round=value.interview_round,company=saved['company'],title=saved['title'],
                                package_goal_version=saved['goal_version'],package_material_revision=saved['material_revision'])
         else:target=await MaterialRepository(self.pool)._target(conn,goal)
+        if preparation_intake:
+            if digest(target)!=preparation_intake['target_sha256']:
+                raise ApiError('context_changed',409)
+            if bound_draft_id:=preparation_intake['bound_draft_id']:
+                from interview_agent.career.bindings import BindingRepository
+                if (value.draft_id!=bound_draft_id or
+                        await BindingRepository(self.pool).selected_draft(conn,gid,goal['version'])!=bound_draft_id):
+                    raise ApiError('context_changed',409)
+                bound_default=True
         if (generated_questions or jd_coverage) and digest(target)!=generated_target_sha256:
             raise ApiError('context_changed',409)
-        wiki_id = next((item['wiki']['id'] for item in generated_questions if item.get('wiki')), None)
-        if wiki_id:
-            from interview_agent.interview_wiki.repository import usable
-            if not await usable(conn, user_id, wiki_id):
+        wiki_ids = list(dict.fromkeys(item['wiki']['id'] for item in generated_questions if item.get('wiki')))
+        if wiki_ids:
+            from interview_agent.interview_wiki.repository import versions_usable
+            if not await versions_usable(conn, user_id, wiki_ids):
                 raise ApiError('wiki_source_withdrawn', 409)
         if value.draft_id:
             if ids:raise ApiError('choose_draft_or_facts',400)
@@ -242,32 +301,65 @@ class InterviewRepository:
         focus=None
         if value.focus_observation_id:
             from .focus import resolve as resolve_focus
-            focus=await resolve_focus(conn,gid,value.focus_session_id,value.focus_observation_id)
+            focus,source_input,source_topic=await resolve_focus(conn,gid,value.focus_session_id,value.focus_observation_id)
+            if value.role!=source_input['policy']['role']:
+                raise ApiError('focus_source_role_changed',409)
+            focus['source_target_frozen']=True
+            target=source_input['target']
         from interview_agent.question_banks.repository import BankRepository
-        selected_pack,selected_banks=await BankRepository(self.pool).resolve(conn,user_id,value.role,value.question_banks)
+        bank_repo=BankRepository(self.pool)
+        if experience_selection and not await bank_repo.experience_banks_current(conn,user_id,experience_selection):
+            raise ApiError('experience_source_changed',409)
+        selected_pack,selected_banks=await bank_repo.resolve(conn,user_id,value.role,value.question_banks)
+        experience_only = bool(experience_selection and experience_selection.get('scope') == 'only')
+        experience_quotes={}
+        if experience_selection:
+            receipt=await bank_repo._experience_import(conn,user_id,experience_selection['import_id'])
+            origins={(item.bank.bank_id,item.bank.version,item.item_id):item for item in receipt.questions}
+            for subject in selected_pack['topics'].values():
+                ref=subject.get('bank_item') or {}
+                origin=origins.get((ref.get('bank_id'),ref.get('version'),ref.get('item_id')))
+                if origin is None:
+                    raise ApiError('experience_source_changed',409)
+                subject['imported_experience']={'import_id':receipt.import_id,'start':origin.start,'end':origin.end}
+                experience_quotes[str(origin.start)]=origin.quote
+            if len(experience_quotes)!=experience_selection['selected_questions']:
+                raise ApiError('experience_source_changed',409)
+            selected_pack['sha256']=digest({key:value for key,value in selected_pack.items() if key!='sha256'})
         # 新增业务 1: a private bank augments the role's own pack, it does not replace it. A thin
         # bank must never be the reason a session has nothing to ask; the user's items simply come
         # first (which is how they get more weight without a separate scoring pass).
         bank_topics = 0
-        if value.question_banks:
+        if value.question_banks and not experience_only:
             base_pack,_=await BankRepository(self.pool).resolve(conn,user_id,value.role,[])
             bank_topics=len(selected_pack['topics'])
             merged={**selected_pack['topics'],**base_pack['topics']}
             order=[*selected_pack['topic_order'],
                    *[topic_id for topic_id in base_pack['topic_order'] if topic_id not in selected_pack['topics']]]
             selected_pack={**selected_pack,'topics':merged,'topic_order':order}
-        if generated_questions:
+        if generated_questions and not experience_only:
             from .generated_questions import question_topics
             generated=question_topics(generated_questions,target['kind'])
             selected_pack={**selected_pack,
                            'topics':{**generated,**selected_pack['topics']},
                            'topic_order':[*generated,*selected_pack['topic_order']]}
             selected_pack['sha256']=digest({k:v for k,v in selected_pack.items() if k!='sha256'})
-        if focus:
+        from interview_agent.question_banks.experience_knowledge import retrieve, still_usable, topics_for
+        if saved_experiences is None and not (value.question_banks or focus or value.include_practice_mistakes):
+            target_text=target.get('requirements') or target.get('text') or target.get('direction') or ''
+            saved_experiences=await retrieve(conn,user_id,value.role,target_text)
+        if saved_experiences and not experience_only:
+            if not await still_usable(conn,user_id,saved_experiences):
+                raise ApiError('experience_source_changed',409)
+            sources=topics_for(saved_experiences)
+            selected_pack={**selected_pack,'topics':{**sources,**selected_pack['topics']},
+                           'topic_order':[*sources,*selected_pack['topic_order']]}
+            selected_pack['sha256']=digest({key:entry for key,entry in selected_pack.items() if key!='sha256'})
+        if focus and not experience_only:
             from .focus import pack_with_focus
-            selected_pack=pack_with_focus(selected_pack,focus)
+            selected_pack=pack_with_focus(selected_pack,focus,source_topic)
         practice={}
-        if value.include_practice_mistakes:
+        if value.include_practice_mistakes and not experience_only:
             from .practice_source import mistake_topics
             practice=await mistake_topics(conn,str(gid))
             if practice:
@@ -276,9 +368,11 @@ class InterviewRepository:
                 selected_pack={**selected_pack,
                                'topics':{**practice,**selected_pack['topics']},
                                'topic_order':[*practice,*selected_pack['topic_order']]}
-        project_allowed=value.allow_project_questions if value.allow_project_questions is not None else not bool(value.question_banks)
+        project_allowed=(False if experience_only else
+                         value.allow_project_questions if value.allow_project_questions is not None
+                         else not bool(value.question_banks))
         alignment=None
-        if value.alignment_run_id:
+        if value.alignment_run_id and not experience_only:
             from interview_agent.materials.alignment_repository import current_alignment
             alignment=await current_alignment(conn,goal,material,target,value.alignment_run_id)
             if not {i for item in alignment['requirements'] for i in item['fact_ids']}<={f['id'] for f in facts}:
@@ -300,7 +394,19 @@ class InterviewRepository:
                                        **({'summary_origin':r['payload']['summary_origin']} if 'summary_origin' in r['payload'] else {}),
                                        'assisted':r['payload']['assisted'],'goal_version':r['goal_version'],'application':r['application'],
                                        'origin':'prior_observation_to_retest'} for r in prior]}
-        payload['training_context']={'jd_text':(goal.get('jd_text') or '')[:2000],'direction':((goal.get('conditions') or {}).get('direction') or '')[:120]}
+        training_jd=(goal.get('jd_text') or '')
+        if experience_selection or saved_experiences:
+            training_jd=(target.get('requirements') or target.get('text') or '') if target['kind']!='direction' else ''
+        if experience_selection:
+            payload['experience_selection']={**experience_selection,'quotes':experience_quotes}
+        if saved_experiences:
+            payload['saved_experience_quotes']={item['id']:item['quote'] for item in saved_experiences}
+        payload['training_context']={'jd_text':training_jd[:2000],'direction':((goal.get('conditions') or {}).get('direction') or '')[:120]}
+        if focus:
+            payload['training_context']=source_input.get('training_context') or {
+                'jd_text':(target.get('requirements') or target.get('text') or '')[:2000],
+                'direction':(target.get('direction') or '')[:120],
+            }
         from .project_strategy import cards_for
         # F07Z-164: the user's own probing method comes first, then the preinstalled corpus.
         from interview_agent.strategies.repository import StrategyRepository
@@ -320,22 +426,25 @@ class InterviewRepository:
         from interview_agent.written.memory import active as written_memory
         payload['prior_written_results']=await written_memory(conn,gid,value.role)
         if alignment:payload['material_alignment']=alignment
-        if wiki_id:payload['wiki_version_id']=wiki_id
+        if wiki_ids:payload['wiki_version_ids']=wiki_ids
         if jd_coverage:payload['jd_coverage']=jd_coverage
         payload['question_banks']=selected_banks
         if value.question_banks or value.allow_project_questions is not None:
             payload['policy']['allow_project_questions']=project_allowed
             payload['policy']['minimum_questions']=min(2,max_questions,len(selected_pack['topic_order'])+(1 if facts and project_allowed else 0))
         if value.profile=='full':
-            # F07Z-167: a normal finish needs ten asked rounds when the candidates support them;
-            # a thin pack lowers the bar instead of making the session unfinishable. The count
-            # uses authored base/probe questions (retest is coaching-only) plus four project
-            # focus dimensions per usable fact.
-            rounds=capacity(selected_pack['topic_order'],selected_pack['topics'],facts,project_allowed)
+            bonus = {} if experience_only else optional_topics(jd_coverage)
+            core_order = [identity for identity in selected_pack['topic_order'] if identity not in bonus]
+            rounds=capacity(core_order,selected_pack['topics'],facts,project_allowed)
+            target=target_minimum(max_questions)
             payload['policy']['profile']='full'
+            if (experience_selection or {}).get('scope') != 'only':
+                payload['policy']['adaptive_followup_version']=ADAPTIVE_VERSION
+            if bonus:
+                payload['policy']['bonus_familiarity']=FAMILIARITY_VERSION
             payload['policy']['allow_project_questions']=project_allowed
-            payload['policy']['minimum_questions']=minimum_questions('full',rounds)
-            payload['policy']['full_simulation']={'version':'full-v1','target_low':10,'target_high':12,
+            payload['policy']['minimum_questions']=minimum_questions(value.profile,rounds,max_questions=max_questions)
+            payload['policy']['full_simulation']={'version':'full-v1','target_low':target,'target_high':max_questions,
                                                   'candidate_capacity':rounds}
         if value.mode=='interview' and facts and project_allowed and max_questions>=2 and selected_pack['topic_order'] and not practice:
             payload['policy']['coverage']={'version':'project-technical-v1'}
@@ -475,7 +584,7 @@ class InterviewRepository:
         async with self.pool.connection() as conn,conn.transaction():
             await require_session(conn,principal);root,s=await self._session(conn,gid,sid,principal.user_id)
             if s['version']!=value.expected_version:raise ApiError('version_conflict',409)
-            if s['status'] in ACTIVE:await self._end(conn,s,'COMPLETED','user_stop')
+            if s['status'] in ACTIVE:await self._end(conn,s,'COMPLETED','user_stop',user_id=root[0]['user_id'])
 
     async def get(self,principal,gid,sid):
         async with self.pool.connection() as conn,conn.transaction():
@@ -488,36 +597,69 @@ class InterviewRepository:
             terminal=s['status'] not in ACTIVE
             visible=terminal or s['input_payload']['policy']['mode']=='coaching'
             questions=[e for e in events if e['kind']=='question'];answers=[e for e in events if e['kind']=='answer']
+            familiarity_ids={str(q['id']) for q in questions if is_familiarity(q['payload'])}
             report={'stop_reason':s['stop_reason'],'model_summary':s['model_summary'],'questions':len(questions),'answers':len(answers),
                     'assisted_answers':sum(bool(a['payload']['assisted']) for a in answers),'observations':observations,'semantic_scoring_eligible':False,
-                    'unreviewed_answer_ids':[str(a['id']) for a in answers if str(a['id']) not in {o['answer_id'] for o in observations}],
+                    'unreviewed_answer_ids':[str(a['id']) for a in answers if a['payload'].get('question_id') not in familiarity_ids
+                                             and str(a['id']) not in {o['answer_id'] for o in observations}],
                     'next_actions':[o['summary'] for o in observations if o['label']!='supported_in_this_answer' and not o['correction']],
                     # 新增业务 1: bank topics are frozen with a 'b-' prefix, so the report can say
                     # whether the interviewer actually used the user's bank in this session.
                     'bank_usage':{'bank_questions':sum(1 for q in questions
-                                                       if str(q['payload'].get('topic_id') or '').startswith('b-')),
+                                                       if str(q['payload'].get('topic_id') or '').startswith('b-')
+                                                       and not is_adaptive(q['payload']) and not is_familiarity(q['payload'])),
                                   'total_questions':len(questions),
                                   'declaration':_bank_declaration(run)},
                     # 收尾 01: the same observations, resolved to the authored retest question for
                     # that topic. Derived here so the client never guesses a question by keyword.
                     'retest':suggest_retest(observations,s['input_payload'].get('pack'))} if terminal else None
+            if report is not None:
+                if adaptive_count := sum(is_adaptive(q['payload']) for q in questions):
+                    report['adaptive_followup_count'] = adaptive_count
             if report is not None and any(item.get('generated') for item in s['input_payload']['pack']['topics'].values()):
                 from .generated_questions import GENERATED_SOURCE, WIKI_SOURCE
                 report['generated_questions']=sum(q['payload'].get('source')==GENERATED_SOURCE for q in questions)
-                wiki_uses = [q['payload']['wiki'] for q in questions if q['payload'].get('source') == WIKI_SOURCE]
-                if wiki_uses:
-                    report['wiki_questions'] = len(wiki_uses)
+                if wiki_uses := sum(q['payload'].get('source') == WIKI_SOURCE for q in questions):
+                    report['wiki_questions'] = wiki_uses
                 topics = s['input_payload']['pack']['topics']
-                used_topics = dict.fromkeys(q['payload']['topic_id'] for q in questions
-                                            if q['payload'].get('source') in (GENERATED_SOURCE, WIKI_SOURCE))
-                references = [{'question_title': topics[tid]['title'], **topics[tid]['public_reference']}
-                              for tid in used_topics if topics[tid].get('public_reference')]
-                if references:
-                    report['public_references'] = references
-                experience = [{'question_title': topics[tid]['title'], **topics[tid]['experience_reference']}
-                              for tid in used_topics if topics[tid].get('experience_reference')]
-                if experience:
-                    report['experience_references'] = experience
+                used_topics = {}
+                for event in questions:
+                    if event['payload'].get('source') in (GENERATED_SOURCE, WIKI_SOURCE, 'public_experience'):
+                        used_topics.setdefault(event['payload']['topic_id'], []).append(event)
+                for key, field, origin in (
+                    ('public_references', 'public_reference', 'current_preparation'),
+                    ('experience_references', 'experience_reference', 'public_experience'),
+                ):
+                    references = []
+                    for identity, asked in used_topics.items():
+                        if citation := topics[identity].get(field):
+                            wiki = asked[0]['payload'].get('wiki')
+                            references.append({
+                                **citation, 'question_title': topics[identity]['title'],
+                                'question_event_ids': [str(event['id']) for event in asked],
+                                'origin': 'wiki_reused' if wiki else origin,
+                                **({'wiki': wiki} if wiki else {}),
+                            })
+                    if references:
+                        report[key] = references
+            if report is not None and (selected_experience:=s['input_payload'].get('experience_selection')):
+                published=[]
+                for event in questions:
+                    if origin:=event['payload'].get('imported_experience'):
+                        published.append({**origin,'question_event_id':str(event['id']),
+                                          'question':event['payload']['text'],
+                                          'quote':selected_experience['quotes'][str(origin['start'])]})
+                report['imported_experience']={
+                    **{key:selected_experience[key] for key in ('import_id','label','source_sha256','selected_questions')},
+                    'questions':published,
+                }
+            if report is not None and (saved_quotes:=s['input_payload'].get('saved_experience_quotes')):
+                from .catalog import SAVED_EXPERIENCE
+                report['saved_experience']={'candidate_count':len(saved_quotes),'questions':[
+                    {**event['payload']['saved_experience'],'question_event_id':str(event['id']),
+                     'question':event['payload']['text'],'quote':saved_quotes[event['payload']['topic_id']]}
+                    for event in questions if event['payload'].get('source')==SAVED_EXPERIENCE
+                ]}
             if report is not None and s['model_summary'] is not None and project_summary_enabled(s['input_payload']):
                 report['summary_origin']='server_session_counts'
             if report is not None and s['input_payload'].get('jd_coverage'):
@@ -720,7 +862,7 @@ class InterviewRepository:
             rows=await self._owned(conn,claim)
             if not rows:raise BillingUnavailable('model_execution_expired')
             root,s,r=rows
-            if legacy_budget_exhausted(root[0]) or root[0]['training_model_requests']>=80 or s['model_requests']>=80 or r['model_requests']>=5:raise BillingUnavailable('model_budget_exhausted')
+            if legacy_budget_exhausted(root[0]) or root[0]['training_model_requests']>=80 or s['model_requests']>=80 or r['model_requests']>=DEFAULT_OPERATION_ATTEMPTS:raise BillingUnavailable('model_budget_exhausted')
             await self._increment(conn,root[0],s,r)
 
     async def _increment(self,conn,goal,s,r):
@@ -748,23 +890,29 @@ class InterviewRepository:
             if not rows:return False
             root,s,r=rows;scope=r['input_payload'];d=validate_decision(scope,r['candidate'])
             if d.observation:
-                ref=next(x for x in topic(scope,scope['current_question']['topic_id'])['references'] if x['id']==d.observation.evidence_id)
+                current=scope['current_question']
+                current_topic=topic(scope,current['topic_id'])
+                ref=next(x for x in observation_references(current_topic,current) if x['id']==d.observation.evidence_id)
                 payload={**d.observation.model_dump(),'topic_id':scope['current_question']['topic_id'],'assisted':scope['answer']['assisted'],'origin':r['origin'],
                          'evidence_source':{**{k:ref.get(k) for k in ('id','url','origin','version')},
                                             **({'resume_source':ref['resume_source']} if ref.get('resume_source') else {})},
                          'pack_version':scope['pack']['version'],'verification':'model_observation_not_ability_certification'}
-                if scope['current_question']['topic_id']=='project' and project_summary_enabled(scope):
+                if uses_server_observation(current_topic,current):
+                    payload['summary_origin']='server_unscored_answer'
+                elif current['topic_id']=='project' and project_summary_enabled(scope):
                     payload['summary_origin']='server_answer_excerpt'
                 await conn.execute('INSERT INTO app.career_interview_observations(goal_id,session_id,answer_id,payload) VALUES(%s,%s,%s,%s)',(s['goal_id'],s['id'],scope['answer']['id'],Jsonb(payload)))
             if d.action=='finish':
                 await conn.execute("UPDATE app.career_interviews SET status='COMPLETED',stop_reason=%s,model_summary=%s,revision=revision+1 WHERE id=%s",('question_limit' if s['question_count']>=scope['policy']['max_questions'] else 'agent_finished',d.summary,s['id']))
+                await self._retain_unasked_public_question(conn, root[0]['user_id'], s)
             else:
                 if d.action=='teach_and_retest':await self._event(conn,s['id'],'explanation',{'topic_id':d.topic_id,'text':d.explanation,'evidence_id':d.observation.evidence_id,'evidence_quote':d.observation.evidence_quote,'origin':r['origin']})
                 question = question_payload(scope,d)
                 event = await self._event(conn,s['id'],'question',question)
-                if question.get('source') == 'jd_generated' and question['kind'] == 'base':
+                if question.get('source') in ('jd_generated', 'public_experience') and question['kind'] == 'base':
                     from interview_agent.interview_wiki.repository import record_used_question
-                    await record_used_question(conn,root[0]['user_id'],event['id'],scope['pack']['topics'][d.topic_id])
+                    await record_used_question(conn, root[0]['user_id'], scope['policy']['role'],
+                                               event['id'], scope['pack']['topics'][d.topic_id])
                 await conn.execute("UPDATE app.career_interviews SET status='WAITING_FOR_USER',question_count=question_count+1,revision=revision+1 WHERE id=%s",(s['id'],))
                 if s['question_count']==0 and scope['policy'].get('profile')=='full':
                     # F07Z-167: the full simulation's clock starts when the first question is
@@ -790,10 +938,13 @@ class InterviewRepository:
             await conn.execute('UPDATE app.career_interview_runs SET status=%s,lease_until=NULL,error_code=%s,result=%s,revision=revision+1 WHERE id=%s',
                                (status,code,Jsonb(kwargs['diagnostic']) if kwargs.get('diagnostic') else None,claim.message.operation_id))
             await conn.execute('UPDATE app.career_interviews SET status=%s,revision=revision+1 WHERE id=%s',(status,rows[1]['id']))
-            if status=='WAITING_CREDENTIALS':
+            if code=='interview_context_too_large':
+                from interview_agent.career.handoffs import pause_tool_parent
+                await pause_tool_parent(conn,rows[0][0]['id'],rows[1]['input_payload'],'task_failed','interview')
+            elif status=='WAITING_CREDENTIALS':
                 from interview_agent.career.handoffs import pause_tool_parent
                 await pause_tool_parent(conn,rows[0][0]['id'],rows[1]['input_payload'],'admission_wait','interview')
-            if status=='FAILED':
+            elif status=='FAILED':
                 from interview_agent.career.handoffs import continue_after
                 resumed=await continue_after(conn,rows[0][0],rows[1]['input_payload'],'interview',rows[1]['id'],'FAILED')
                 if not resumed:

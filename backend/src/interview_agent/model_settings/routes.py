@@ -309,9 +309,9 @@ def routes():
             # never mints budget; a changed model or cap needs an explicit new request. Callers
             # that send neither new field keep the old deterministic id, so an older model.json
             # keeps working exactly as before.
-            from interview_agent.billing.config import default_policy
-            policy = default_policy().with_model_settings({'base_url': merged['base_url'],
-                                                           'model': merged['model']})
+            from interview_agent.interviews.billing import default_interview_policy
+            policy = default_interview_policy().with_model_settings({'base_url': merged['base_url'],
+                                                                     'model': merged['model']})
             cap_nano = int(merged.pop('live_cap_nano'))
             if not interview_explicit:
                 authorization = f'desktop-live-{policy.digest[:10]}-{cap_nano // 1_000_000}'

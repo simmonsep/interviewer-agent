@@ -51,6 +51,29 @@ def test_the_same_snapshot_always_compiles_to_the_same_view():
     assert first['working_state']['deadline_at'] is None
 
 
+def test_frozen_candidate_order_and_jd_anchor_survive_topic_map_reordering():
+    state = long_session()
+    pack = state['pack']
+    checked = {'title': '结构化输出', 'base': 'structured output 兼容方式',
+               'generated': {'target_quote': 'structured output'},
+               'public_reference': {'quote': 'Only used in the review'}}
+    normal = {'title': '结构化输出约束', 'base': 'structured output 校验',
+              'generated': {'target_quote': 'structured output'}}
+    pack['topics'] = {'normal': normal, 'checked': checked, **pack['topics']}
+    pack['topic_order'] = ['checked', 'normal', *pack['topic_order']]
+    state['training_context'] = {'jd_text': 'Build agents with structured output.'}
+
+    view = compile_interview_context(state)
+    assert view['generated_candidates'] == [
+        {'id': 'checked', 'title': '结构化输出', 'has_public_reference': True,
+         'reference_target_quote': 'structured output'},
+        {'id': 'normal', 'title': '结构化输出约束'},
+    ]
+    assert [item['id'] for item in view['suggested_topics'][:2]] == ['checked', 'normal']
+    assert 'Only used in the review' not in json.dumps(view, ensure_ascii=False)
+    assert 'reference_target_quote' not in compile_interview_context(state, budget_bytes=1)['generated_candidates'][0]
+
+
 def test_an_early_topic_keeps_ids_after_it_leaves_the_recent_window():
     # Coaching mode: the clue comes from another session, which a formal interview must not read.
     state = long_session(mode='coaching', turns=8)
@@ -65,6 +88,48 @@ def test_an_early_topic_keeps_ids_after_it_leaves_the_recent_window():
     assert view['working_state']['remaining_questions'] == state['policy']['max_questions'] - 8
     # A clue is IDs, never a model-written summary of the old answer.
     assert 'summary' not in clue and 'answer_quote' not in clue
+
+
+def test_adjacent_topics_wait_until_core_candidates_are_asked():
+    """F07Z-193 review: the tail must not drift to adjacent role topics while core remains."""
+    s = scope()
+    generated = {'title': 'SSE 重连', 'base': 'SSE 断线后怎样保证顺序？', 'probe': '断线窗口怎样补齐？',
+                 'retest': '', 'url': '', 'reference': '', 'has_reference': False,
+                 'origin': 'jd_generated',
+                 'generated': {'kind': 'scenario', 'difficulty': 'foundation',
+                               'target_quote': 'streaming protocols (SSE, webhooks)', 'target_kind': 'user_jd'}}
+    role = {'title': 'HTTP 幂等', 'base': '客户端重试怎样区分幂等与去重？', 'probe': '同键不同体怎样处理？',
+            'retest': '', 'url': '', 'reference': 'HTTP 幂等指重复执行效果相同。'}
+    s['pack'] = {'topics': {'g1': generated, 'http-idempotency': role},
+                 'topic_order': ['g1', 'http-idempotency'], 'version': 'v'}
+    s['jd_coverage'] = [{'id': 'r1', 'quote': 'streaming protocols (SSE, webhooks)', 'section': 'required',
+                         'candidates': {'g1': 'jd_generated'},
+                         'adjacent': {'http-idempotency': 'role_pack'}}]
+    s['question_history'] = []
+    s['current_question'] = None
+    s['answer'] = None
+    view = compile_interview_context(s)
+    assert view['adjacent_candidates_allowed'] is False
+    assert view['unasked_jd_requirements'][0]['adjacent_topic_ids'] == []
+    assert [item['id'] for item in view['suggested_topics']] == ['g1']
+
+    s['question_history'] = [{'id': str(uuid4()), 'topic_id': 'g1', 'question_id': 'g1-base',
+                              'kind': 'base', 'text': generated['base']}]
+    s['current_question'] = s['question_history'][0]
+    view = compile_interview_context(s)
+    assert view['adjacent_candidates_allowed'] is True
+    assert 'http-idempotency' in [item['id'] for item in view['suggested_topics']]
+
+
+def test_prompt_requires_adjacent_practice_to_stay_portable_and_followed_up():
+    """F07Z-193 review: the 64 KiB tail used product-private source_id/job-goal scenarios."""
+    from interview_agent.interviews.agent import system_prompt_for
+    s = scope()
+    s['jd_coverage'] = [{'id': 'r1', 'quote': 'Build agents', 'candidates': {}, 'adjacent': {}}]
+    prompt = system_prompt_for(s)
+    assert 'adjacent_candidates_allowed=false' in prompt
+    assert '必须至少追问一次' in prompt
+    assert '不要使用产品私有字段或跨域场景' in prompt
 
 
 @pytest.mark.parametrize('mode,cross_visible', [('interview', False), ('coaching', True)])
@@ -97,6 +162,8 @@ def test_a_tight_budget_drops_loose_material_but_never_the_answer_or_facts():
     tight = compile_interview_context(state, budget_bytes=1200)
     assert tight['answer'] == full['answer'] and tight['facts'] == full['facts']
     assert tight['current_question'] == full['current_question']
+    assert tight['working_state'] == full['working_state']
+    assert tight['early_anchors'] == full['early_anchors']
     assert any(reason.startswith('budget.') for reason in tight['model_view_truncation'])
     assert len(json.dumps(tight, ensure_ascii=False, separators=(',', ':')).encode()) <= 1200 or \
         'budget.exhausted' in tight['model_view_truncation']

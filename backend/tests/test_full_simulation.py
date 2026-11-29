@@ -84,6 +84,15 @@ def test_the_closing_window_allows_an_early_finish():
     assert validate_decision(_finish_scope(9, 120), {'action': 'finish'}).action == 'finish'
 
 
+def test_extended_finish_requires_twenty_rounds_when_capacity_allows_it():
+    scope = _finish_scope(19, 900)
+    scope['policy'].update(max_questions=20, minimum_questions=20)
+    with pytest.raises(ValueError, match='minimum_coverage_not_met'):
+        validate_decision(scope, {'action': 'finish'})
+    scope['question_history'].append({'id': 'last', 'kind': 'probe', 'topic_id': 'sql-isolation'})
+    assert validate_decision(scope, {'action': 'finish'}).action == 'finish'
+
+
 def test_skip_records_no_observation_and_the_next_round_still_counts(
         context, worker_settings):
     c, g = context
@@ -156,8 +165,8 @@ def test_a_full_session_reaches_its_floor_and_finishes_cleanly(context, worker_s
                                  'WHERE id=%s', (s['id'],))
     sizes = query(pg_settings[1], 'SELECT octet_length(input_payload::text) AS n '
                                   'FROM app.career_interview_runs WHERE session_id=%s', (s['id'],))
-    # Eight questions plus the finish decision, three tool rounds each.
-    assert rows[0]['model_requests'] == 27
+    # Nine submissions and four distinct topic reads (including the opening).
+    assert rows[0]['model_requests'] == 13
     assert max(row['n'] for row in sizes) < 60_000
 
 
@@ -187,10 +196,10 @@ def test_a_full_session_with_a_fact_reaches_twelve_rounds(context, worker_settin
     assert s['report']['stop_reason'] == 'question_limit'
     assert [focus for focus in focuses if focus][:4] == [
         'contribution', 'verification', 'failure', 'tradeoff']
-    # Twelve questions plus the finishing decision, three tool rounds each.
+    # Thirteen submissions and five distinct topic reads, including project.
     rows = query(pg_settings[1], 'SELECT model_requests FROM app.career_interviews WHERE id=%s',
                  (s['id'],))
-    assert rows[0]['model_requests'] == 39
+    assert rows[0]['model_requests'] == 18
 
 
 def test_clarification_restates_scope_without_changing_the_round(context, worker_settings):
@@ -222,15 +231,18 @@ def test_clarification_restates_scope_without_changing_the_round(context, worker
     assert s['status'] in {'WAITING_FOR_USER', 'COMPLETED'}
 
 
-def test_preparation_freezes_the_full_profile_into_the_session(prep_context, worker_settings):
+@pytest.mark.parametrize(('questions', 'expected_questions', 'expected_duration'), [(None, 12, 2700), (20, 20, 3600)])
+def test_preparation_freezes_the_full_profile_into_the_session(
+        prep_context, worker_settings, questions, expected_questions, expected_duration):
     client, goal, _uid = prep_context
     prep = post(client, prep_base(goal) + '/interview-preparations',
-                {'expected_version': 1, 'role': 'java-backend', 'profile': 'full'}).json()
+                {'expected_version': 1, 'role': 'java-backend', 'profile': 'full',
+                 **({'max_questions': questions} if questions is not None else {})}).json()
     assert prep['profile'] == 'full'
-    assert prep['max_questions'] == 12 and prep['duration_seconds'] == 2700
+    assert prep['max_questions'] == expected_questions and prep['duration_seconds'] == expected_duration
     assert arun(prep_once(worker_settings))
     prep = prep_view(client, goal, prep['id'])
-    assert prep['plan']['max_questions'] == 12
+    assert prep['plan']['max_questions'] == expected_questions
 
     prep_confirm(client, goal, prep)
     assert arun(prep_once(worker_settings))
@@ -238,5 +250,5 @@ def test_preparation_freezes_the_full_profile_into_the_session(prep_context, wor
     assert done['status'] == 'SUCCEEDED' and done['session_id']
     session = client.get(prep_base(goal) + f"/interviews/{done['session_id']}").json()
     assert session['policy']['profile'] == 'full'
-    assert session['policy']['max_questions'] == 12
-    assert session['policy']['duration_seconds'] == 2700
+    assert session['policy']['max_questions'] == expected_questions
+    assert session['policy']['duration_seconds'] == expected_duration

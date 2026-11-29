@@ -27,6 +27,15 @@ class BindingRepository:
         return await (await conn.execute('''SELECT id,version,markdown FROM app.career_material_drafts
             WHERE goal_id=%s ORDER BY version DESC, created_at DESC LIMIT 1''', (goal_id,))).fetchone()
 
+    async def selected_draft(self, conn, goal_id, goal_version):
+        row = await (await conn.execute('''SELECT b.resume_draft_id
+            FROM app.career_job_selections j
+            JOIN app.career_job_snapshots s ON s.id=j.snapshot_id
+            JOIN app.career_position_bindings b ON b.position_id=s.position_id AND b.active
+            WHERE j.goal_id=%s AND j.goal_version=%s FOR SHARE OF b''',
+            (goal_id, goal_version))).fetchone()
+        return str(row['resume_draft_id']) if row else None
+
     async def auto_bind(self, conn, goal_id, position_id):
         """Bind the latest available resume when a position is saved/selected, once.
 

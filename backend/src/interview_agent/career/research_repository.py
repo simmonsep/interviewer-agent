@@ -408,7 +408,7 @@ class ResearchRepository:
             return not row or row['status'] in TERMINAL or row['goal_version']!=row['version'] or row['goal_status']=='CANCELLED'
 
     async def clear_selection(self,principal,identity,version):
-        """F07Z-166 D1: delete this version's selection; the frozen plan is unaffected."""
+        """Remove the selection; an active plan for that snapshot becomes stale."""
         async with self.pool.connection() as conn,conn.transaction():
             await require_session(conn,principal)
             goal=await CareerRepository(self.pool)._goal(conn,principal.user_id,identity,True)

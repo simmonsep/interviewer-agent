@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useImperativeHandle,useRef,useState,type Ref} from 'react';
 import {api,post,ApiError} from './api.ts';
 import {AGENT_LABEL} from './AgentDock.tsx';
 
@@ -26,10 +26,15 @@ interface PlanView{version:string;role:string;mode:string;profile?:'quick'|'full
  selection:{snapshot_id:string;carried_from_version:number|null}|null;
  generated_question_count?:number;
  wiki_question_count?:number;
+ wiki_draft_count?:number;
  experience_search_status?:string;
  experience_question_count?:number;
+ experience_selection?:{label:string;selected_questions:number;total_questions:number;scope?:'prefer'|'only';banks:{bank_id:string;version:number}[]};
+ saved_experience_candidates?:{id:string;title:string}[];
  selected_bank_count?:number;
  jd_coverage?:{planned_sources:string[]}[];
+ preferred_topics?:string[];
+ unmatched_preferences?:string[];
  public_reference_count?:number;
  public_reference_status?:'not_requested'|'disabled'|'unavailable'|'no_passage'|'retrieved';
  frozen:{goal_version:number;material_revision:number}}
@@ -38,6 +43,9 @@ interface PrepView{id:string;status:string;version:number;goal_version:number;pl
  role:'java-backend'|'ai-application';mode:'interview'|'coaching';profile:'quick'|'full'|null;
  max_questions:number;
  duration_seconds:number;use_resume:boolean;
+ preferred_topics?:string[];
+ experience_import_id?:string|null;experience_scope?:'prefer'|'only';
+ experience_selected_questions?:number|null;experience_total_questions?:number|null;
  frozen_memory?:Array<{id:string;topic_id:string;label:string;summary:string}>}
 
 type Phase='idle'|'running'|'done'|'waiting'|'failed'|'skipped';
@@ -79,8 +87,16 @@ function reason(error:unknown):string{
   if(error.code==='version_conflict')return '目标状态已变化，请刷新后再试；没有写入任何新记录。';
   if(error.code==='interview_in_progress'||error.code==='interview_session_limit')return '本机已有一场进行中的面试，请先答完或停止它；流水线不会重复开场。';
   if(error.code==='preparation_in_progress')return '本机已有一个待确认的训练计划，请先处理它。';
+  if(error.code==='draft_stale')return '这版简历对应的材料或目标已变化。可以先整理当前岗位的简历，或选择不带简历准备。';
+  if(error.code==='context_changed')return '岗位或简历绑定已经变化，请核对当前选择后再准备。';
+  if(error.code==='preparation_not_awaiting_confirmation')return '这份计划已无法确认。请查看当前状态后重新准备。';
+  if(error.code==='role_required')return '请确认使用 Java 后端还是 AI 应用 / Agent 方向，再准备面试。';
+  if(error.code==='preferred_topics_require_full_jd')return '请先保存 JD 或选岗，再设置这场完整模拟的重点。';
   if(error.code==='preparation_plan_changed')return '你看到的计划已经变化，请刷新后再确认；没有创建任何面试。';
   if(error.code==='wiki_source_withdrawn')return '本场拟用的 Wiki 题目已撤回，请重新准备。';
+  if(error.code==='experience_role_mismatch')return '这份面经与当前训练角色不同，请切换求职目标或使用普通开场。';
+  if(error.code==='experience_no_usable_banks')return '这份面经的题库当前不可用，可到题库启用，或使用普通开场。';
+  if(error.code==='experience_source_changed')return '计划中的面经题库版本或启用状态发生变化，请重新准备。';
   if(error.code==='preparation_not_awaiting_confirmation')return '这个计划已经不在等待确认（可能已过期或已处理）。';
   if(error.code==='coordination_in_progress')return '协调器还在处理当前目标，等它结束再跑流水线。';
   if(error.serverMessage)return error.serverMessage;
@@ -89,9 +105,12 @@ function reason(error:unknown):string{
  return error instanceof Error?error.message:'本机服务未响应，这一步没有写入记录。';
 }
 
-const ROLE_LABEL:Record<string,string>={'java-backend':'Java 后端','ai-application':'AI 应用 / Agent'};
-type PrepOptions={role?:'java-backend'|'ai-application';mode?:'interview'|'coaching';
- profile?:'quick'|'full';max_questions?:number;duration_seconds?:number;use_resume?:boolean};
+const ROLE_LABEL={'java-backend':'Java 后端','ai-application':'AI 应用 / Agent'};
+type TrainingRole=keyof typeof ROLE_LABEL;
+type PrepOptions={role?:TrainingRole;mode?:'interview'|'coaching';
+ profile?:'quick'|'full';max_questions?:number;duration_seconds?:number;use_resume?:boolean;experience_import_id?:string;experience_scope?:'prefer'|'only';
+ draftId?:string;selectedSnapshotId?:string;expectedVersion?:number;preferredTopics?:string[]};
+export type PipelineCommands={prepare:(options:PrepOptions)=>void};
 const PREP_DEFAULTS={max_questions:4,duration_seconds:1200};
 
 function planText(plan:PlanView):string{
@@ -99,9 +118,19 @@ function planText(plan:PlanView):string{
  const draft=plan.draft?`草稿 ${plan.draft.id.slice(0,8)} v${plan.draft.version}（${plan.draft.fact_count} 条事实）`:'不使用草稿';
  const kind=plan.profile==='full'?'完整模拟':'快练';
  const sources=[];
+ if(plan.experience_selection){
+  const source=plan.experience_selection;
+  sources.push(`使用「${source.label}」 ${source.selected_questions}/${source.total_questions} 道候选（${source.banks.length} 个题库）`);
+  if(source.scope==='only')sources.push('只考这份；材料问完即结束');
+  else if(source.selected_questions<plan.max_questions)sources.push(`指定来源只有 ${source.selected_questions} 道主问题，其余由角色题源补齐`);
+ }
+ if(plan.saved_experience_candidates?.length){
+  sources.push(`匹配到 ${plan.saved_experience_candidates.length} 道已保存的面经候选`);
+ }
  if(plan.wiki_question_count)sources.push(`复用 Wiki ${plan.wiki_question_count} 道题`);
  if(plan.generated_question_count)sources.push(`按岗位生成 ${plan.generated_question_count} 道题`);
  if(plan.experience_question_count)sources.push(`${plan.experience_question_count} 道题参考公开面经`);
+ if(plan.wiki_draft_count)sources.push(`已保存 ${plan.wiki_draft_count} 条待审 Wiki 草稿`);
  if(plan.experience_search_status==='missing_credentials')sources.push('未配置面经搜索 Key');
  if(!sources.length&&plan.generated_question_count===0)sources.push('使用已有题源');
  if(plan.jd_coverage?.length){
@@ -112,19 +141,25 @@ function planText(plan:PlanView):string{
  const referenceCount=plan.public_reference_count??0;
  const reference=referenceCount>0?` · ${referenceCount} 道题附官方资料`
    :plan.public_reference_status&&plan.public_reference_status!=='not_requested'?' · 本场未附公开资料':'';
- return `${kind} · ${ROLE_LABEL[plan.role]??plan.role} · ${plan.max_questions} 题 · ${Math.round(plan.duration_seconds/60)} 分钟 · ${target} · ${draft}${source}${reference}`;
+ const roleLabel=plan.profile==='full'&&plan.target.kind!=='direction'&&plan.experience_selection?.scope!=='only'
+  ?'按 JD 综合':ROLE_LABEL[plan.role as TrainingRole]??plan.role;
+ return `${kind} · ${roleLabel} · ${plan.max_questions} 题 · ${Math.round(plan.duration_seconds/60)} 分钟 · ${target} · ${draft}${source}${reference}`;
 }
 
-export function AgentPipeline({goal,onOpenPane,next,nextDisabled,nextUseResume,onNext,onOpenSession}:{
+export function AgentPipeline({goal,hasJobDescription,onOpenPane,next,nextDisabled,nextUseResume,endedPreparedSessionId,hasActiveInterview,onNext,onOpenSession,commandsRef}:{
  goal:GoalRef|null;onOpenPane:(pane:'interview'|'materials'|'research'|'artifacts')=>void;
+ hasJobDescription?:boolean;
  /** F07Z-142: the state-driven next step. Null keeps the legacy single-button behaviour. */
  next?:{label:string;description:string}|null;
  nextDisabled?:boolean;
  /** F07Z-166: the user's "no resume this session" choice also applies to the quick path. */
  nextUseResume?:boolean;
+ endedPreparedSessionId?:string;
+ hasActiveInterview?:boolean;
  onNext?:()=>void;
  /** F07Z-166: a recovered preparation already produced this session. */
  onOpenSession?:(id:string)=>void;
+ commandsRef?:Ref<PipelineCommands>;
 }){
  const [phase,setPhase]=useState<Record<Key,Phase>>({rewrite:'idle',interview:'idle',review:'idle'});
  const [detail,setDetail]=useState<Record<Key,string>>({rewrite:'',interview:'',review:''});
@@ -137,10 +172,18 @@ export function AgentPipeline({goal,onOpenPane,next,nextDisabled,nextUseResume,o
  // F07Z-166: a preparation left by a previous visit is read back from the server, not from a
  // component-local id, so a reload can resume at the same step.
  const [recovered,setRecovered]=useState<PrepView|null>(null);
+ const resumableSessionId=recovered?.session_id!==endedPreparedSessionId?recovered?.session_id:null;
  const [offerNoResume,setOfferNoResume]=useState(false);
  const [error,setError]=useState('');
  const [busy,setBusy]=useState(false);
+ const [focusInput,setFocusInput]=useState<{goalId:string;text:string}|null>(null);
+ const focusText=focusInput?.goalId===goal?.id?focusInput?.text??'':'';
+ const [roleRequest,setRoleRequest]=useState<{goalId:string;options:PrepOptions}|null>(null);
+ const requestedRole=!prep&&!hasActiveInterview&&roleRequest?.goalId===goal?.id&&roleRequest?.options.expectedVersion===goal?.version
+  ?roleRequest:null;
+ const preparationDisabled=busy||nextDisabled||Boolean(prep)||Boolean(resumableSessionId)||hasActiveInterview;
  const lock=useRef(false);
+ const quickRequest=useRef<{signature:string;key:string}|null>(null);
  // F07Z-166: only the JD quick path opens the new session automatically.
  const autoOpen=useRef(false);
  const current=useRef<Key>('rewrite');
@@ -156,6 +199,7 @@ export function AgentPipeline({goal,onOpenPane,next,nextDisabled,nextUseResume,o
  const quickRef=useRef(quickPrepare);
  decideRef.current=decide;
  quickRef.current=quickPrepare;
+ useImperativeHandle(commandsRef,()=>({prepare:options=>void quickRef.current(options)}),[]);
  useEffect(()=>{
   const confirm=()=>{autoOpen.current=true;void decideRef.current('approve');};
   const retry=()=>void (async()=>{
@@ -165,17 +209,31 @@ export function AgentPipeline({goal,onOpenPane,next,nextDisabled,nextUseResume,o
    if(goal){
     try{
      const current=await api<PrepView>(`/api/career-goals/${goal.id}/interview-preparations/current`);
-     options={role:current.role,mode:current.mode,profile:current.profile??undefined,
+     options={role:current.experience_import_id?undefined:current.role,mode:current.mode,profile:current.profile??undefined,
       max_questions:current.max_questions,
-      duration_seconds:current.duration_seconds,use_resume:current.use_resume};
+      duration_seconds:current.duration_seconds,use_resume:current.use_resume,
+      preferredTopics:current.preferred_topics??[],
+      experience_import_id:current.experience_import_id??undefined,
+      ...(current.experience_scope==='only'?{experience_scope:'only' as const}:{})};
     }catch{/* no readable task: fall back to the defaults */}
    }
    await quickRef.current(options);
   })();
+  const experience=(event:Event)=>{
+   const detail=(event as CustomEvent<string|{id?:string;scope?:'prefer'|'only'}>).detail;
+   const id=typeof detail==='string'?detail:detail?.id;
+   const scope=typeof detail==='string'?undefined:detail?.scope;
+   if(id)void quickRef.current({profile:'full',experience_import_id:id,...(scope==='only'?{experience_scope:'only' as const}:{})});
+  };
   window.addEventListener('py-prep-confirm',confirm);
   window.addEventListener('py-prep-retry',retry);
-  return()=>{window.removeEventListener('py-prep-confirm',confirm);window.removeEventListener('py-prep-retry',retry);};
- },[]);
+  window.addEventListener('py-prep-experience',experience);
+  return()=>{
+   window.removeEventListener('py-prep-confirm',confirm);
+   window.removeEventListener('py-prep-retry',retry);
+   window.removeEventListener('py-prep-experience',experience);
+  };
+ },[goal?.id]);
 
  useEffect(()=>{
   if(!goal){setPrep(null);setRecovered(null);return;}
@@ -330,20 +388,37 @@ export function AgentPipeline({goal,onOpenPane,next,nextDisabled,nextUseResume,o
  async function quickPrepare(options:PrepOptions={}){
   if(!goal||busy||lock.current)return;
   autoOpen.current=true;
-  lock.current=true;setBusy(true);setError('');
+  lock.current=true;setBusy(true);setError('');setRoleRequest(null);
   current.current='interview';
+  let retryOptions=options;
   try{
+   const preferredTopics=options.preferredTopics??(options.profile==='full'&&hasJobDescription&&!options.experience_import_id
+    ?[...new Map(focusText.split(/[,，、；;\n]+/).map(text=>text.trim()).filter(Boolean)
+     .map(text=>[text.toLowerCase(),text])).values()]:[]);
+   if(preferredTopics.length>6||preferredTopics.some(topic=>[...topic].length>40))
+    throw new Error('请填写最多 6 项重点，每项不超过 40 个字。');
    const live=await api<GoalRef>(`/api/career-goals/${goal.id}`);
    if(['PENDING','RUNNING'].includes(live.status))throw new Error('协调器还在处理这句话，等它跑完再准备这场。');
    if(live.status==='CANCELLED')throw new Error('当前目标已结束，请先新建或选择其他目标。');
+   if(options.expectedVersion!==undefined&&live.version!==options.expectedVersion)throw new ApiError('context_changed',409);
    const useResume=options.use_resume??nextUseResume;
-   const planned=await post<PrepView>(`/api/career-goals/${goal.id}/interview-preparations`,{
+   retryOptions={...options,expectedVersion:live.version,use_resume:useResume,preferredTopics};
+   const body={
     expected_version:live.version,mode:options.mode??'interview',
     ...(options.profile?{profile:options.profile}:{}),
     max_questions:options.max_questions??PREP_DEFAULTS.max_questions,
     duration_seconds:options.duration_seconds??PREP_DEFAULTS.duration_seconds,
     ...(options.role?{role:options.role}:{}),
-    ...(useResume===false?{use_resume:false}:{})},crypto.randomUUID());
+    ...(options.experience_import_id?{experience_import_id:options.experience_import_id}:{}),
+    ...(options.experience_scope==='only'?{experience_scope:'only'}:{}),
+    ...(options.draftId?{draft_id:options.draftId}:{}),
+    ...(options.selectedSnapshotId?{selected_snapshot_id:options.selectedSnapshotId}:{}),
+    ...(preferredTopics.length?{preferred_topics:preferredTopics}:{}),
+    ...(useResume===false?{use_resume:false}:{})};
+   const signature=JSON.stringify([goal.id,body]);
+   if(quickRequest.current?.signature!==signature)quickRequest.current={signature,key:crypto.randomUUID()};
+   const planned=await post<PrepView>(`/api/career-goals/${goal.id}/interview-preparations`,body,quickRequest.current.key);
+   quickRequest.current=null;
    put('interview','running','已提交准备，等待本机生成计划…');
    // Let the workbench primary follow this task too, not only the plan card.
    notify();
@@ -357,6 +432,11 @@ export function AgentPipeline({goal,onOpenPane,next,nextDisabled,nextUseResume,o
    put('interview','waiting','计划已生成，等你确认后才会开场；确认前不会创建任何面试。');
    notify();
   }catch(e){
+   if(e instanceof ApiError&&e.status>=400&&e.status<500)quickRequest.current=null;
+   if(e instanceof ApiError&&e.code==='role_required'&&!options.role){
+    setRoleRequest({goalId:goal.id,options:retryOptions});
+    return;
+   }
    const text=reason(e);setError(text);put('interview','failed',text);
   }finally{lock.current=false;setBusy(false);}
  }
@@ -382,8 +462,12 @@ export function AgentPipeline({goal,onOpenPane,next,nextDisabled,nextUseResume,o
   lock.current=true;setBusy(true);setError('');
   current.current='interview';
   try{
-   await post<PrepView>(`/api/career-goals/${goal.id}/interview-preparations/${prep.id}/confirm`,
+   const confirmed=await post<PrepView>(`/api/career-goals/${goal.id}/interview-preparations/${prep.id}/confirm`,
     {expected_version:prep.version,plan_sha256:prep.plan_sha256,decision},crypto.randomUUID());
+   if(confirmed.error_code==='experience_source_changed'){
+    setPrep(null);setRecovered(null);notify();
+    throw new ApiError('experience_source_changed',409);
+   }
    if(decision==='reject'){
     setPrep(null);setOfferNoResume(true);
     put('interview','skipped','你选择不开场：本机没有创建面试。需要的话可以「不带简历直接开场」。');
@@ -404,6 +488,9 @@ export function AgentPipeline({goal,onOpenPane,next,nextDisabled,nextUseResume,o
    await review(done.session_id,'PENDING');
    if(autoOpen.current){autoOpen.current=false;onOpenSession?.(done.session_id);}
   }catch(e){
+   if(e instanceof ApiError&&['preparation_not_awaiting_confirmation','preparation_plan_changed','context_changed'].includes(e.code)){
+    setPrep(null);setRecovered(null);notify();
+   }
    const text=reason(e);setError(text);put('interview','failed',text);
   }finally{lock.current=false;setBusy(false);}
  }
@@ -424,15 +511,24 @@ export function AgentPipeline({goal,onOpenPane,next,nextDisabled,nextUseResume,o
     </div>
    </li>)}
   </ol>;
+ const unmatched=prep?.plan?.unmatched_preferences??[];
+ const matched=(prep?.plan?.preferred_topics??[]).filter(topic=>!unmatched.includes(topic));
  return <section className="card d-card d-pipeline" data-testid="agent-pipeline" aria-label="一键准备简历与模拟面试">
   <div className="d-card-head d-pipeline-head">
    <div><h2>下一步</h2>
-    {next&&goal
+    {requestedRole
+     ? <p className="d-pipeline-lede" id="pipeline-role-label">选择本场训练的题目方向</p>
+     : next&&goal
      ? <p className="d-pipeline-lede">{next.label}</p>
      : <p className="d-pipeline-lede">准备简历与模拟面试</p>}
-    {next&&goal&&<p className="d-pipeline-why">{next.description}</p>}
+    {!requestedRole&&next&&goal&&<p className="d-pipeline-why">{next.description}</p>}
     <span className="eyebrow">一次准备 · 简历 + 面试 + 汇总</span></div>
-   <div className="d-pipeline-cta">
+   {requestedRole?<div className="d-pipeline-cta" role="group" aria-labelledby="pipeline-role-label" data-testid="pipeline-role-choice">
+    {(Object.keys(ROLE_LABEL) as TrainingRole[]).map(role=><button key={role} type="button" className="secondary"
+     disabled={busy||Boolean(prep)||hasActiveInterview}
+     onClick={()=>void quickPrepare({...requestedRole.options,role})}>{ROLE_LABEL[role]}</button>)}
+    <button type="button" className="text-button" onClick={()=>setRoleRequest(null)}>取消准备</button>
+   </div>:<div className="d-pipeline-cta">
     {next&&goal
      ? <button type="button" className="primary" data-testid="workbench-next-action" data-workbench-primary-action
         disabled={busy||nextDisabled} onClick={onNext}>{next.label}</button>
@@ -441,18 +537,30 @@ export function AgentPipeline({goal,onOpenPane,next,nextDisabled,nextUseResume,o
     {next&&goal&&<button type="button" className="text-button d-pipeline-run-alt" data-testid="pipeline-run"
       disabled={busy||nextDisabled} onClick={()=>void run()}>{busy?'正在推进…':'一次做完：简历 + 面试'}</button>}
     {goal&&<button type="button" className="secondary d-pipeline-quick" data-testid="pipeline-quick-prep"
-      disabled={busy||nextDisabled||Boolean(prep)||Boolean(recovered?.session_id)}
+      disabled={preparationDisabled}
       onClick={()=>void quickPrepare()}>按当前 JD 直接准备{nextUseResume===false?'（不用简历）':''}</button>}
     {goal&&<button type="button" className="secondary d-pipeline-full" data-testid="pipeline-full-sim"
-      disabled={busy||nextDisabled||Boolean(prep)||Boolean(recovered?.session_id)}
-      onClick={()=>void quickPrepare({profile:'full'})}>完整模拟（约 45 分钟，10–12 题）</button>}
-   </div>
+      disabled={preparationDisabled}
+      onClick={()=>void quickPrepare({profile:'full'})}>{hasJobDescription?'按 JD 完整模拟':'完整模拟'}（约 45 分钟，10–12 题）</button>}
+   </div>}
   </div>
   {!goal&&<p className="muted">先创建求职目标，下面两步才会绑定到本机记录。</p>}
+  {goal&&hasJobDescription&&!preparationDisabled&&<details className="d-pipeline-more">
+   <summary>自选训练重点（可选）</summary>
+   <label className="d-pipeline-focus">完整模拟优先练习
+    <input value={focusText} maxLength={250} placeholder="如 FastAPI、React、数据库"
+     aria-describedby="pipeline-focus-hint" onChange={event=>setFocusInput({goalId:goal.id,text:event.target.value})}/>
+   </label>
+   <p className="fine-print" id="pipeline-focus-hint">最多 6 项，用逗号或顿号分隔。留空按 JD 综合出题。</p>
+  </details>}
   {error&&<p role="alert" className="error" data-testid="pipeline-error">{error}</p>}
   {prep&&<div className="d-prep-plan" data-testid="pipeline-plan">
    <h4>本次训练计划 · 待你确认</h4>
    <p data-testid="pipeline-plan-text">{planText(prep.plan!)}</p>
+   {Boolean(matched.length||unmatched.length)&&<div className="fine-print" data-testid="pipeline-plan-focus">
+    {matched.length>0&&<p>本场重点：{matched.join('、')}</p>}
+    {unmatched.length>0&&<p>未匹配到 JD：{unmatched.join('、')}</p>}
+   </div>}
    <p className="fine-print">确认后只创建一场面试；驳回或让它过期都不会创建面试。
     计划的指纹 <code data-testid="pipeline-plan-sha">{prep.plan_sha256?.slice(0,12)}</code> 用来保证你确认的就是这一版。</p>
    <p className="fine-print" data-testid="pipeline-memory">本次准备可用的跨场证据：{(prep.frozen_memory??[]).length} 条{(prep.frozen_memory??[]).length>0?`（${(prep.frozen_memory??[]).map(item=>item.topic_id).join("、")}）`:""}。</p>
@@ -465,7 +573,7 @@ export function AgentPipeline({goal,onOpenPane,next,nextDisabled,nextUseResume,o
      沿用上一版选岗与绑定简历（来自目标版本 {prep.plan.selection.carried_from_version}）。
      <button type="button" className="text-button" data-testid="pipeline-reselect" disabled={busy}
       onClick={()=>void reselect()}>重新选岗</button></p>}
-    {nextUseResume===false&&<p className="fine-print" data-testid="pipeline-no-resume">本场按你的选择不使用简历。</p>}
+    {prep.use_resume===false&&<p className="fine-print" data-testid="pipeline-no-resume">本场按你的选择不使用简历。</p>}
    <div className="d-pipeline-links">
      {(!next||ownPlan)&&<button type="button" className={next?'secondary':'primary'} data-testid="pipeline-confirm" disabled={busy}
       onClick={()=>void decide('approve')}>确认并开场</button>}
@@ -473,11 +581,11 @@ export function AgentPipeline({goal,onOpenPane,next,nextDisabled,nextUseResume,o
      onClick={()=>void decide('reject')}>这次不开场</button>
    </div>
   </div>}
-  {recovered?.session_id&&<div className="d-pipeline-noresume" data-testid="pipeline-recovered-session">
-   <p className="fine-print">本目标的训练计划已经确认，面试场次 {recovered.session_id.slice(0,8)} 已创建；
+  {resumableSessionId&&<div className="d-pipeline-noresume" data-testid="pipeline-recovered-session">
+   <p className="fine-print">本目标的训练计划已经确认，面试场次 {resumableSessionId.slice(0,8)} 已创建；
     直接打开会回到那一场，不会重复开场。</p>
    {onOpenSession&&<button type="button" className="secondary" data-testid="pipeline-open-recovered"
-    onClick={()=>onOpenSession(recovered.session_id!)}>打开这场面试</button>}
+    onClick={()=>onOpenSession(resumableSessionId)}>打开这场面试</button>}
   </div>}
   {next&&goal
    ?<details className="d-pipeline-more" data-testid="pipeline-more">

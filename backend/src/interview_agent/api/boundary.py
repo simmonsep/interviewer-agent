@@ -27,8 +27,12 @@ class ApiBoundary:
             # F07Z-117: a 20,000-character material is ~60 KiB of UTF-8 before JSON escaping;
             # 128 KiB keeps the DoS ceiling without rejecting detailed resumes.
             materials_source = re.fullmatch(r'/api/career-goals/[0-9a-fA-F-]{36}/materials/sources',scope['path'])
-            body_limit = (2097152 if file_preview else 1048576 if scope['path']=='/api/question-banks/imports'
-                          else 131072 if materials_source else 65536 if large_source else 16384)
+            experience_preview = scope['path'] == '/api/question-banks/experience-previews'
+            question_bank_import = scope['path']=='/api/question-banks/imports' or re.fullmatch(
+                r'/api/question-banks/experience-previews/[0-9a-fA-F-]{36}/commit', scope['path'],
+            )
+            body_limit = (2097152 if file_preview else 1048576 if question_bank_import
+                          else 131072 if materials_source or experience_preview else 65536 if large_source else 16384)
             while True:
                 message = await receive()
                 if message["type"] == "http.disconnect":

@@ -4,7 +4,7 @@ import json
 import httpx
 import pytest
 
-from interview_agent.connectors.interview_experiences import ExperienceLookup, MAX_PAGE_BYTES, SEARCH_URL
+from interview_agent.connectors.interview_experiences import ExperienceLookup, MAX_PAGE_BYTES, SEARCH_URL, search_target
 from interview_agent.connectors.experience_providers import BAIDU_URL, SearchService
 from test_interview_prep_planning import FakePlanner, plan_of, run_mock_plan
 from test_interview_prep_repository import checkpoints, context, post
@@ -30,6 +30,83 @@ def search_response(*urls):
     return httpx.Response(200, json={'web': {'results': [
         {'title': '合成 Agent 面经', 'url': url, 'description': '索引摘要只有标题和外链。'} for url in urls]
     }})
+
+
+def test_search_prioritizes_a_specific_core_requirement_over_broad_language_matches():
+    python = 'Proficient in Python services.'
+    tools = 'Build tool-calling agents with structured output and streaming responses.'
+    preferred = 'Exposure to evaluation harnesses.'
+    frozen = {
+        'role': 'ai-application',
+        'question_basis': {'text': f'{python}\n{tools}\n{preferred}\n招聘内部代号：SECRETCODE'},
+        'jd_coverage': [
+            {'quote': python, 'section': 'required', 'candidates': {}},
+            {'quote': preferred, 'section': 'preferred', 'candidates': {}},
+            {'quote': tools, 'section': 'responsibility', 'candidates': {}},
+        ],
+    }
+    quote, terms, query = search_target(frozen)
+    assert quote == tools
+    assert 'tool-calling' in terms and 'structured output' in terms
+    assert query == 'AI Agent 工具调用 结构化输出 面经'
+    frozen['stored_public_sources'] = [{'target_quote': tools}]
+    assert search_target(frozen)[0] == python
+
+
+def test_saved_search_query_skips_equivalent_jd_clause_and_keeps_a_distinct_query():
+    integration = 'Help customers integrate a search API into RAG systems.'
+    qualification = 'Familiarity with retrieval systems and RAG.'
+    reranking = 'Operate RAG pipelines with rerank evaluation.'
+    frozen = {
+        'role': 'ai-application',
+        'question_basis': {'text': integration + '\n' + qualification + '\n' + reranking},
+        'jd_coverage': [
+            {'quote': integration, 'section': 'responsibility', 'candidates': {}},
+            {'quote': qualification, 'section': 'required', 'candidates': {}},
+        ],
+    }
+    assert search_target(frozen)[2] == 'AI Agent 检索增强 面经'
+    frozen['stored_public_sources'] = [{'target_quote': integration}]
+    assert search_target(frozen) is None
+
+    frozen['jd_coverage'].append({'quote': reranking, 'section': 'required', 'candidates': {}})
+    quote, terms, query = search_target(frozen)
+    assert quote == reranking and 'Rerank' in terms
+    assert query == 'AI Agent 检索增强 重排 面经'
+
+
+def test_mixed_saved_and_new_fragments_keep_separate_citation_anchors():
+    frozen = scope()
+    old_anchor = frozen['jd_coverage'][0]['quote']
+    old = {'id': 'stored-evaluation', 'title': '评测面经', 'url': POST,
+           'excerpt': ANGLE, 'target_quote': old_anchor, 'content_sha256': 'a' * 64, 'fetched_at': ''}
+    new_anchor = 'Build tool-calling agents with structured output.'
+    new_url = 'https://www.nowcoder.com/discuss/987654321'
+    new_excerpt = '面试官问：工具调用已经返回，如何验证结构化输出的字段，并处理合法格式里的错误值？'
+    frozen['stored_public_sources'] = [old]
+    frozen['jd_coverage'].append({'id': 'r2', 'quote': new_anchor, 'candidates': {}})
+
+    def provider(request):
+        if str(request.url).split('?')[0] == SEARCH_URL:
+            assert request.url.params['q'] == 'AI Agent 实习 工具调用 结构化输出 面经 site:www.nowcoder.com'
+            return search_response(new_url)
+        assert str(request.url) == new_url
+        return httpx.Response(200, text=f'<article><p>{new_excerpt}</p></article>', headers={'Content-Type': 'text/html'})
+
+    async def admit():
+        return True
+
+    lookup = ExperienceLookup(lambda: True, 'mock-key', semantic_passages=True,
+                              transport=httpx.MockTransport(provider))
+    lookup.seed([old])
+    lookup.status = 'not_requested'
+    result = asyncio.run(lookup.lookup(frozen, admit))
+    saved, found = result['sources']
+    assert result['target_quote'] == found['target_quote'] == new_anchor
+    assert saved['target_quote'] == old_anchor
+    assert lookup.citation(saved['id'], ANGLE, old_anchor)['quote'] == ANGLE
+    assert lookup.citation(found['id'], new_excerpt, new_anchor)['quote'] == new_excerpt
+    assert lookup.citation(saved['id'], ANGLE, new_anchor) is None
 
 
 def test_experience_lookup_restricts_request_and_citation_to_read_original_text():
@@ -331,6 +408,26 @@ def test_semantic_passages_exclude_non_article_text_and_only_delivered_blocks_ca
     asyncio.run(run())
 
 
+def test_stored_passage_only_counts_as_read_after_delivery():
+    frozen = scope()
+    anchor = frozen['jd_coverage'][0]['quote']
+    source = {'id': 'stored-example', 'url': POST, 'title': '评测面经', 'excerpt': ANGLE,
+              'target_quote': anchor, 'content_sha256': 'f' * 64, 'fetched_at': ''}
+    lookup = ExperienceLookup(lambda: False, '', record_diagnostics=True)
+    lookup.seed([source])
+
+    async def no_search():
+        pytest.fail('a saved excerpt should not reserve search')
+
+    assert lookup.delivered() == []
+    assert asyncio.run(lookup.lookup(frozen, no_search, max_chars=80))['status'] == 'context_limited'
+    assert lookup.citation(source['id'], ANGLE, anchor) is None
+    assert lookup.delivered() == []
+    assert asyncio.run(lookup.lookup(frozen, no_search, max_chars=800))['sources'] == [source]
+    assert lookup.citation(source['id'], ANGLE, anchor)['quote'] == ANGLE
+    assert lookup.delivered() == [source]
+
+
 @pytest.mark.postgres
 @pytest.mark.redis
 def test_same_jd_search_changes_mocked_question_and_report_cites_only_actual_use(
@@ -435,6 +532,9 @@ def test_used_experience_becomes_reviewed_wiki_and_is_reused_in_a_new_goal(
             return json.dumps({'generated_questions': [{
                 'title': '分阶段定位评测失败', 'question': wording, 'target_quote': sources['target_quote'],
                 'experience_id': selected['id'], 'experience_quote': selected['excerpt'],
+            }, {
+                'title': '通用失败阶段定位', 'question': '通用的 Agent 失败阶段定位问题',
+                'target_quote': sources['target_quote'],
             }]}, ensure_ascii=False)
 
         return run_mock_plan(worker_settings, pg_settings[1], client, goal, tmp_path, model, requests=[],
@@ -446,9 +546,11 @@ def test_used_experience_becomes_reviewed_wiki_and_is_reused_in_a_new_goal(
     plan = sourced_plan(first_goal, first_question)
     assert plan['status'] == 'WAITING_FOR_USER', plan.get('error_code')
     assert plan['plan']['experience_question_count'] == 1
+    assert 'public_experience' in plan['plan']['jd_coverage'][0]['planned_sources']
     assert items(client) == []
     first = start(client, worker_settings, first_goal, plan)
     event = question(first)
+    assert event['payload']['source'] == 'public_experience', event['payload']
     [draft] = items(client)
     assert draft['status'] == 'pending' and draft['source_event_id'] == event['id']
     assert event['payload']['text'] == first_question
@@ -461,8 +563,11 @@ def test_used_experience_becomes_reviewed_wiki_and_is_reused_in_a_new_goal(
     assert 'wiki_question_count' not in duplicate['plan']
     assert question(start(client, worker_settings, second_goal, duplicate))['payload']['text'] == rewritten
     assert [item['id'] for item in items(client)] == [draft['id']]
-    experience_requests = [BAIDU_URL, POST] * 2
+    # The first goal stored the delivered fragment; the second goal reuses it without a search.
+    experience_requests = [BAIDU_URL, POST]
     assert requests == experience_requests
+    assert duplicate['plan']['experience_search_status'] == 'stored'
+    assert duplicate['plan']['stored_public_source_count'] >= 1
 
     assert review(client, draft, 'publish').json()['status'] == 'active'
     full = goal_for(client, '负责 Agent 评测并定位故障阶段。')

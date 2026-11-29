@@ -12,6 +12,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
 from interview_agent import observability
+from interview_agent.interview_wiki import frozen_questions
 from interview_agent.interviews.contracts import CreateInterview
 from interview_agent.interviews.jd_coverage import include_generated
 from interview_agent.interviews.repository import InterviewRepository
@@ -38,7 +39,14 @@ def build_plan(frozen):
         'on_approve': 'opens exactly one interview session; approving twice returns the same session',
         'on_reject': 'nothing is created; the preparation ends as REJECTED',
         **({'generated_question_count': 0} if frozen.get('question_basis') else {}),
+        **({'jd_input_scope': frozen['jd_input_scope']} if frozen.get('jd_input_scope') else {}),
+        **({'preferred_topics': frozen['preferred_topics'],
+            'unmatched_preferences': frozen['unmatched_preferences']} if frozen.get('preferred_topics') else {}),
         **({'selected_bank_count': len(frozen['question_banks'])} if frozen.get('question_banks') else {}),
+        **({'experience_selection': frozen['experience_selection']} if frozen.get('experience_selection') else {}),
+        **({'saved_experience_candidates': [
+            {'id': item['id'], 'title': item['question'][:80]} for item in frozen['saved_experiences']
+        ]} if frozen.get('saved_experiences') else {}),
     }
 
 
@@ -70,9 +78,11 @@ def build(pool, repo, claim, tracer=None, planner=None):
     async def plan(state):
         frozen = state['frozen']
         coverage = frozen.get('jd_coverage') or []
-        wiki = frozen.get('wiki_question')
+        wiki = frozen_questions(frozen)
         document = build_plan(frozen)
-        if planner is not None and (not wiki or any('wiki' not in row['candidates'].values() for row in coverage)):
+        experience_only = (frozen.get('experience_selection') or {}).get('scope') == 'only'
+        if (planner is not None and not experience_only
+                and (not wiki or any('wiki' not in row['candidates'].values() for row in coverage))):
             from .planner import PlanningFailed, plan_from
             try:
                 document = plan_from(await planner.plan(frozen), frozen)
@@ -86,8 +96,8 @@ def build(pool, repo, claim, tracer=None, planner=None):
             document['jd_coverage'] = include_generated(
                 coverage, document.get('generated_questions', []), frozen['target']['kind'])
         if wiki:
-            document['wiki_question_count'] = 1
-            document['generated_questions'] = [wiki, *document.get('generated_questions', [])]
+            document['wiki_question_count'] = len(wiki)
+            document['generated_questions'] = [*wiki, *document.get('generated_questions', [])]
         return {'plan': document}
 
     async def review(state):
@@ -121,7 +131,10 @@ def build(pool, repo, claim, tracer=None, planner=None):
                 generated_questions=generated,
                 generated_target_sha256=(frozen['question_basis']['target_sha256']
                                          if generated or plan.get('jd_coverage') else None),
-                jd_coverage=plan.get('jd_coverage') or [])
+                jd_coverage=plan.get('jd_coverage') or [],
+                experience_selection=frozen.get('experience_selection'),
+                saved_experiences=frozen.get('saved_experiences', []),
+                preparation_intake=frozen.get('preparation_intake'))
             return {'session_id': session_id}
 
     graph = StateGraph(State)

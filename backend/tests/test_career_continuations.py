@@ -7,6 +7,7 @@ from test_career_handoffs import material_context,pg_settings,worker_settings,po
 from test_material_repository import source,process as material_process
 from test_interview_repository import process as interview_process,view,answer
 from test_application_coordinator import process as career_process
+from test_career_delegation import coordinate
 from test_postgres import arun,query
 from test_worker import resources
 from interview_agent.materials.repository import MaterialRepository
@@ -16,7 +17,7 @@ from interview_agent.career.handoffs import continue_after
 
 def start(c,g,settings,kind='materials',*,continuation=True):
     if kind=='materials':assert source(c,g).status_code==201
-    arun(career_process(settings));step=goal(c,g)['steps'][-1]['id']
+    arun(coordinate(settings,goal_id=g['id']));step=goal(c,g)['steps'][-1]['id']
     command={'expected_version':1,'continue_on_completion':continuation}
     command.update({'expected_revision':1} if kind=='materials' else {'role':'java-backend','max_questions':1})
     result=post(c,endpoint(g,step,kind),command)

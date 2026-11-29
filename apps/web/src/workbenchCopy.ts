@@ -81,6 +81,44 @@ export function getGoalPresentation(goal: GoalLike | null, jobTitle?: string | n
 
 export type WorkbenchActionKind = 'create-goal' | 'prepare' | 'continue-interview' | 'open-session';
 
+export interface ResearchProgress {
+  goalId: string;
+  version: number;
+  status: string|null;
+  hasChoices: boolean;
+  delegated: boolean;
+}
+
+export function getCareerHandoff(input: {
+  status: string;
+  action: {type: string; text: string}|null;
+  keyword: string;
+  research: ResearchProgress|null;
+  hasSelectedJob: boolean;
+}): {kind:'research'|'search'|'clarify'|'waiting';label:string;description:string}|null {
+  const {status,action,keyword,research,hasSelectedJob}=input;
+  if (status==='CANCELLED') return null;
+  if (status==='PENDING'||status==='RUNNING')
+    return {kind:'waiting',label:'正在整理目标…',description:'协调器正在判断需要补充信息还是继续执行。'};
+  if (!hasSelectedJob && (action?.type==='prepare_job_research' ||
+      (research?.delegated && action?.type==='ask_user'))) {
+    if (research?.status==='PENDING'||research?.status==='RUNNING')
+      return {kind:'waiting',label:'正在查找岗位…',description:'本机正在查询已支持的岗位来源。'};
+    if (research?.hasChoices)
+      return {kind:'research',label:'查看岗位短名单',description:'查看来源和匹配情况，再选择要准备的岗位。'};
+    if (research?.status)
+      return {kind:'research',label:'查看岗位研究',description:'查看本次结果和可以采取的下一步。'};
+    if (research && keyword.trim())
+      return {kind:'search',label:'查找岗位',description:`使用「${keyword}」查询已支持的公开岗位来源。`};
+    if (research)
+      return {kind:'research',label:'打开岗位研究',description:'补充查询关键词或导入你已有的岗位。'};
+    return {kind:'research',label:'打开岗位研究',description:'查看当前目标的查询状态。'};
+  }
+  if (status==='WAITING_FOR_USER' && action?.type==='ask_user')
+    return {kind:'clarify',label:'补充求职条件',description:action.text};
+  return null;
+}
+
 export interface WorkbenchAction {
   kind: WorkbenchActionKind;
   label: string;

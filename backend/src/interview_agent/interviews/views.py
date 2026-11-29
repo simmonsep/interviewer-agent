@@ -47,6 +47,25 @@ class InterviewObservationView(Contract):
     correction: str | None
 
 
+class WikiReferenceVersion(Contract):
+    id: UuidString
+    version: PositiveInt
+    topic_key: str
+
+
+class InterviewReferenceView(Contract):
+    model_config = ConfigDict(strict=True, extra="allow")
+
+    id: str
+    title: str
+    url: str
+    quote: str
+    question_title: str
+    question_event_ids: list[UuidString] | None = None
+    origin: Literal['wiki_reused', 'current_preparation', 'public_experience'] | None = None
+    wiki: WikiReferenceVersion | None = None
+
+
 class InterviewReportView(Contract):
     model_config = ConfigDict(strict=True, extra="allow")
 
@@ -59,6 +78,8 @@ class InterviewReportView(Contract):
     semantic_scoring_eligible: bool
     unreviewed_answer_ids: list[UuidString]
     next_actions: list[str]
+    public_references: list[InterviewReferenceView] | None = None
+    experience_references: list[InterviewReferenceView] | None = None
 
 
 class InterviewRunView(Contract):

@@ -1,15 +1,29 @@
 # Interview Workbench · 求职面试工作台
 
-Interview Workbench 是本地运行的求职与技术面试练习应用。你可以从目标岗位出发做一轮模拟面试、复盘回答，并管理用于训练的简历材料和题库。现有界面以中文为主，提供 Web 开发入口和 Windows 桌面端源码。
+Interview Workbench 是本地运行的求职与技术面试练习应用。你可以从岗位研究出发，选定岗位、整理简历、模拟面试、复盘并记录投递进度。项目提供 Windows 桌面端与 Web 源码入口。
 
 ## 体验一轮面试
 
 1. 注册本地账号，创建求职目标，可以直接粘贴 JD。
-2. 选择 AI 应用或 Java 后端方向。练习支持有简历与无简历两种输入。
+2. 按 JD 开始完整模拟。可留空让 Agent 综合出题，也可自选重点，支持有简历和无简历两种输入。
 3. 选择内置题库或导入自己的题库，生成准备方案并确认开场。
 4. 回答技术问题、查看复盘。训练材料支持导入、草稿版本与导出。
 
 默认使用本地脚本模式演示完整流程。真实模型由使用者显式开启并提供自己的 API Key 和预算。面经搜索是可选连接器，默认关闭，百度千帆和 Brave 分别使用搜索凭据。面经片段为考法线索，自动评分依据来自题库或已核实的评审规则。搜索词按岗位类别和考点生成。简历、JD 正文和回答有各自的模型调用范围。
+
+## Windows x64 桌面预览
+
+安装包、SHA-256 和第三方声明随 [GitHub Release](https://github.com/simmonsep/interviewer-agent/releases/tag/v0.6.0) 发布。安装程序为当前用户安装，依赖 WebView2 和本机 PostgreSQL／Redis，使用外置配置。默认脚本模式可以免费体验业务流程。
+
+首次使用可在对应版本的源码目录按下方步骤初始化环境。安装版使用测试数据库配置，先初始化测试库的迁移和 LangGraph checkpoint，再将配置文件放到应用启动页显示的目录。
+
+```powershell
+$py = ".\.venv\Scripts\python.exe"
+& $py -m interview_agent.storage --config .private/postgres/test-migration.json --root .
+& $py -m interview_agent.interview_prep.checkpointer --owner-config .private/postgres/test-migration.json --runtime-role py_interview_app
+```
+
+将 `.private/postgres/test.json` 复制为该目录下的 `api.json`，将 `.private/redis/test-worker.json` 复制为 `worker.json`。默认设置目录为 `%LOCALAPPDATA%\dev.simmonsep.interview.probe\settings`。若已有配置，请先核对地址和版本。安装版会启动自己的本地 API 和 Worker，使用默认端口 3100。
 
 ## Windows 源码启动
 
@@ -22,6 +36,7 @@ Interview Workbench 是本地运行的求职与技术面试练习应用。你可
 $py = ".\.venv\Scripts\python.exe"
 & $py -m interview_agent.storage.provision --root .
 & $py -m interview_agent.storage --config .private/postgres/migration.json --root .
+& $py -m interview_agent.interview_prep.checkpointer --owner-config .private/postgres/migration.json --runtime-role py_interview_app
 & $py -m interview_agent.worker.provision --root .
 pnpm --dir apps/web install --frozen-lockfile
 ```
@@ -33,13 +48,14 @@ pnpm --dir apps/web install --frozen-lockfile
 pnpm --dir apps/web dev
 ```
 
-在独立终端启动所需后台 Worker。前两行即可完成核心准备与面试链路，后两行支持模糊目标协调与材料任务。
+在独立终端启动所需后台 Worker。前两行即可完成核心准备与面试链路，其余三行支持模糊目标协调、材料任务和岗位研究。
 
 ```powershell
 .\.venv\Scripts\python.exe -m interview_agent.interview_prep.worker --config .private/redis/worker.json --provider scripted
 .\.venv\Scripts\python.exe -m interview_agent.interviews.worker --config .private/redis/worker.json --provider scripted
 .\.venv\Scripts\python.exe -m interview_agent.career.worker --config .private/redis/worker.json --provider scripted
 .\.venv\Scripts\python.exe -m interview_agent.materials.worker --config .private/redis/worker.json --provider scripted
+.\.venv\Scripts\python.exe -m interview_agent.career.research_worker --config .private/redis/worker.json --provider scripted
 ```
 
 访问 [工作台](http://127.0.0.1:5174)，API 的 [健康检查](http://127.0.0.1:3100/health) 和 [OpenAPI](http://127.0.0.1:3100/docs) 可单独打开。容器、配置和数据卷供本机开发，默认监听回环地址。
@@ -63,6 +79,6 @@ pnpm --dir apps/web dev
 pnpm --dir apps/web typecheck
 ```
 
-项目以源码形式发布。免配置的桌面安装和更新、生产托管和跨平台安装属于独立验收。部分历史 Windows 桌面打包脚本依赖开发机工具链路径，使用前需按本机环境调整。[后续路线](docs/ROADMAP.md)
+桌面安装包为未签名的本地预览。自动更新、生产托管以及跨平台安装各有独立的实现与验收计划。Windows 打包脚本使用开发机工具链路径，可按本机环境调整。[后续路线](docs/ROADMAP.md)
 
 本项目原创部分使用 MIT 许可证。第三方依赖和资料适用各自条款。[许可证](LICENSE) · [第三方声明](docs/third-party/NOTICE.md)

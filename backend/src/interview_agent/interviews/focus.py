@@ -31,13 +31,14 @@ async def resolve(conn, goal_id, source_session_id, observation_id):
         'evidence_id': payload.get('evidence_id'), 'evidence_quote': payload.get('evidence_quote'),
         'pack_version': payload.get('pack_version'), 'assisted': payload.get('assisted'),
     }
-    pack = (source['input_payload'] or {}).get('pack')
+    source_input = source['input_payload']
+    pack = source_input.get('pack')
     try:
         [suggestion] = suggestions([observation], pack)
     except ValueError:
         # Not eligible: supported/inconclusive, retracted, project, no reference, or no retest.
         raise ApiError('focus_observation_not_retestable', 409) from None
-    return {
+    focus = {
         'source_session_id': str(source['id']),
         'observation_id': str(row['id']),
         'source_answer_id': str(row['answer_id']),
@@ -50,18 +51,23 @@ async def resolve(conn, goal_id, source_session_id, observation_id):
         'source_pack_version': suggestion['pack_version'],
         'source_evidence_quote': observation['evidence_quote'],
         'source_evidence_id': observation['evidence_id'],
+        'source_draft_id': source_input.get('draft_id'),
     }
+    topic = ((pack or {}).get('topics') or {}).get(focus['topic_id']) or {}
+    return focus, source_input, topic
 
 
-def pack_with_focus(pack, focus):
+def pack_with_focus(pack, focus, source_topic):
     """Inject the focused topic as an authored one so every existing lookup keeps working."""
     topics = dict(pack.get('topics') or {})
-    existing = dict(topics.get(focus['topic_id']) or {})
-    item = {key: existing[key] for key in ('base', 'probe', 'reference', 'url', 'title', 'has_reference')
-            if existing.get(key) is not None}
+    item = {key: source_topic[key] for key in ('base', 'probe', 'reference', 'url', 'title')
+            if source_topic.get(key) is not None}
     item.update({
         'title': item.get('title') or focus['topic_title'],
+        'base': item.get('base') or focus['question_text'],
+        'probe': item.get('probe') or focus['question_text'],
         'retest': focus['question_text'],
+        'url': item.get('url') or focus['reference_url'],
         'reference': item.get('reference') or focus['source_evidence_quote'],
         'has_reference': True,
         'origin': 'retest_suggestion',

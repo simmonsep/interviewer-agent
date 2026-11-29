@@ -70,7 +70,7 @@ def test_preview_commit_export_idempotence_and_builtin_readonly(context):
 @pytest.mark.postgres
 @pytest.mark.redis
 def test_selected_question_without_reference_records_answer_and_finishes(context,worker_settings):
-    c,g=context;b=imported(c);s=create(c,g,question_banks=selected(b))
+    c,g=context;b=imported(c);s=create(c,g,question_banks=selected(b),max_questions=1)
     assert s.status_code==202,s.text
     arun(process(worker_settings));saved=view(c,g,s.json());q=question(saved)
     assert q['payload']['text']==document()['items'][0]['question'] and q['payload']['has_reference'] is False
@@ -125,7 +125,7 @@ def test_combining_default_and_private_namespaces_and_owner_scope(context,pg_set
 @pytest.mark.postgres
 @pytest.mark.redis
 def test_bank_text_and_no_reference_cannot_be_used_to_invent_verdict(context,worker_settings,pg_settings):
-    c,g=context;b=imported(c);s=create(c,g,question_banks=selected(b)).json();arun(process(worker_settings))
+    c,g=context;b=imported(c);s=create(c,g,question_banks=selected(b),max_questions=1).json();arun(process(worker_settings))
     row=query(pg_settings[1],'SELECT input_payload FROM app.career_interview_runs WHERE session_id=%s',(s['id'],))[0]['input_payload']
     tid=row['pack']['topic_order'][0]
     with pytest.raises(ValueError,match='bank_question_text_is_frozen'):

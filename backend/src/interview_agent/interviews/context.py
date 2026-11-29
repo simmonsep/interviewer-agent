@@ -24,7 +24,9 @@ from __future__ import annotations
 import json
 
 from .catalog import topic
+from .familiarity import is_familiarity
 from .contracts import question_coverage
+from .followups import compares_answer, comparison_options, is_adaptive
 
 CONTEXT_VERSION = 'interview-context-v1'
 # Protected: never trimmed, whatever the budget. The current answer and the confirmed facts
@@ -39,6 +41,8 @@ OBSERVATION_TEXT_LIMITS = (('summary', 90), ('answer_quote', 60))
 EARLY_ANCHORS = 3
 ANCHOR_TEXT_LIMIT = 120
 ANSWER_READ_LIMIT = 400
+# Full sessions leave room in the 32 KiB provider request for tools, the current topic and a topic read.
+FULL_SCOPE_BUDGET_BYTES = 10_000
 
 
 def mode_of(scope):
@@ -67,6 +71,7 @@ def _history_view(scope, truncated):
     history = []
     for question in (scope['question_history'] or [])[-RECENT_QUESTIONS:]:
         copied = dict(question)
+        copied.pop('adaptive_followup', None)
         if isinstance(copied.get('text'), str) and len(copied['text']) > QUESTION_TEXT_LIMIT:
             copied['text'] = copied['text'][:QUESTION_TEXT_LIMIT]
             truncated.append('question_history.' + str(question.get('id')) + '.text')
@@ -154,6 +159,8 @@ def working_state(scope, mode=None):
     return {
         'asked_topics': asked_topics,
         'asked_question_ids': [question.get('id') for question in history if question.get('id')],
+        'asked_candidate_question_ids': [question['question_id'] for question in history
+                                         if question.get('question_id') and question.get('topic_id') != 'project'],
         'question_count': len(history),
         'remaining_questions': (scope.get('policy') or {}).get('max_questions', 0) - len(history),
         'coverage': question_coverage(scope),
@@ -178,6 +185,9 @@ def compile_interview_context(scope, budget_bytes=None):
     """
     truncated = []
     view = {key: scope[key] for key in ('policy', 'facts', 'current_question', 'answer', 'assisted_topics')}
+    if is_adaptive(view['current_question']):
+        view['current_question'] = {key: value for key, value in view['current_question'].items()
+                                    if key != 'adaptive_followup'}
     view['context_version'] = CONTEXT_VERSION
     view['mode'] = mode_of(scope)
 
@@ -198,36 +208,78 @@ def compile_interview_context(scope, budget_bytes=None):
     # 新增业务 1: candidate order for the interviewer (ids + titles only). The order comes from the
     # existing lexical ranking; the model still reads references itself and may ignore the list.
     context = scope.get('training_context') or {}
+    pack = scope.get('pack') or {}
+    core_available = set()
     if scope.get('jd_coverage'):
-        from .jd_coverage import next_topics
+        from .jd_coverage import MAX_QUOTE_PREVIEW, next_topics, priority
         uncovered = next_topics(scope['jd_coverage'], scope.get('question_history') or [])
+        order = pack.get('topic_order') or ()
+        core_available = {identity for row in uncovered for identity in row['candidates']}
+        # F07Z-193 review: adjacent practice topics only enter the recommendation after every
+        # core candidate has been asked; otherwise the tail of a long session drifts to them.
+        adjacent_allowed = not core_available
         view['unasked_jd_requirements'] = [
-            {'quote': row['quote'], 'topic_ids': list(row['candidates'])[:3]} for row in uncovered[:4]
+            {'id': row['id'], 'quote': row['quote'][:MAX_QUOTE_PREVIEW],
+             **({'section': row['section']} if 'section' in row else {}),
+             **({'importance': row['importance']} if 'importance' in row else {}),
+             **({'user_preferred': True} if row.get('user_preferred') else {}),
+             'topic_ids': [identity for identity in order if identity in row['candidates']][:3]
+                          or list(row['candidates'])[:3],
+             'adjacent_topic_ids': ([identity for identity in order
+                                     if identity in (row.get('adjacent') or {})][:3]
+                                    or list((row.get('adjacent') or {}))[:3]) if adjacent_allowed else []}
+            for row in uncovered[:4]
         ]
-    if scope.get('pack', {}).get('topics'):
+        view['unasked_core_with_candidates'] = sum(priority(row) == 0 for row in uncovered)
+        view['adjacent_candidates_allowed'] = adjacent_allowed
+    if pack.get('topics'):
+        topics = pack['topics']
+        # The topic map is stored as JSONB. The array is the frozen selection order.
+        ordered_topics = {identity: topics[identity] for identity in (pack.get('topic_order') or topics)
+                          if identity in topics}
         from ..question_banks.ranking import suggest_topics
-        picked = suggest_topics(scope['pack']['topics'], jd_text=context.get('jd_text', ''),
-                                direction=context.get('direction', ''), limit=5)
+        if core_available:
+            picked = [{'id': identity, 'title': str(ordered_topics[identity].get('title') or identity)}
+                      for identity in (pack.get('topic_order') or ordered_topics)
+                      if identity in core_available][:5]
+        else:
+            picked = suggest_topics(ordered_topics, jd_text=context.get('jd_text', ''),
+                                    direction=context.get('direction', ''), limit=5)
         if picked:
             view['suggested_topics'] = picked
-        generated = [{'id':tid,'title':item['title'],
-                      **({'has_public_reference': True} if item.get('public_reference') else {})}
-                     for tid,item in scope['pack']['topics'].items() if item.get('generated')]
+        generated = []
+        for identity, item in ordered_topics.items():
+            if not item.get('generated'):
+                continue
+            candidate = {'id': identity, 'title': item['title']}
+            if item.get('public_reference'):
+                candidate['has_public_reference'] = True
+                if anchor := item['generated'].get('target_quote'):
+                    candidate['reference_target_quote'] = anchor
+            if item.get('experience_reference'):
+                candidate['source'] = 'public_experience'
+                candidate['has_experience_reference'] = True
+            elif item.get('wiki'):
+                candidate['source'] = 'wiki'
+                candidate['has_wiki'] = True
+            generated.append(candidate)
         if generated:
             view['generated_candidates'] = generated
-        from ..question_banks.ranking import preferred_private_ids
-        private = preferred_private_ids(scope['pack']['topics'], jd_text=context.get('jd_text', ''),
-                                        direction=context.get('direction', ''))
-        if private:
+        from .candidates import displayed_candidates
+        preferred = displayed_candidates(scope, limit=5)
+        if preferred:
             titles = scope['pack']['topics']
-            view['preferred_candidates'] = [{'id': tid, 'title': str(titles[tid].get('title') or tid),
-                                             'source': 'private_bank',
-                                             'has_reference': bool(titles[tid].get('has_reference'))}
-                                            for tid in private]
-            # Plan §2.1.2: the role-pack backups are listed next to the private candidates so a
+            view['preferred_candidates'] = [
+                {'id': item['id'], 'title': str(titles[item['id']].get('title') or item['id']),
+                 'source': item['source'],
+                 'has_reference': bool(titles[item['id']].get('has_reference'))}
+                for item in preferred]
+            # Plan §2.1.2: the role-pack backups are listed next to the preferred candidates so a
             # fallback can be judged by comparison. Ids and titles only, three at most.
+            chosen = {item['id'] for item in preferred}
             backups = [tid for tid in scope['pack']['topic_order']
-                       if not titles[tid].get('generated')
+                       if tid not in chosen
+                       and not titles[tid].get('generated') and not titles[tid].get('saved_experience')
                        and str(((titles[tid].get('bank_item') or {}).get('origin') or '')) != 'private']
             if backups:
                 view['alternatives'] = [{'id': tid, 'title': str(titles[tid].get('title') or tid),
@@ -291,32 +343,74 @@ def _size(view):
     return len(json.dumps(view, ensure_ascii=False, separators=(',', ':')).encode())
 
 
-def _fit(view, budget_bytes):
+def _fit(view, budget_bytes, *, size=_size, mark_fit=True):
     """Drop loose material until the serialised view fits. Protected keys are never touched."""
     for cut in ('prior_evidence', 'prior_written_results', 'question_banks', 'material_alignment'):
-        if _size(view) <= budget_bytes:
+        if size(view) <= budget_bytes:
             return
         if view.get(cut):
             view[cut] = [] if isinstance(view[cut], list) else None
             view['model_view_truncation'].append('budget.' + cut)
-    if _size(view) <= budget_bytes:
+    if size(view) <= budget_bytes:
         return
     for item in view['prior_observations']:
-        for key, limit in OBSERVATION_TEXT_LIMITS:
-            if _size(view) <= budget_bytes:
+        for key, _ in OBSERVATION_TEXT_LIMITS:
+            if size(view) <= budget_bytes:
                 return
             if isinstance(item.get(key), str) and len(item[key]) > 30:
                 item[key] = item[key][:30]
-                view['model_view_truncation'].append('budget.prior_observations.' + key)
+                marker = 'budget.prior_observations.' + key
+                if marker not in view['model_view_truncation']:
+                    view['model_view_truncation'].append(marker)
     for item in view['question_history']:
-        if _size(view) <= budget_bytes:
+        if size(view) <= budget_bytes:
             return
         if isinstance(item.get('text'), str) and len(item['text']) > 12:
             item['text'] = item['text'][:12]
-            view['model_view_truncation'].append('budget.question_history.text')
-    # Nothing else is dropped: if the protected set alone exceeds the budget the caller must
-    # surface a readable failure instead of silently truncating the current answer.
-    view['model_view_truncation'].append('budget.exhausted' if _size(view) > budget_bytes else 'budget.fitted')
+            if 'budget.question_history.text' not in view['model_view_truncation']:
+                view['model_view_truncation'].append('budget.question_history.text')
+    # Older previews can go; working_state and early_anchors still expose stable event IDs.
+    for key in ('prior_observations', 'question_history'):
+        rows = view[key]
+        if rows and size(view) > budget_bytes:
+            view['model_view_truncation'].append('budget.' + key + '.oldest_first')
+            while rows and size(view) > budget_bytes:
+                rows.pop(0)
+    for candidate in reversed(view.get('generated_candidates', [])):
+        if size(view) <= budget_bytes:
+            break
+        if candidate.pop('reference_target_quote', None):
+            marker = 'budget.generated_candidates.reference_target_quote'
+            if marker not in view['model_view_truncation']:
+                view['model_view_truncation'].append(marker)
+    if mark_fit:
+        view['model_view_truncation'].append('budget.exhausted' if size(view) > budget_bytes else 'budget.fitted')
+
+
+def compact_scope_message(text, excess_bytes):
+    """Recover space from a tool result already measured in the whole SDK request."""
+    def string_bytes(content):
+        return len(json.dumps(content, ensure_ascii=False).encode('utf-8'))
+
+    def encode(view):
+        return json.dumps(view, ensure_ascii=False)
+
+    original_bytes = string_bytes(text)
+    target_bytes = original_bytes - excess_bytes
+    view = json.loads(text)
+    cuts = view['model_view_truncation']
+    cuts[:] = [cut for cut in cuts if cut not in ('budget.fitted', 'budget.exhausted')]
+    _fit(view, target_bytes, size=lambda value: string_bytes(encode(value)), mark_fit=False)
+    if string_bytes(encode(view)) > target_bytes and view['early_anchors']:
+        # Keep the ids required to re-read an early answer; its preview is optional.
+        for anchor in view['early_anchors']:
+            anchor.pop('text', None)
+            anchor.pop('text_truncated', None)
+        cuts.append('budget.early_anchors.ids_only')
+    result = encode(view)
+    if string_bytes(result) <= target_bytes:
+        return result
+    return None
 
 
 def scope_view(scope):
@@ -330,7 +424,11 @@ def current_topic_view(scope):
     if not current:
         return None
     prepared = topic(scope, current['topic_id'])
-    if current['topic_id'] == 'project':
+    if is_adaptive(current) or is_familiarity(current):
+        prepared = {**prepared, 'has_reference': False, 'references': []}
+    elif current['topic_id'] == 'project':
         prepared = {**prepared, 'references': [ref for ref in prepared['references']
                                                if ref['id'] == current.get('fact_id')]}
+    if compares_answer(scope):
+        prepared['followup_comparison'] = comparison_options(scope, prepared)
     return prepared

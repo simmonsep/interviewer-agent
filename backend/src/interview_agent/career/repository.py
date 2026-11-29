@@ -305,11 +305,11 @@ class CareerRepository:
                WHERE sel.goal_id=%s AND sel.goal_version=%s''', (goal['id'], goal['version']))).fetchone()
         role = resolve_role(direction=direction, title=(selected or {}).get('title') or '',
                             message=step['message'] or '')
-        if role is None:
-            # The only missing fact is the role; ask once in the original input instead of guessing.
+        full_jd = bool(selected or (goal.get('jd_text') or '').strip())
+        if role is None and not full_jd:
+            # With no JD or resolved role there is no basis for an interview yet.
             from psycopg.types.json import Jsonb
-            text = ('这场按 Java 后端还是 AI 应用 / Agent 方向准备？可以在上面的「确认方向」里写明，'
-                    '再点一次开始准备。')
+            text = '请补一份岗位 JD，或在上方确认要练习的方向，再开始准备。'
             await conn.execute(
                 "UPDATE app.career_goals SET status='WAITING_FOR_USER',action=%s,revision=revision+1 WHERE id=%s",
                 (Jsonb({'type': 'ask_user', 'text': text, 'fields': {}}), goal['id']))
@@ -318,6 +318,7 @@ class CareerRepository:
         from ..interview_prep.repository import PreparationRepository
         keep_resume = payload.get('use_resume')
         value = CreatePreparation(expected_version=goal['version'], role=role, mode='interview',
+                                  profile='full' if full_jd else None,
                                   use_resume=True if keep_resume is None else bool(keep_resume))
         try:
             await PreparationRepository(self.pool).create_at(

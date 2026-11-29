@@ -1,16 +1,30 @@
 from typing import Annotated,Literal
-from pydantic import Field,field_validator,model_validator
+from pydantic import Field,ValidationError,field_validator,model_validator
+from interview_agent.billing.config import MAX_OPERATION_ATTEMPTS
 from interview_agent.contracts.common import Contract,PositiveInt
 from interview_agent.contracts.practice import UuidString
 from .catalog import topic
-from .simulation import is_closing
+from .familiarity import KIND as FAMILIARITY_KIND, is_familiarity
+from .followups import ADAPTIVE_SOURCE, AdaptiveFollowup, cite, is_adaptive, prompt_reference
+from .simulation import EXTENDED_MAX_QUESTIONS, FULL_MAX_QUESTIONS, is_closing
 from interview_agent.question_banks.contracts import BankRef
 
 PROJECT_SUMMARY_VERSION='project-extractive-v1'
+UNSCORED_ANSWER_SUMMARY='本题未提供参考；仅保存原回答，不作正确性判断。'
 
 
 def project_summary_enabled(scope):
     return scope['policy'].get('feedback_summary',{}).get('version')==PROJECT_SUMMARY_VERSION
+
+
+def uses_server_observation(topic_view, question=None):
+    return is_adaptive(question) or (
+        bool(topic_view.get('generated') or topic_view.get('saved_experience'))
+        and not topic_view.get('has_reference',True))
+
+
+def observation_references(topic_view, question):
+    return [prompt_reference(question)] if is_adaptive(question) else topic_view['references']
 
 
 def project_answer_summary(text,label):
@@ -22,9 +36,11 @@ def project_answer_summary(text,label):
 def session_summary(scope):
     questions=scope['question_history'];projects=sum(q['topic_id']=='project' for q in questions)
     practice=sum(q.get('origin')=='practice_record' for q in questions)
-    technical=len(questions)-projects-practice
+    familiarity=sum(is_familiarity(q) for q in questions)
+    technical=len(questions)-projects-practice-familiarity
     text=f'本轮结束，已出题{len(questions)}道（项目{projects}道、技术{technical}道'
-    text+=f'、练习错题{practice}道）' if practice else '）'
+    text+=f'、练习错题{practice}道' if practice else ''
+    text+=f'、了解度确认{familiarity}次）' if familiarity else '）'
     text+='。个人经历未核验，项目回答见原文节选；技术反馈是基于引用的模型观察，仍需复核。'
     if practice:text+='练习错题来自你的手动记录，没有参考，只保留回答、不作正确性判断。'
     if any(q.get('has_reference') is False for q in questions):text+='未提供参考的题只记录回答，不作正确性判断。'
@@ -43,7 +59,7 @@ class CreateInterview(Contract):
     # F07Z-167: 'full' freezes the 45-minute, 10-12 round simulation; the server owns the
     # numbers. Omitting it (old clients) or 'quick' keeps the caller's values.
     profile:Literal['quick','full']|None=None
-    max_questions:Annotated[int,Field(ge=1,le=12)]=4
+    max_questions:Annotated[int,Field(ge=1,le=EXTENDED_MAX_QUESTIONS)]=4
     duration_seconds:Annotated[int,Field(ge=60,le=3600)]=1200
     fact_ids:Annotated[list[UuidString],Field(max_length=6)]=[]
     draft_id:UuidString|None=None
@@ -82,6 +98,8 @@ class CreateInterview(Contract):
             if self.application_id or self.draft_id:raise ValueError('focus_excludes_application_or_draft')
             if self.fact_ids or self.resume_item_indexes:raise ValueError('focus_excludes_material_selection')
         if self.profile=='full' and self.mode!='interview':raise ValueError('full_requires_interview')
+        if self.max_questions>FULL_MAX_QUESTIONS and self.profile!='full':
+            raise ValueError('extended_question_count_requires_full')
         return self
 
     @field_validator('fact_ids')
@@ -165,7 +183,10 @@ class Decision(Contract):
     # role-pack question, it must say why and name the candidate it is passing over.
     fallback_reason:Annotated[str,Field(max_length=160)]=''
     fallback_candidate_id:Annotated[str,Field(max_length=60)]=''
-    tool_log:Annotated[list[dict],Field(max_length=8)]=[]
+    adaptive_followup:AdaptiveFollowup|None=None
+    # Each provider response contributes at most two entries (two reads or one action
+    # plus label normalisation). This bound must hold when the stored candidate is revalidated.
+    tool_log:Annotated[list[dict],Field(max_length=2 * MAX_OPERATION_ATTEMPTS)]=[]
 
 
 def first_practice_topic(scope):
@@ -176,15 +197,41 @@ def first_practice_topic(scope):
     return None
 
 
+def strict_material_exhausted(scope):
+    """True when an 'only this experience' session has asked every frozen base question."""
+    if (scope.get('experience_selection') or {}).get('scope') != 'only':
+        return False
+    asked = {question.get('topic_id') for question in scope.get('question_history') or []}
+    topics = (scope.get('pack') or {}).get('topics') or {}
+    return not any(identity not in asked and (item.get('base') or item.get('questions'))
+                   for identity, item in topics.items() if identity != 'project')
+
+
 def question_coverage(scope):
     """Only newly frozen mixed-interview policies require both question kinds."""
     if scope['policy'].get('coverage',{}).get('version')!='project-technical-v1':return None
-    asked={'project' if q['topic_id']=='project' else 'technical' for q in scope['question_history']}
+    asked={'project' if q['topic_id']=='project' else 'technical' for q in scope['question_history'] if not is_familiarity(q)}
     return {'required':['project','technical'],'missing':[k for k in ('project','technical') if k not in asked],
             'remaining_questions':scope['policy']['max_questions']-len(scope['question_history'])}
 
 
 def validate_decision(scope,value):
+    # F07Z-193: a generated question without a verified reference gets its observation from the
+    # server. If the model sends a malformed observation (for example a stale/blank answer_id),
+    # schema validation would reject the whole decision before the server can replace it. Drop
+    # only that redundant observation for this exact case; every other topic keeps the strict
+    # citation schema.
+    current=scope.get('current_question')
+    if scope.get('answer') and current and isinstance(value,dict):
+        try:current_topic=topic(scope,current['topic_id'])
+        except ValueError:current_topic=None
+        if is_familiarity(current) or (current_topic and uses_server_observation(current_topic,current)):
+            value={**value,'observation':None}
+    if isinstance(value,dict) and value.get('adaptive_followup') is not None:
+        try:
+            AdaptiveFollowup.model_validate(value['adaptive_followup'])
+        except ValidationError:
+            value={**value,'adaptive_followup':None}
     d=Decision.model_validate(value)
     answer=scope['answer'];current=scope['current_question'];past=scope['question_history']
     focus=scope.get('focus')
@@ -194,20 +241,30 @@ def validate_decision(scope,value):
         if scope['policy']['mode']!='coaching':raise ValueError('focus_requires_coaching')
         if d.action!='ask_question' or d.topic_id!=focus['topic_id'] or d.question_id!=focus['question_id']:
             raise ValueError('focus_first_question_required')
-        if d.question_text or d.fact_id or d.strategy_id or d.observation or d.summary or d.explanation:
+        if d.question_text or d.fact_id or d.strategy_id or d.observation or d.summary or d.explanation or d.adaptive_followup:
             raise ValueError('invalid_focus_decision')
         return d
-    if answer:
+    if answer and is_familiarity(current):
+        d.observation=None
+    elif answer:
+        current_topic=topic(scope,current['topic_id'])
+        refs=observation_references(current_topic,current)
+        if uses_server_observation(current_topic,current):
+            # The generated question's fallback reference is its frozen prompt, not an answer key.
+            ref=refs[0]
+            d.observation=Observation(answer_id=answer['id'],label='inconclusive',summary=UNSCORED_ANSWER_SUMMARY,
+                                      answer_quote=answer['text'][:300],evidence_id=ref['id'],
+                                      evidence_quote=ref['text'][:300])
+        else:
+            o=d.observation
+            if o is None or o.answer_id!=answer['id'] or not o.answer_quote.strip() or o.answer_quote not in answer['text']:raise ValueError('answer_citation_required')
+            if current['topic_id']=='project':refs=[r for r in refs if r['id']==current['fact_id']]
+            if not any(r['id']==o.evidence_id and o.evidence_quote.strip() and o.evidence_quote in r['text'] for r in refs):raise ValueError('reference_citation_required')
         o=d.observation
-        if o is None or o.answer_id!=answer['id'] or not o.answer_quote.strip() or o.answer_quote not in answer['text']:raise ValueError('answer_citation_required')
-        refs=topic(scope,current['topic_id'])['references']
-        if current['topic_id']=='project':refs=[r for r in refs if r['id']==current['fact_id']]
-        if not any(r['id']==o.evidence_id and o.evidence_quote.strip() and o.evidence_quote in r['text'] for r in refs):raise ValueError('reference_citation_required')
         if not o.summary.strip():raise ValueError('observation_required')
-        if current['topic_id']=='project' and project_summary_enabled(scope):
+        if current['topic_id']=='project' and project_summary_enabled(scope) and not is_adaptive(current):
             o.summary=project_answer_summary(answer['text'],o.label)
-        current_topic=topic(scope,current['topic_id']) if current['topic_id']!='project' else None
-        no_reference=bool(current_topic) and not current_topic.get('has_reference',True)
+        no_reference=is_adaptive(current) or not current_topic.get('has_reference',True)
         if no_reference:
             # A+ contract: `inconclusive` is a deterministic product state, not a model choice.
             # Practice-record topics carry no reference answer at all, so coaching may still
@@ -218,7 +275,7 @@ def validate_decision(scope,value):
             o.label='inconclusive'
             o.summary=('本题来自你的练习记录，没有参考；只保留回答，不作正确性判断。'
                        if current_topic.get('assessment')=='none'
-                       else '本题未提供参考；仅保存原回答，不作正确性判断。')
+                       else UNSCORED_ANSWER_SUMMARY)
             if d.action=='finish':d.summary='本轮已结束；无参考题只保留回答，不作正确性判断。'
         elif o.label=='inconclusive':
             # A+ contract: with a usable reference, "I cannot judge" is not a product state;
@@ -226,17 +283,32 @@ def validate_decision(scope,value):
             o.label='needs_probe'
     elif d.observation is not None:raise ValueError('answer_missing')
     if d.action=='finish':
+        d.adaptive_followup=None
         if not past or d.topic_id or d.question_id or d.question_text or d.fact_id or d.explanation:raise ValueError('invalid_finish')
         closing=is_closing(scope['policy'],scope.get('remaining_seconds'))
-        if not closing and len(past)<scope['policy'].get('minimum_questions',min(2,scope['policy']['max_questions'])):
+        exhausted=strict_material_exhausted(scope)
+        if not closing and not exhausted and len(past)<scope['policy'].get('minimum_questions',min(2,scope['policy']['max_questions'])):
             raise ValueError('minimum_coverage_not_met')
         coverage=question_coverage(scope)
-        if coverage and coverage['missing']:raise ValueError('question_coverage_required')
+        if coverage and coverage['missing'] and not exhausted:raise ValueError('question_coverage_required')
+        if exhausted and not d.summary.strip():
+            d.summary='指定面经材料已问完，本场提前结束；未覆盖的岗位考点不再补题。'
         if project_summary_enabled(scope):d.summary=session_summary(scope)
         return d
     if len(past)>=scope['policy']['max_questions']:raise ValueError('question_limit_finish_required')
     if d.summary:raise ValueError('summary_only_at_finish')
     coverage=question_coverage(scope)
+    if d.adaptive_followup:
+        question_id=cite(scope,d.adaptive_followup)
+        current_kind='project' if current and current['topic_id']=='project' else 'technical'
+        reserves_slot=coverage and coverage['remaining_questions']<=len(coverage['missing']) and current_kind not in coverage['missing']
+        if question_id and d.action=='ask_question' and not d.explanation and not reserves_slot:
+            # The model supplies the registered fallback in the normal fields. A valid proposal
+            # takes its topic/fact from the actual parent, rather than the fallback's topic.
+            return Decision(action='ask_question',topic_id=current['topic_id'],question_id=question_id,
+                            fact_id=current.get('fact_id') if current_kind=='project' else None,
+                            observation=d.observation,adaptive_followup=d.adaptive_followup,tool_log=d.tool_log)
+        d.adaptive_followup=None
     if coverage and coverage['remaining_questions']<=len(coverage['missing']):
         if ('project' if d.topic_id=='project' else 'technical') not in coverage['missing']:
             raise ValueError('question_coverage_required')
@@ -275,23 +347,29 @@ def validate_decision(scope,value):
     if d.bank_use=='not_relevant' and str(d.topic_id).startswith('b-'):
         raise ValueError('bank_declared_not_relevant_but_used')
     item=topic(scope,d.topic_id);q=next((x for x in item['questions'] if x['id']==d.question_id),None)
-    if (item.get('bank_item') or item.get('generated')) and d.question_text:raise ValueError('bank_question_text_is_frozen')
+    if (item.get('bank_item') or item.get('generated') or item.get('saved_experience')) and d.question_text:
+        raise ValueError('bank_question_text_is_frozen')
     if q is None or d.fact_id is not None:raise ValueError('question_not_in_pack')
-    first_technical = q['kind']=='base' and not any(p['topic_id']!='project' for p in past)
+    if is_familiarity(q) and (d.action!='ask_question' or d.question_text):
+        raise ValueError('bank_question_text_is_frozen')
+    continued_bonus = is_familiarity(current) and current['topic_id']==d.topic_id
+    first_technical = q['kind']=='base' and not continued_bonus and not any(
+        p['topic_id']!='project' and not is_familiarity(p) for p in past)
     # An enabled practice mistake already owns the opening question (rule above), so it must not be
     # blocked by this preference; every other rule (retest, probe, old sessions without a JD) is
     # handled by the checks that follow.
     if first_technical and not (not past and first_practice_topic(scope)==d.topic_id):
-        from ..question_banks.ranking import preferred_private_ids
-        context=scope.get('training_context') or {}
-        preferred=preferred_private_ids(scope['pack']['topics'],jd_text=context.get('jd_text',''),
-                                        direction=context.get('direction',''))
-        if preferred and d.topic_id not in preferred:
-            if not d.fallback_reason.strip() or d.fallback_candidate_id not in preferred:
-                raise ValueError('private_candidate_preferred')
-        generated = [key for key, row in scope['pack']['topics'].items() if row.get('generated')]
-        if not preferred and generated and d.topic_id not in generated:
-            raise ValueError('generated_question_preferred')
+        from .candidates import allowed_candidate_ids, preferred_candidate_ids, source_of
+        allowed = allowed_candidate_ids(scope)
+        preferred = preferred_candidate_ids(scope)
+        if allowed and d.topic_id not in allowed:
+            refs = preferred or allowed
+            if not d.fallback_reason.strip() or d.fallback_candidate_id not in refs:
+                sources = {source_of(scope['pack']['topics'].get(identity, {})) for identity in refs}
+                code = ('private_candidate_preferred'
+                        if sources & {'saved_experience', 'public_experience', 'wiki', 'private_bank'}
+                        else 'generated_question_preferred')
+                raise ValueError(code)
     if any(p['question_id']==q['id'] for p in past):raise ValueError('question_already_asked')
     if q['kind']=='probe' and (not answer or current['topic_id']!=d.topic_id):raise ValueError('followup_requires_same_topic_answer')
     if q['kind']=='retest' and not any(p['topic_id']==d.topic_id for p in past):raise ValueError('retest_requires_prior_topic')
@@ -310,6 +388,17 @@ def validate_decision(scope,value):
 
 
 def question_payload(scope,d):
+    if d.adaptive_followup:
+        proposal=d.adaptive_followup
+        return {'topic_id':d.topic_id,'question_id':d.question_id,
+                'text':f'你刚才提到「{proposal.answer_quote.strip()}」。{proposal.question.strip()}',
+                'kind':'probe','fact_id':d.fact_id,'project_focus':None,
+                'parent_question_id':scope['current_question']['id'],
+                'assisted':d.topic_id in scope['assisted_topics'],'pack_version':scope['pack']['version'],
+                'source':ADAPTIVE_SOURCE,'has_reference':False,
+                'adaptive_followup':{'answer_id':proposal.answer_id,
+                                     'answer_quote':proposal.answer_quote.strip(),
+                                     'question':proposal.question.strip()}}
     if d.topic_id=='project':
         f=next(f for f in scope['facts'] if f['id']==d.fact_id)
         focuses={'contribution':'请区分你亲自完成的部分与团队其他人的工作。','verification':'你如何验证这个结果？有哪些能复现的证据与限制？','failure':'请描述一次失败或边界情况，以及你如何定位。','tradeoff':'为什么选择这个方案？替代方案和取舍是什么？'}
@@ -321,9 +410,16 @@ def question_payload(scope,d):
     else:
         q=next(q for q in topic(scope,d.topic_id)['questions'] if q['id']==d.question_id)
         text=d.question_text or q['text'];kind=q['kind']
+        if is_familiarity(q):
+            return {'topic_id':d.topic_id,'question_id':d.question_id,'text':text,'kind':FAMILIARITY_KIND,
+                    'requirement_id':q['requirement_id'],'source':'jd_familiarity','has_reference':False,
+                    'fact_id':None,'project_focus':None,'parent_question_id':None,'assisted':False,
+                    'pack_version':scope['pack']['version']}
     assisted=d.action=='teach_and_retest' or d.topic_id in scope['assisted_topics']
     payload={'topic_id':d.topic_id,'question_id':d.question_id,'text':text,'kind':kind,'fact_id':d.fact_id,'project_focus':d.project_focus if kind=='project' else None,
-            'parent_question_id':scope['current_question']['id'] if scope['current_question'] and kind in ('probe','retest') else None,
+            'parent_question_id':scope['current_question']['id'] if scope['current_question'] and (
+                kind in ('probe','retest') or (is_familiarity(scope['current_question'])
+                                             and scope['current_question']['topic_id']==d.topic_id)) else None,
             'assisted':assisted,'pack_version':scope['pack']['version']}
     if d.strategy_id:payload['strategy_id']=d.strategy_id
     # Project questions come from the frozen material, not from a question source; saying
@@ -342,6 +438,8 @@ def question_payload(scope,d):
                           'observation_id':focus['observation_id'],
                           'source_answer_id':focus['source_answer_id'],
                           'source_pack_version':focus['source_pack_version']}
+        if focus.get('source_draft_id'):
+            payload['focus']['source_draft_id']=focus['source_draft_id']
     if d.fallback_reason:payload['fallback_reason']=d.fallback_reason
     if kind=='project' and f.get('resume_source'):
         payload.update(material_origin='user_selected_resume_statement',resume_source=f['resume_source'])
@@ -349,13 +447,25 @@ def question_payload(scope,d):
         payload['bank_item']=topic(scope,d.topic_id)['bank_item']
         payload['has_reference']=topic(scope,d.topic_id)['has_reference']
     prepared = scope['pack']['topics'].get(d.topic_id, {})
+    if imported_experience := prepared.get('imported_experience'):
+        payload['imported_experience'] = imported_experience
+    if saved_experience := prepared.get('saved_experience'):
+        payload.update(source='saved_experience', has_reference=False, saved_experience=saved_experience)
     if generated := prepared.get('generated'):
         from .generated_questions import GENERATED_SOURCE, WIKI_SOURCE
         wiki = prepared.get('wiki')
-        payload.update(source=WIKI_SOURCE if wiki else GENERATED_SOURCE,
-                       has_reference=False, generated=generated)
+        experience = prepared.get('experience_reference')
+        if wiki:
+            source = WIKI_SOURCE
+        elif experience:
+            source = 'public_experience'
+        else:
+            source = GENERATED_SOURCE
+        payload.update(source=source, has_reference=False, generated=generated)
         if wiki:
             payload['wiki'] = wiki
+        if experience:
+            payload['experience_reference'] = experience
     practice=prepared.get('practice')
     if practice:
         # Kept on the question payload so the report and the UI can say where the question

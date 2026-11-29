@@ -1,5 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {api,post,ApiError,describeError} from './api.ts';
+import {ExperiencePreviewPanel} from './ExperiencePreviewPanel.tsx';
+import {PublicSourcesPanel} from './PublicSourcesPanel.tsx';
 import {parseQuestionBankTemplate,questionBankTemplate,type BankRole,
  type TemplateDocument,type TemplateProblem} from './qbankTemplate.ts';
 
@@ -26,12 +28,13 @@ const sample=`{
 interface BankItem{item_id:string;kind:string;roles:string[];title:string;question:string}
 interface BankDocument{document:{items:BankItem[]}}
 
-export function QuestionBanksPanel({onAuthLost,goalId,goalVersion,onStarted}:{
+export function QuestionBanksPanel({onAuthLost,goalId,goalVersion,onStarted,onPracticeExperience}:{
  onAuthLost:()=>void;
  /** F07Z-89: the goal a picked question set would belong to; omitted in the browsers where the
   * page has no goal yet, and the picker is hidden. */
  goalId?:string;goalVersion?:number;
  onStarted?:(sessionId:string)=>void;
+ onPracticeExperience?:(id:string,scope?:'prefer'|'only')=>void;
 }){
  const [banks,setBanks]=useState<Bank[]>([]),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
  const [raw,setRaw]=useState(''),[preview,setPreview]=useState<Preview|null>(null),[importOpen,setImportOpen]=useState(false);
@@ -375,8 +378,14 @@ export function QuestionBanksPanel({onAuthLost,goalId,goalVersion,onStarted}:{
   <section className="card d-card" aria-label="导入题库">
    <div className="d-card-head"><h2>导入题库</h2>
     <button type="button" className="text-button" onClick={()=>{setImportOpen(!importOpen);setPreview(null);}}>{importOpen?'收起':'展开'}</button></div>
-   {!importOpen&&<p className="muted">粘贴题库 JSON，先预览校验结果，确认后才写入。最多 20 个题库、每个 30 个版本。</p>}
+   {!importOpen&&<p className="muted">支持粘贴面经预览，或导入 Markdown 和 JSON 题库。</p>}
    {importOpen&&<>
+    <ExperiencePreviewPanel onAuthLost={onAuthLost} onPractice={onPracticeExperience} onImported={()=>{
+      void load();
+      window.dispatchEvent(new CustomEvent('py-banks-changed'));
+    }} />
+    <PublicSourcesPanel onAuthLost={onAuthLost} />
+    <hr/>
     <div className="d-import-tools">
      <button type="button" className="text-button" data-testid="md-download-template"
        onClick={downloadTemplate}>下载 Markdown 模板</button>

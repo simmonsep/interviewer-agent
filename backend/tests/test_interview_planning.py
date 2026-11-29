@@ -8,6 +8,8 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import RunnableLambda
 
+from interview_agent.connectors.public_reference import PreparationReference
+from interview_agent.interview_prep.planner import plan_from
 from interview_agent.interview_prep.planning import (
     TOOL_NAMES, InterviewPlan, PlanningGuard, _trim, build_planner, normalize_plan)
 
@@ -47,6 +49,34 @@ def scope():
             'memory': [{'id': 'obs-1', 'topic_id': 'java-concurrency', 'label': 'needs_probe'}]}
 
 
+@pytest.mark.parametrize(('decision', 'delivered', 'expected'), [
+    ('use', True, 'adopted'),
+    ('use', False, 'rejected'),
+    ('insufficient', True, 'insufficient'),
+    (None, True, 'adopted'),
+])
+def test_reference_decision_keeps_the_question_even_if_evidence_is_not_adopted(decision, delivered, expected):
+    anchor = 'structured output'
+    source_id = 'langchain-structured-output'
+    excerpt = 'Use tool calling when the model does not support native structured output.'
+    frozen = {**scope(), 'material_revision': 1, 'question_basis': {'text': f'Build agents with {anchor}.'}}
+    reader = PreparationReference(lambda: True)
+    reader.status = 'retrieved'
+    reader.source = {'id': source_id, 'excerpt': excerpt}
+    reader.scope_deliveries = int(delivered)
+    result = InterviewPlan(official_reference_decision=decision, generated_questions=[
+        {'title': '结构化输出', 'question': '如何为无原生能力的模型提供结构化输出？',
+         'target_quote': anchor, 'source_id': source_id, 'source_quote': excerpt},
+    ])
+    result._reference_lookup = reader
+    plan = plan_from(result, frozen)
+    assert plan['public_reference_decision'] == expected
+    assert plan['public_reference_count'] == int(expected == 'adopted')
+    assert plan['generated_question_count'] == 1
+    if not delivered:
+        assert reader.citation_checks == {'not_delivered': 1}
+
+
 def run_agent(messages, responses):
     model = RecordingModel(responses=responses)
     agent, guard = build_planner(model, scope())
@@ -65,6 +95,31 @@ def test_the_tools_expose_only_the_frozen_scope():
     assert json.loads(tools['read_relevant_memory'](topic_id='project')) == []
     preview = json.loads(tools['read_preparation_scope']())
     assert preview['topic_ids'] == ['java-concurrency', 'sql-isolation'] and preview['role'] == 'java-backend'
+
+
+def test_long_preparation_scope_keeps_jd_and_ids_with_room_for_public_excerpt():
+    from interview_agent.interview_prep.planning import EXPERIENCE_SCOPE_CHARS, _tools
+    from interview_agent.interviews.jd_coverage import requirements
+
+    jd = '\n'.join(f'{index + 1}. Develop service {index}: ' + 'record failure and measure latency, ' * 5
+                   for index in range(12))
+    examples = ['如何定位 Java 服务错误？'] * 12
+    frozen = scope() | {'question_basis': {'text': jd, 'existing_questions': examples},
+                        'jd_coverage': requirements(jd, {})}
+    evidence = {'status': 'stored', 'sources': [{'excerpt': '公共来源中的可追溯引文。' * 32}]}
+
+    async def read_evidence(value, remaining):
+        assert value is frozen
+        assert remaining >= len(json.dumps(evidence, ensure_ascii=False))
+        return evidence
+
+    raw = asyncio.run(_tools(frozen, read_experiences=read_evidence)[0]())
+    result = json.loads(raw)
+    assert len(raw) <= EXPERIENCE_SCOPE_CHARS
+    assert result['jd_or_direction'] == jd
+    assert [row['id'] for row in result['jd_requirements']] == [row['id'] for row in frozen['jd_coverage']]
+    assert result['interview_experiences'] == evidence
+    assert len(result['existing_questions']) < len(examples) == 12
 
 
 def test_generated_questions_keep_only_unique_topic_text_and_grounded_quotes():
@@ -144,6 +199,20 @@ def test_the_request_the_model_receives_is_replaced_not_duplicated():
     assert len(first_request) < len(history)
     # The graph state still holds the full history: trimming only affects this request.
     assert len(state['messages']) >= 1
+
+
+def test_plan_reserves_session_slots_for_distinct_jd_topics_and_limits_probes():
+    anchor = 'Build and deploy agents.'
+    value = {'generated_questions': [
+        {'title': f'场景{index}', 'question': f'如何验证第{index}种行为？',
+         'target_quote': anchor, 'probe': f'出现第{index}种故障会先查哪里？'}
+        for index in range(13)
+    ]}
+    basis = {**scope(), 'question_basis': {'text': anchor}}
+    short = normalize_plan(value, {**basis, 'max_questions': 12}).generated_questions
+    assert len(short) == 9 and sum(bool(question.probe) for question in short) == 3
+    extended = normalize_plan(value, {**basis, 'max_questions': 20}).generated_questions
+    assert len(extended) == 12 and sum(bool(question.probe) for question in extended) == 8
 
 
 def test_normalize_plan_drops_topics_items_and_ids_it_was_not_shown():

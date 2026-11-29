@@ -25,7 +25,7 @@ from .graph import build
 from .planner import PlanningFailed
 from .repository import PreparationNotConfirmed, PreparationRepository
 
-STALE_CODES = {'version_conflict', 'draft_stale', 'context_changed', 'wiki_source_withdrawn'}
+STALE_CODES = {'version_conflict', 'draft_stale', 'context_changed', 'wiki_source_withdrawn', 'experience_source_changed'}
 
 
 def worker_for(repo, queue, *, pool, saver_factory, tracer=None, planner_factory=None):

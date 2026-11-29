@@ -96,7 +96,7 @@ export function MaterialsPanel({goalId,version,goalStatus,cancelled,resumeFocus=
  // the real rewrite endpoint. It does not change any other materials action.
  resumeFocus?:boolean;onAuthLost:()=>void;onGoalRefresh:()=>void;
  /** F07Z-142: the draft is the end of this page; offer the next step where it is produced. */
- onStartInterview?:()=>void;
+ onStartInterview?:(draftId:string)=>void;
  /** F07Z-143: the confirmed target name, so this page is not context-free. */
  goalTitle?:string|null;
  /** F07Z-151: key words from the selected position's JD (same brief the research page shows). */
@@ -413,7 +413,7 @@ export function MaterialsPanel({goalId,version,goalStatus,cancelled,resumeFocus=
       想让更多条目参与，先用 Agent 改写成可选条目的草稿。</p>}
    </div>
    {onStartInterview&&!cancelled&&<button type="button" className="secondary" data-testid="draft-next-interview"
-    onClick={onStartInterview}>开始模拟面试</button>}
+    onClick={()=>onStartInterview(latestDraft.id)}>用这版简历准备面试</button>}
   </div>}
 
   {latestDraft&&<section className="card d-card" aria-label="草稿">

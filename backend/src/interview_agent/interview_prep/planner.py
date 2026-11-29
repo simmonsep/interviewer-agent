@@ -114,6 +114,7 @@ class LivePlanner:
         # role (unit-level ledger probes) keeps the old in-process topic list, not a silent MCP
         # spawn; the real preparation row always carries one.
         catalog = McpCatalogClient(frozen['role']) if frozen.get('role') else None
+        experiences = None
         try:
             if catalog is not None:
                 try:
@@ -131,6 +132,17 @@ class LivePlanner:
             references = (self.reference_lookup if frozen.get('question_basis')
                           and frozen.get('role') == 'ai-application' else None)
             experiences = self.experience_lookup if frozen.get('question_basis') else None
+            stored = frozen.get('stored_public_sources') or []
+            if stored:
+                if experiences is None:
+                    from interview_agent.connectors.interview_experiences import ExperienceLookup
+                    experiences = ExperienceLookup(lambda: False, '')
+                experiences.seed(stored)
+                # Reuse is free; a search is only needed for requirements the saved rows do not
+                # cover. Resetting to `not_requested` lets the one existing bounded search run and
+                # merge its results with the stored fragments.
+                experiences.status = ('not_requested' if frozen.get('experience_search_required')
+                                      else 'stored')
 
             async def read_experiences(scope, max_chars):
                 return await experiences.lookup(scope, lambda: self.repository.admit_experience_search(self.claim),
@@ -160,6 +172,19 @@ class LivePlanner:
             self._record(plan, guard)
             return plan
         finally:
+            if (experiences is not None and self.pool is not None and self.claim is not None
+                    and getattr(self.claim, 'user_id', None)):
+                try:
+                    from interview_agent.question_banks.public_sources import save as save_public_sources
+                    async with self.pool.connection() as conn:
+                        await save_public_sources(conn, self.claim.user_id, frozen.get('role') or '',
+                                                  experiences.delivered(),
+                                                  target_quote=experiences.target_quote)
+                except Exception as error:
+                    # Reuse is an optimization; a storage failure must not discard a valid plan.
+                    if self.tracer is not None:
+                        self.tracer.record('experience.public_sources_save_failed', stage='planning',
+                                           error=type(error).__name__)
             if catalog is not None:
                 await catalog.aclose()
             await self.provider.aclose()
@@ -177,19 +202,50 @@ class LivePlanner:
             await self.provider.aclose()
 
 
+def _reference_matches(target, item, requirements):
+    if target.quote not in item.target_quote:
+        return False
+    if not target.requirement_id:
+        return True
+    if item.target_requirement_id:
+        return item.target_requirement_id == target.requirement_id
+    return [row['id'] for row in requirements if item.target_quote in row['quote']] == [target.requirement_id]
+
+
 def plan_from(planner_result, frozen):
     """Server-side gate + deterministic envelope. Runs for every planner, fake or real."""
     from .graph import build_plan
+    from interview_agent.connectors.public_reference import reference_anchor
     from .planning import normalize_plan
 
     references = getattr(planner_result, '_reference_lookup', None)
     experiences = getattr(planner_result, '_experience_lookup', None)
-    planner_result = normalize_plan(planner_result, frozen)
+    planner_result = normalize_plan(
+        planner_result, frozen,
+        preserve_frozen_probes=getattr(planner_result, '_preserve_frozen_probes', False))
     base = build_plan(frozen)
     generated = []
+    reference_decision = planner_result.official_reference_decision
+    has_reference = bool(references and references.source)
+    anchor = (reference_anchor(references.source['id'], frozen['question_basis']['text'])
+              if has_reference and frozen.get('question_basis') else '')
     for item in planner_result.generated_questions:
         question = item.model_dump(mode='json', exclude={'source_id', 'source_quote', 'experience_id', 'experience_quote'})
-        citation = references.citation(item.source_id, item.source_quote) if references else None
+        if not item.target_requirement_id:
+            question.pop('target_requirement_id', None)
+        citation = None
+        if has_reference and reference_decision in (None, 'use'):
+            proposed = bool(item.source_id or item.source_quote)
+            if proposed and (reference_decision == 'use' or references.target) and not references.scope_deliveries:
+                references.citation_checks['not_delivered'] += 1
+            elif (proposed and references.target
+                  and not _reference_matches(references.target, item, frozen.get('jd_coverage', []))):
+                references.citation_checks['anchor_mismatch'] += 1
+            elif (not references.target and reference_decision == 'use'
+                  and proposed and anchor and anchor not in item.target_quote):
+                references.citation_checks['anchor_mismatch'] += 1
+            else:
+                citation = references.citation(item.source_id, item.source_quote)
         if citation is not None:
             question['public_reference'] = citation
         if experiences:
@@ -197,6 +253,22 @@ def plan_from(planner_result, frozen):
             if inspiration:
                 question['experience_reference'] = inspiration
         generated.append(question)
+    wiki_suggestion = None
+    suggestion = planner_result.wiki_suggestion
+    if (experiences and suggestion and suggestion.experience_id
+            and suggestion.experience_id not in {
+                (item.get('experience_reference') or {}).get('id') for item in generated}):
+        citation = experiences.citation(suggestion.experience_id, suggestion.experience_quote,
+                                        suggestion.target_quote, diagnostic_prefix='wiki_')
+        if citation:
+            wiki_suggestion = {
+                **suggestion.model_dump(include={'title', 'question', 'probe', 'kind', 'difficulty'}),
+                'experience_reference': citation,
+            }
+    citation_count = sum('public_reference' in item for item in generated)
+    reference_outcome = ('adopted' if citation_count else
+                         'rejected' if reference_decision == 'use' else
+                         reference_decision or 'not_reported')
     return {**base, 'version': PLANNER_VERSION, 'planner': 'langchain-agent',
             'focus_topic_ids': list(planner_result.focus_topic_ids),
             'evidence_ids': list(planner_result.evidence_ids),
@@ -204,11 +276,17 @@ def plan_from(planner_result, frozen):
                                     or list(frozen.get('resume_item_indexes') or [])),
             'rationale': planner_result.rationale,
             **({'public_reference_status': references.status,
-                'public_reference_count': sum('public_reference' in item for item in generated)}
+                'public_reference_count': citation_count,
+                **({'public_reference_decision': reference_outcome} if has_reference else {})}
                if references is not None else {}),
             **({'experience_search_status': experiences.status,
                 'experience_search_provider': experiences.service.provider,
+                'experience_source_read_count': len(experiences.delivered()),
                 'experience_question_count': sum('experience_reference' in item for item in generated)}
                if experiences is not None else {}),
+            **({'stored_public_source_count': len(frozen['stored_public_sources']),
+                'experience_search_required': bool(frozen.get('experience_search_required'))}
+               if frozen.get('stored_public_sources') else {}),
+            **({'wiki_suggestion': wiki_suggestion} if wiki_suggestion else {}),
             **({'generated_questions': generated, 'generated_question_count': len(generated)}
                if frozen.get('question_basis') else {})}

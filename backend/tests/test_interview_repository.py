@@ -203,21 +203,33 @@ def cleanup(owner,identity):
     query(owner,'DELETE FROM app.model_authorizations WHERE id=%s RETURNING id',(identity,))
 
 
-def test_sdk_admission_then_private_sources_then_durable_question(context,worker_settings,pg_settings,project_root,tmp_path):
-    c,g=context;s=create(c,g).json();policy=InterviewPolicy.load(project_root/'configs/ja05-deepseek-flash.json');identity='test-'+uuid4().hex
+@pytest.mark.parametrize('profile', ['quick', 'full'])
+def test_sdk_admission_then_private_sources_then_durable_question(context,worker_settings,pg_settings,project_root,tmp_path,profile):
+    c,g=context;s=create(c,g,profile=profile).json();policy=InterviewPolicy.load(project_root/'configs/ja05-deepseek-flash.json');identity='test-'+uuid4().hex
     arun(authorize(pg_settings[1],policy,identity));key=tmp_path/'key.env';key.write_text('DEEPSEEK_API_KEY=offline-not-real\n');seen=[]
+    prefilled = profile == 'full'
     def handler(request):
         payload=json.loads(request.content);seen.append(payload)
-        if len(seen)==1:name,args='read_interview_scope',{}
-        elif len(seen)==2:
-            scope=json.loads(payload['messages'][-1]['content']);assert 'pack' not in scope and scope['answer'] is None
+        if len(seen) == 1 and not prefilled:
+            name,args='read_interview_scope',{}
+        elif len(seen) == (1 if prefilled else 2):
+            message = payload['messages'][-1]
+            assert message['role'] == ('user' if prefilled else 'tool')
+            scope=json.loads(message['content']);assert 'pack' not in scope and scope['answer'] is None
             name,args='read_topics',{'topic_ids':['java-concurrency']}
         else:name,args='submit_interview_action',{'action':'ask_question','topic_id':'java-concurrency','question_id':'java-concurrency-base'}
         return httpx.Response(200,json=reply(AssistantResponse(tool_calls=[ToolCall(id=uuid4().hex,name=name,arguments=args)])))
+    async def process_this_run(note):
+        async with resources(worker_settings) as (old, queue):
+            repo = InterviewRepository(old.pool)
+            await queue.publish(note)
+            worker = worker_for(repo, queue, provider='live', policy=policy, authorization=identity,
+                                credentials=key, inner_factory=lambda:httpx.MockTransport(handler))
+            assert await worker.once()
     try:
-        arun(process(worker_settings,provider='live',policy=policy,authorization=identity,credentials=key,inner_factory=lambda:httpx.MockTransport(handler)))
+        arun(process_this_run(notification(pg_settings[1], s['id'])))
         s=view(c,g,s);assert s['status']=='WAITING_FOR_USER' and s['run']['origin']=='real_model'
-        assert query(pg_settings[1],'SELECT count(*) AS n FROM app.model_http_calls WHERE authorization_id=%s AND purpose=%s AND state=%s',(identity,'career_interview','KNOWN'))[0]['n']==3
+        assert query(pg_settings[1],'SELECT count(*) AS n FROM app.model_http_calls WHERE authorization_id=%s AND purpose=%s AND state=%s',(identity,'career_interview','KNOWN'))[0]['n']==(2 if prefilled else 3)
         assert 'rubric' not in json.dumps(s) and 'reference' not in json.dumps(s['events'])
     finally:cleanup(pg_settings[1],identity)
 
@@ -280,7 +292,7 @@ def test_training_does_not_starve_legacy_and_material_phase_budgets(context,work
     from test_material_repository import source,analyze
     c,g=context
     query(pg_settings[1],'UPDATE app.career_goals SET model_requests=25,training_model_requests=25 WHERE id=%s RETURNING id',(g['id'],))
-    arun(coordinate(worker_settings));source(c,g);analyze(c,g,worker_settings)
+    arun(coordinate(worker_settings,goal_id=g['id']));source(c,g);analyze(c,g,worker_settings)
     counts=query(pg_settings[1],'SELECT model_requests,coordination_research_requests,material_model_requests,training_model_requests FROM app.career_goals WHERE id=%s',(g['id'],))[0]
     assert counts=={'model_requests':30,'coordination_research_requests':2,'material_model_requests':3,'training_model_requests':25}
 
@@ -339,6 +351,85 @@ def test_sdk_answer_round_admits_before_http_and_commits_exact_observation(conte
     finally:cleanup(pg_settings[1],identity)
 
 
+@pytest.mark.parametrize('proposal_case',['new_detail','forged_quote','repeated_premise'])
+def test_sdk_adaptive_followup_commits_once_or_falls_back(
+    context,worker_settings,pg_settings,project_root,tmp_path,proposal_case,
+):
+    c,g=context
+    before=first(c,g,worker_settings,profile='full')
+    parent=question(before)
+    answer_text='只加volatile。我用两个线程同时读同一个旧值，复现了覆盖写。'
+    if proposal_case=='repeated_premise':
+        answer_text=parent['payload']['text']+' 只加volatile。'
+    request_key=uuid4().hex
+    assert answer(c,g,before,answer_text,key=request_key).status_code==202
+    note=notification(pg_settings[1],before['id'])
+    scope=query(pg_settings[1],'SELECT input_payload FROM app.career_interview_runs WHERE id=%s',
+                (note.operation_id,))[0]['input_payload']
+    async def noop():pass
+    fallback=ScriptedInterviewer(scope,noop,prefill_scope=True).decision.model_dump(exclude={'tool_log'})
+    assert fallback['topic_id']==parent['payload']['topic_id'] and fallback['question_id'].endswith('-probe')
+    quote={'new_detail':'同时读同一个旧值','forged_quote':'不存在的原回答',
+           'repeated_premise':parent['payload']['text']}[proposal_case]
+    proposal={'answer_id':scope['answer']['id'],'answer_quote':quote,
+              'question':'怎样控制两个线程读取的时点以稳定复现覆盖写？'}
+    policy=InterviewPolicy.load(project_root/'configs/ja05-deepseek-flash.json')
+    authorization='test-'+uuid4().hex
+    arun(authorize(pg_settings[1],policy,authorization))
+    key=tmp_path/'key.env'
+    key.write_text('DEEPSEEK_API_KEY=offline-not-real\n')
+    seen=[]
+    async def handler(request):
+        payload=json.loads(request.content)
+        seen.append(payload)
+        schema=next(tool['function']['parameters'] for tool in payload['tools']
+                    if tool['function']['name']=='submit_interview_action')
+        assert 'adaptive_followup' in schema['properties']
+        model_view=json.loads(next(message['content'] for message in payload['messages'] if message['role']=='user'))
+        assert model_view['answer']['text']==answer_text
+        comparison=model_view['current_topic']['followup_comparison']
+        assert comparison=={'answer_id':scope['answer']['id'],'registered_probe_id':fallback['question_id']}
+        assert any(q['id']==comparison['registered_probe_id'] and q['text']
+                   for q in model_view['current_topic']['questions'])
+        result=AssistantResponse(tool_calls=[ToolCall(id=uuid4().hex,name='submit_interview_action',
+                                                       arguments={**fallback,'adaptive_followup':proposal})])
+        return httpx.Response(200,json=reply(result))
+    try:
+        arun(process(worker_settings,provider='live',policy=policy,authorization=authorization,
+                     credentials=key,inner_factory=lambda:httpx.MockTransport(handler)))
+        session=view(c,g,before);new_question=question(session)
+        assert len(seen)==1 and session['status']=='WAITING_FOR_USER'
+        valid_quote=proposal_case=='new_detail'
+        assert session['run']['tool_log'][-1]['adaptive_followup']==('accepted' if valid_quote else 'fallback')
+        if valid_quote:
+            assert new_question['payload']['source']=='answer_followup'
+            assert new_question['payload']['parent_question_id']==parent['id']
+            assert new_question['payload']['adaptive_followup']['answer_id']==scope['answer']['id']
+            assert quote in new_question['payload']['text']
+        else:
+            assert new_question['payload']['question_id']==fallback['question_id']
+            assert 'adaptive_followup' not in new_question['payload']
+
+        assert answer(c,g,before,answer_text,key=request_key).status_code==202
+        assert question(view(c,g,before))['id']==new_question['id']
+        assert answer(c,g,session,'我会加同步屏障，分别记录两个线程读取与提交事件。').status_code==202
+        arun(process(worker_settings))
+        session=view(c,g,before)
+        assert session['status']=='WAITING_FOR_USER'
+        finished=c.post(base(g)+f"/interviews/{before['id']}/stop",
+                        json={'expected_version':session['version']}).json()
+        assert finished['report']['questions']==3 and finished['report']['answers']==2
+        if valid_quote:
+            assert finished['report']['adaptive_followup_count']==1
+            observed=finished['report']['observations'][-1]
+            assert observed['label']=='inconclusive' and observed['summary_origin']=='server_unscored_answer'
+            assert observed['evidence_source']['origin']=='answer_followup_prompt'
+        else:
+            assert 'adaptive_followup_count' not in finished['report']
+    finally:
+        cleanup(pg_settings[1],authorization)
+
+
 def test_a_failed_round_persists_stage_and_termination_reason(context,worker_settings,pg_settings):
     """S06A: the diagnostic must be readable after the fact, not only in memory."""
     c,g=context;s=create(c,g).json();note=notification(pg_settings[1],s['id'])
@@ -365,6 +456,42 @@ def test_a_failed_round_persists_stage_and_termination_reason(context,worker_set
     assert diagnostic['termination_reason']=='model_request_limit'
     assert diagnostic['model_rounds']==5
     assert diagnostic['progress']['rounds']==5 and diagnostic['progress']['candidate_produced'] is False
+
+
+@pytest.mark.parametrize('rounds',[2,5,6,12])
+def test_worker_round_limit_agrees_with_policy_and_persisted_counter(
+        context,worker_settings,pg_settings,project_root,tmp_path,rounds):
+    c,g=context;s=create(c,g).json()
+    data=InterviewPolicy.load(project_root/'configs/ja05-deepseek-flash.json').model_dump()
+    policy=InterviewPolicy.model_validate({**data,'max_operation_attempts':rounds})
+    identity='test-'+uuid4().hex;arun(authorize(pg_settings[1],policy,identity))
+    key=tmp_path/'key.env';key.write_text('DEEPSEEK_API_KEY=offline-not-real\n')
+    seen=[]
+
+    async def handler(request):
+        payload=json.loads(request.content)
+        assert f'每轮决策最多{rounds}次模型请求' in payload['messages'][0]['content']
+        seen.append(payload)
+        if len(seen)==1:
+            calls=[('read_interview_scope',{})]
+        elif len(seen)<12:
+            calls=[('read_topics',{'topic_ids':['java-concurrency']}),
+                   ('read_topics',{'topic_ids':['sql-isolation']})]
+        else:
+            calls=[('submit_interview_action',{'action':'ask_question','topic_id':'java-concurrency',
+                                               'question_id':'java-concurrency-base'})]
+        result=AssistantResponse(tool_calls=[ToolCall(id=uuid4().hex,name=name,arguments=args) for name,args in calls])
+        return httpx.Response(200,json=reply(result))
+
+    arun(process(worker_settings,provider='live',policy=policy,authorization=identity,credentials=key,
+                 inner_factory=lambda:httpx.MockTransport(handler)))
+    state=view(c,g,s)
+    assert len(seen)==rounds==state['run']['model_requests']
+    if rounds==12:
+        assert state['status']=='WAITING_FOR_USER'
+        assert question(state)['payload']['topic_id']=='java-concurrency'
+    else:
+        assert state['status']=='FAILED' and state['run']['error_code']=='interview_model_limit'
 
 
 def test_business_commit_without_ack_reclaims_without_a_second_model_call(context,worker_settings):
