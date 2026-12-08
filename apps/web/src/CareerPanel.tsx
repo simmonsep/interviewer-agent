@@ -842,111 +842,114 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
    </header>
    <main className="desktop-body">
     <div className="desktop-pane" hidden={pane!=='workbench'}>
-     {/* F07Z-81: this was a top-bar button that switched panes and scrolled. The target is
-         part of this page, so the jump belongs here - and it opens the section if collapsed. */}
-     <div className="d-pane-head d-pane-head-actions"><h1>{goal?'求职工作台'
-      :goalLoading?'正在读取目标':goalRoutePending?'目标没有读出来':'先从一句求职意向开始'}</h1>
-      <button type="button" className="text-button" data-testid="agent-rail-jump"
-       onClick={()=>{const el=document.getElementById('agent-rail') as HTMLDetailsElement|null;
-        if(!el)return;el.open=true;el.scrollIntoView({block:'start',behavior:'smooth'});}}>查看运行详情</button>
-     </div>
-     {/* F07Z-141: one surface, one primary. The old separate "创建求职目标" CTA card and the
-         form card were two entries for the same task; they are now a single card whose
-         submit is the primary action, so the first screen has nothing to choose between. */}
-     <section className={`card d-card${goal||goalRoutePending?'':' d-empty-cta'}${goalRoutePending?' d-goal-route':''}`}
-      aria-label={goal?'当前求职目标':goalRoutePending?(goalLoading?'正在读取目标':'目标读取失败'):'创建求职目标'}
-      data-testid={goal||goalRoutePending?undefined:'empty-create-cta'}>
+     {goal&&!goalRoutePending
+      ?<header className="d-wb-header" aria-label="当前求职目标">
+       <div className="d-wb-header-main">
+        <div className="d-wb-header-tags">
+         <span className={`tag ${goalView.tone==='success'?'done':goalView.tone==='warning'?'warn':'brand'}`}>{trainingStatus??goalView.status}</span>
+         {goalView.detail&&<span className="tag" data-testid="workbench-goal-detail">{goalView.detail}</span>}
+        </div>
+        <h1 className="d-wb-title" data-testid="workbench-goal">{goalView.title}</h1>
+        <p className="d-wb-sub">{goalView.meta}</p>
+       </div>
+       <div className="d-wb-header-actions">
+        <button type="button" className="secondary" onClick={()=>setFormOpen(open=>!open)}>
+         {formOpen?'收起条件':'调整条件'}
+        </button>
+        <button type="button" className="secondary" data-testid="workbench-primary"
+         disabled={busy||goal.status==='CANCELLED'} onClick={primaryAction}>{primaryLabel}</button>
+        <button type="button" className="text-button" data-testid="agent-rail-jump"
+         onClick={()=>{const el=document.getElementById('agent-rail') as HTMLDetailsElement|null;
+          if(!el)return;el.open=true;el.scrollIntoView({block:'start',behavior:'smooth'});}}>运行详情</button>
+       </div>
+      </header>
+      :<div className="d-pane-head d-pane-head-actions"><h1>{goalLoading?'正在读取目标':goalRoutePending?'目标没有读出来':'先从一句求职意向开始'}</h1>
+       <button type="button" className="text-button" data-testid="agent-rail-jump"
+        onClick={()=>{const el=document.getElementById('agent-rail') as HTMLDetailsElement|null;
+         if(!el)return;el.open=true;el.scrollIntoView({block:'start',behavior:'smooth'});}}>查看运行详情</button>
+      </div>}
+     {goal&&goalJustCreated&&!careerHandoff&&progress?.currentStage==='materials'&&
+      <p className="notice" data-testid="goal-created-next">{getAsyncActionCopy('goal-create','success').feedbackTitle}。{getAsyncActionCopy('goal-create','success').feedbackBody}</p>}
+     {error&&<p role="alert" className="error">{error}</p>}
+     {goal&&!goalRoutePending&&formOpen&&<section className="card d-card d-goal-edit-card" aria-label="调整目标条件">
+      <div className="d-card-head"><h2>调整目标条件</h2>
+       <button type="button" className="text-button" onClick={()=>setFormOpen(false)}>收起</button></div>
+      <p className="fine-print" style={{marginTop:0}}>{provenance}</p>
+      {goalForm()}
+     </section>}
+     {(!goal||goalRoutePending)&&<section className={`card d-card${goalRoutePending?' d-goal-route':' d-empty-cta'}`}
+      aria-label={goalRoutePending?(goalLoading?'正在读取目标':'目标读取失败'):'创建求职目标'}
+      data-testid={goalRoutePending?undefined:'empty-create-cta'}>
       {goalRoutePending?goalRouteNotice:<>
       <div className="d-goal-row">
-       <div>{goal&&<span className="eyebrow d-goal-eyebrow">当前目标</span>}
-        <h2 data-testid="workbench-goal">{goal?goalView.title:'创建求职目标'}</h2>
-        <p className="muted">{goal?(trainingStatus??goalView.meta):'告诉我你想找什么工作。方向还不清楚也可以开始，简历不是前置条件。'}</p>
-        {goalView.detail&&<p className="fine-print d-goal-detail" data-testid="workbench-goal-detail">{goalView.detail}</p>}</div>
-       {goal&&<button className="secondary" data-testid="workbench-primary" type="button"
-        disabled={busy||goal.status==='CANCELLED'} onClick={primaryAction}>{primaryLabel}</button>}
+       <div><h2 data-testid="workbench-goal">创建求职目标</h2>
+        <p className="muted">告诉我你想找什么工作。方向还不清楚也可以开始，简历不是前置条件。</p></div>
       </div>
-      {goal&&<p className="fine-print">{provenance}</p>}
-      {goal&&goalJustCreated&&!careerHandoff&&progress?.currentStage==='materials'&&
-       <p className="notice" data-testid="goal-created-next">{getAsyncActionCopy('goal-create','success').feedbackTitle}。{getAsyncActionCopy('goal-create','success').feedbackBody}</p>}
-      {error&&<p role="alert" className="error">{error}</p>}
-      {goal&&<details className="d-goal-details" open={formOpen} onToggle={e=>{if(e.target===e.currentTarget)setFormOpen((e.target as HTMLDetailsElement).open);}}>
-       <summary>调整目标条件</summary>{goalForm()}</details>}
-      {!goal&&<div className="d-goal-form">{goalForm(false)}
+      <div className="d-goal-form">{goalForm(false)}
        <div className="d-form-foot"><span className="muted">保存后由 Agent 接手；已经有 JD 时也可以直接准备一场。</span>
-        <button className="text-button" data-testid="workbench-train" type="submit" form="desktop-goal-form"
-         disabled={busy||(!message.trim()&&!jd.trim()&&!direction.trim())}
-         onClick={()=>{submitMode.current='training';}}>直接准备一场面试</button>
-        <button className="primary" data-testid="workbench-primary" data-workbench-primary-action type="submit" form="desktop-goal-form"
-         disabled={busy||(!message.trim()&&!jd.trim()&&!direction.trim())}
-         onClick={()=>{submitMode.current='save';}}>{busy
-          ?getAsyncActionCopy('goal-create','submitting').buttonLabel
-          :<span data-testid="empty-create-goal">{primaryLabel}</span>}</button></div></div>}
+        <span className="d-form-actions">
+         <button className="text-button" data-testid="workbench-train" type="submit" form="desktop-goal-form"
+          disabled={busy||(!message.trim()&&!jd.trim()&&!direction.trim())}
+          onClick={()=>{submitMode.current='training';}}>直接准备一场面试</button>
+         <button className="primary" data-testid="workbench-primary" data-workbench-primary-action type="submit" form="desktop-goal-form"
+          disabled={busy||(!message.trim()&&!jd.trim()&&!direction.trim())}
+          onClick={()=>{submitMode.current='save';}}>{busy
+           ?getAsyncActionCopy('goal-create','submitting').buttonLabel
+           :<span data-testid="empty-create-goal">{primaryLabel}</span>}</button>
+        </span></div></div>
       </>}
-     </section>
-      {goal&&progress&&<nav className="d-progress" aria-label="求职进度" title={careerHandoff?.label??progress.summary} data-testid="career-progress">
-       {progress.stages.map(stage=>{
-        const state=careerHandoff&&stage.state==='current'?'upcoming':stage.state;
-        return <span key={stage.key} className={`d-progress-step d-progress-${state}`}
-         data-stage={stage.key} data-state={state}
-         aria-current={state==='current'?'step':undefined}>
-         <span className="d-progress-mark" aria-hidden="true">{state==='completed'?'✓':state==='attention'?'!':state==='current'?'●':'○'}</span>{stage.label}</span>;
-       })}
-      </nav>}
-      {goal&&progress&&!careerHandoff&&shouldExplainOptionalStages(progress)&&
-       <p className="fine-print d-progress-hint" data-testid="progress-optional-hint">{OPTIONAL_STAGE_HINT}</p>}
-      {!goalRoutePending&&<AgentPipeline goal={goal} onOpenPane={next=>setPane(next)} commandsRef={pipelineCommands}
-       hasJobDescription={hasSelectedJob||Boolean(goal?.jd_text.trim())}
-       next={workbenchNext}
-       nextDisabled={prepNext?.kind==='busy'||(!prepNext&&careerHandoff?.kind==='waiting')}
-       nextUseResume={!noResume}
-       endedPreparedSessionId={endedPreparedSessionId}
-       hasActiveInterview={Boolean(activeSession)||prepNext?.kind==='open'}
-       onNext={runNextAction} onOpenSession={id=>openSessionAt(id)}/>}
-     {!goalRoutePending&&<AgentDock goal={goal} onLaunch={launchAgent}/>}
+     </section>}
+     {goal&&progress&&<nav className="d-progress" aria-label="求职进度" title={careerHandoff?.label??progress.summary} data-testid="career-progress">
+      {progress.stages.map(stage=>{
+       const state=careerHandoff&&stage.state==='current'?'upcoming':stage.state;
+       return <span key={stage.key} className={`d-progress-step d-progress-${state}`}
+        data-stage={stage.key} data-state={state}
+        aria-current={state==='current'?'step':undefined}>
+        <span className="d-progress-mark" aria-hidden="true">{state==='completed'?'✓':state==='attention'?'!':state==='current'?'●':'○'}</span>{stage.label}</span>;
+      })}
+     </nav>}
+     {goal&&progress&&!careerHandoff&&shouldExplainOptionalStages(progress)&&
+      <p className="fine-print d-progress-hint" data-testid="progress-optional-hint">{OPTIONAL_STAGE_HINT}</p>}
      {!goalRoutePending&&<div className="d-workbench">
       <div className="d-workbench-main">
-      <section className="card d-card" aria-label="近期场次">
-       <div className="d-card-head"><h2>当前目标的近期场次</h2>
-        <button type="button" className="text-button" onClick={()=>setPane('interview')}>打开面试</button></div>
-       {!goal&&<p className="muted">保存求职目标后，这里会列出本目标的整场面试记录。</p>}
-       {goal&&(!ctx||ctx.history.length===0)&&<p className="muted">还没有整场面试记录。</p>}
-       {goal&&ctx&&ctx.history.length>0&&<div className="d-session-list">
-        {ctx.history.slice(0,5).map((item,index)=><button key={item.id} type="button" className="d-session-item"
-         onClick={()=>openSessionAt(item.id)}>
-         <span><strong>场次 {ctx.history.length-index} · {item.id.slice(0,8)}</strong>
-          <small>{item.mode==='coaching'?'陪练':'实战'} · {item.bank} · {item.questions} 题 / {item.answers} 答</small></span>
-         <span className={`tag ${item.status==='COMPLETED'?'done':item.status==='FAILED'?'bad':''}`}>{statusLabel[item.status]??item.status}</span>
-        </button>)}
-       </div>}
-      </section>
-      <details className="d-coordinator-details" id="agent-rail" open>
-       <summary className="d-section-label">运行详情：下一步建议由本机协调器给出</summary>
-       <AgentConsole goal={goal} onOpenPane={openAgentPane} onFocusInput={focusAgentInput}
-        trainingTask={Boolean(prepState&&['PENDING','RUNNING','WAITING_FOR_USER','SUCCEEDED'].includes(prepState.status))}
-        onOpenTraining={()=>{
-         const el=document.querySelector('[data-testid="workbench-next-action"]') as HTMLElement|null;
-         el?.scrollIntoView({block:'center',behavior:'smooth'});}}
-        onWorkflow={setAgentFlow} onChanged={()=>void refresh()}/>
-      </details>
-     {goal&&<details className="card d-card d-zone" id="d-raw"><summary>原始输入记录</summary>
-      {goal.steps.map(step=><article className="career-message" key={step.id}><p style={{whiteSpace:'pre-wrap'}}>{step.message}</p><small>{phases[step.status]??step.status}</small></article>)}</details>}
+       <AgentPipeline goal={goal} onOpenPane={next=>setPane(next)} commandsRef={pipelineCommands}
+        hasJobDescription={hasSelectedJob||Boolean(goal?.jd_text.trim())}
+        next={workbenchNext}
+        nextDisabled={prepNext?.kind==='busy'||(!prepNext&&careerHandoff?.kind==='waiting')}
+        nextUseResume={!noResume}
+        endedPreparedSessionId={endedPreparedSessionId}
+        hasActiveInterview={Boolean(activeSession)||prepNext?.kind==='open'}
+        onNext={runNextAction} onOpenSession={id=>openSessionAt(id)}/>
+       <section className="card d-card" aria-label="近期场次">
+        <div className="d-card-head"><h2>近期面试场次</h2>
+         <button type="button" className="text-button" onClick={()=>setPane('interview')}>全部场次</button></div>
+        {!goal&&<p className="muted">保存求职目标后，这里会列出本目标的整场面试记录。</p>}
+        {goal&&(!ctx||ctx.history.length===0)&&<p className="muted">还没有整场面试记录。</p>}
+        {goal&&ctx&&ctx.history.length>0&&<div className="d-session-list">
+         {ctx.history.slice(0,5).map((item,index)=><button key={item.id} type="button" className="d-session-item"
+          onClick={()=>openSessionAt(item.id)}>
+          <span><strong>场次 {ctx.history.length-index} · {item.id.slice(0,8)}</strong>
+           <small>{item.mode==='coaching'?'陪练':'实战'} · {item.bank} · {item.questions} 题 / {item.answers} 答</small></span>
+          <span className={`tag ${item.status==='COMPLETED'?'done':item.status==='FAILED'?'bad':''}`}>{statusLabel[item.status]??item.status}</span>
+         </button>)}
+        </div>}
+       </section>
       </div>
       <aside className="d-workbench-side" aria-label="进行中与快捷入口">
-       <section className="card d-card">
-        <div className="d-card-head"><h2>进行中的场次</h2></div>
-        {activeSession?<>
-         <p className="muted">场次 {activeSession.id.slice(0,8)} · 已出 {activeSession.questions} 题 / {activeSession.answers} 答</p>
-         <button type="button" className="secondary d-side-action" onClick={primaryAction}>继续这场<span aria-hidden="true">→</span></button>
-        </>:<p className="muted">{goal?'当前没有等你回答的场次。':'先保存求职目标，才能开始整场面试。'}</p>}
-       </section>
        {ctx&&<section className="card d-card">
-        <div className="d-card-head"><h2>累计练习</h2></div>
+        <div className="d-card-head"><h2>累计练习</h2><span className="fine-print" style={{margin:0}}>客观计数</span></div>
         <div className="d-side-stats">
          <div><b className="d-num d-num-mid">{ctx.history.length}</b><span>场次</span></div>
          <div><b className="d-num d-num-mid">{ctx.history.reduce((sum,item)=>sum+item.answers,0)}</b><span>答题</span></div>
          <div><b className="d-num d-num-mid">{ctx.history.filter(item=>item.status==='COMPLETED').length}</b><span>报告</span></div>
         </div>
        </section>}
+       {activeSession&&<section className="card d-card">
+        <div className="d-card-head"><h2>进行中的场次</h2><span className="tag coach">待作答</span></div>
+        <p className="muted" style={{margin:'4px 0 0'}}>场次 {activeSession.id.slice(0,8)} · 已出 {activeSession.questions} 题 / {activeSession.answers} 答</p>
+        <button type="button" className="d-btn-soft d-side-action" onClick={primaryAction}>继续这场<span aria-hidden="true">→</span></button>
+       </section>}
+       <AgentDock goal={goal} onLaunch={launchAgent}/>
        {goals.length>1&&<section className="card d-card">
         <div className="d-card-head"><h2>其他目标</h2><button type="button" className="text-button" disabled={busy} onClick={newGoal}>新建</button></div>
         <div className="d-goal-list">
@@ -958,6 +961,19 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
         </div>
        </section>}
        <AgentArtifacts workflow={agentFlow} onOpenPane={openAgentPane} onNewGoal={newGoal} compact/>
+       <details className="d-side-details d-coordinator-details" id="agent-rail">
+        <summary>运行详情与协调器</summary>
+        <AgentConsole goal={goal} onOpenPane={openAgentPane} onFocusInput={focusAgentInput}
+         trainingTask={Boolean(prepState&&['PENDING','RUNNING','WAITING_FOR_USER','SUCCEEDED'].includes(prepState.status))}
+         onOpenTraining={()=>{
+          const el=document.querySelector('[data-testid="workbench-next-action"]') as HTMLElement|null;
+          el?.scrollIntoView({block:'center',behavior:'smooth'});}}
+         onWorkflow={setAgentFlow} onChanged={()=>void refresh()}/>
+       </details>
+       {goal&&<details className="d-side-details" id="d-raw">
+        <summary>原始输入记录（{goal.steps.length}）</summary>
+        {goal.steps.map(step=><article className="career-message" key={step.id}><p style={{whiteSpace:'pre-wrap'}}>{step.message}</p><small>{phases[step.status]??step.status}</small></article>)}
+       </details>}
       </aside>
      </div>}
     </div>
