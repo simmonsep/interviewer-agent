@@ -170,7 +170,6 @@ export function AgentConsole({goal,onOpenPane,onFocusInput,onWorkflow,onChanged,
   void execute('auto');
  },[autoKey,effect,policy,kind]);
 
- const last=goal?.steps.at(-1)??null;
  const info=goal?.action?proposals[goal.action.type]:null;
  const risk=policy?.effects[kind]?riskText[(kind==='read_goal'||kind==='read_application'||kind==='prepare_job_research')?'low':'high']:'';
  const needsConsoleDecision=Boolean(goal&&info&&goal.action&&kind!=='prepare_training'&&effect!=='deny'&&info.cta);
@@ -247,7 +246,6 @@ export function AgentConsole({goal,onOpenPane,onFocusInput,onWorkflow,onChanged,
     </div>
    </li>)}
   </ol>}
-  {last&&<span className="sr-only">{last.origin==='real_model'?'模型协调':'确定性协议'}</span>}
  </section>;
 }
 
