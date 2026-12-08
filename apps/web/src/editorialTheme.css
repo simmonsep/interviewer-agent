@@ -231,10 +231,15 @@ html, body {
 }
 
 .desktop-shell .d-brand-mark {
+  width: auto;
+  height: auto;
+  flex: 0 0 auto;
+  background: transparent;
+  color: var(--text-primary);
+  border-radius: 0;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  flex-shrink: 0;
 }
 .desktop-shell .d-brand-logo {
   width: 24px;
@@ -307,10 +312,24 @@ html, body {
   align-items: center;
   flex-shrink: 0;
 }
-.desktop-shell .d-topbar-omni input {
+.desktop-shell .d-topbar-omni input,
+.desktop-shell .d-topbar-omni input:not([type="checkbox"]):not([type="radio"]) {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
   padding: 0 4px;
   font-size: 13px;
   color: var(--text-primary);
+}
+.desktop-shell .d-topbar-omni input:not([type="checkbox"]):not([type="radio"]):focus {
+  border: 0;
+  box-shadow: none;
+  outline: none;
 }
 .desktop-shell .d-omni-kbd {
   font-family: var(--d-mono);
@@ -1260,6 +1279,10 @@ html, body {
 
 /* Answer Composer */
 .desktop-shell .d-exam-editor-box {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 164px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xl);
   background: var(--bg-surface);
@@ -1272,6 +1295,9 @@ html, body {
   box-shadow: 0 0 0 3px var(--focus-ring);
 }
 .desktop-shell .d-exam-editor-box textarea {
+  flex: 1 1 auto;
+  min-height: 108px;
+  height: auto;
   border: 0;
   border-radius: 0;
   box-shadow: none;
@@ -1281,14 +1307,40 @@ html, body {
   background: transparent;
 }
 .desktop-shell .d-exam-editor-box textarea:focus {
+  border: 0;
   box-shadow: none;
+  outline: none;
 }
 .desktop-shell .d-exam-editor-box .answer-toolbar {
+  flex: 0 0 auto;
   margin-top: 0;
   padding: 10px 14px;
   background: var(--bg-subtle);
   border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   flex-wrap: wrap;
+}
+.desktop-shell[data-answering="true"] .d-question-scroll {
+  max-height: 48%;
+}
+.desktop-shell[data-answering="true"] .interview-answer {
+  flex: 1 1 auto;
+  min-height: 196px;
+  display: flex;
+  flex-direction: column;
+}
+.desktop-shell[data-answering="true"] .interview-answer .d-exam-editor-box {
+  flex: 1 1 auto;
+  min-height: 164px;
+}
+.desktop-shell[data-answering="true"] .interview-answer .d-exam-editor-box textarea {
+  flex: 1 1 auto;
+  min-height: 92px;
+  height: auto;
+  resize: none;
 }
 .desktop-shell .d-draft-dot {
   display: inline-block;
@@ -1751,8 +1803,49 @@ html, body {
   color: var(--text-secondary);
 }
 
+/* Pipeline Next Action button bar: clean horizontal wrap instead of tall vertical stack */
+.desktop-shell .d-pipeline > .d-card-head {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+.desktop-shell .d-pipeline-cta {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.desktop-shell .d-pipeline > .d-card-head .d-pipeline-cta button {
+  margin-top: 0;
+}
+
+/* Collapsed / Tablet icon rail: convert long text badges into crisp dot indicators */
+.desktop-shell[data-rail="collapsed"] .d-nav-item .d-nav-badge,
+.desktop-shell[data-answering="true"] .d-nav-item .d-nav-badge {
+  display: none;
+}
+
 /* 11. Tablet Breakpoint (750px - 1279px) ------------------------------------- */
 @media (max-width: 1279px) {
+  .desktop-shell:not([data-tablet-drawer="open"]) .desktop-rail .d-nav-item .d-nav-badge {
+    display: block;
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    width: 7px;
+    height: 7px;
+    min-width: 0;
+    max-width: 7px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 0;
+    line-height: 0;
+    color: transparent;
+    background: var(--brand-primary);
+    border: 1.5px solid var(--bg-canvas);
+  }
   .desktop-shell .d-workbench {
     grid-template-columns: minmax(0, 1fr);
   }
