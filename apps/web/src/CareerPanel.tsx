@@ -459,7 +459,7 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
  // what is visible. Progress / countdown / status appear once, in the context bar.
  const activeSession=ctx?.history.find(item=>ACTIVE_STATUSES.includes(item.status))??null;
  const terminal=ctx?.status?['COMPLETED','FAILED','CANCELLED'].includes(ctx.status):false;
- const answering=ctx?.status==='WAITING_FOR_USER';
+ const answering=pane==='interview'&&ctx?.status==='WAITING_FOR_USER';
  const remaining=ctx?.deadlineAt?Math.max(0,ctx.deadlineAt-now):0;
  // F07Z-141: one presentation layer decides the words and the single primary action; the
  // handlers below are unchanged, the helper only picks which existing one to point at.

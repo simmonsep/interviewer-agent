@@ -193,7 +193,9 @@ html, body {
   font-family: var(--d-font);
   background: var(--bg-canvas);
   color: var(--text-primary);
+  height: 100dvh;
   min-height: 100dvh;
+  overflow: hidden;
   transition: background-color 180ms var(--ease), color 180ms var(--ease);
 }
 .desktop-shell .d-num,
@@ -694,8 +696,37 @@ html, body {
 }
 
 .desktop-shell .desktop-body {
-  padding: 22px 26px 40px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 22px 26px 48px;
   background: var(--bg-canvas);
+  overflow-y: auto !important;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+/* Never lock page vertical scrolling on any pane or viewport height */
+.desktop-shell[data-answering="true"] .desktop-body {
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: block;
+  padding-bottom: 40px;
+}
+.desktop-shell[data-answering="true"] .desktop-pane {
+  display: block;
+}
+.desktop-shell[data-answering="true"] .interview-workspace {
+  overflow: visible;
+}
+.desktop-shell[data-answering="true"] .d-exam-qa-card .d-question-scroll {
+  max-height: none;
+  overflow: visible;
+}
+.desktop-shell[data-answering="true"] .d-exam-stage {
+  align-items: start;
+}
+.desktop-shell .d-exam-aside {
+  position: sticky;
+  top: 66px;
 }
 .desktop-shell .desktop-pane {
   max-width: 1120px;
@@ -800,6 +831,76 @@ html, body {
 .desktop-shell .d-btn-soft:hover:not(:disabled) {
   background: var(--brand-primary);
   color: var(--text-inverse);
+}
+.desktop-shell .d-btn-danger-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: transparent;
+  border: 1px solid var(--status-danger-border);
+  color: var(--status-danger-fg);
+  border-radius: var(--radius-md);
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 550;
+  transition: background 140ms var(--ease), border-color 140ms var(--ease);
+}
+.desktop-shell .d-btn-danger-ghost:hover:not(:disabled) {
+  background: var(--status-danger-bg);
+  border-color: var(--status-danger-fg);
+}
+.desktop-shell .d-btn-danger-ghost:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Fallback polish for any unclassed <button> inside cards/settings so zero raw OS gray buttons ever appear */
+.desktop-shell .d-set-group button:not([class]),
+.desktop-shell .d-card button:not([class]),
+.desktop-shell .card button:not([class]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  color: var(--text-primary);
+  border-radius: var(--radius-md);
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 550;
+  transition: background 140ms var(--ease), border-color 140ms var(--ease);
+}
+.desktop-shell .d-set-group button:not([class]):hover:not(:disabled),
+.desktop-shell .d-card button:not([class]):hover:not(:disabled),
+.desktop-shell .card button:not([class]):hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+/* Clean form footer & button group layout */
+.desktop-shell .d-form-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+.desktop-shell .d-form-foot > .fine-print,
+.desktop-shell .d-form-foot > .muted {
+  margin: 0;
+  flex: 1 1 240px;
+}
+.desktop-shell .d-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 /* Badges & Tags */
@@ -2085,6 +2186,16 @@ html, body {
 
 /* 12. Mobile H5 Breakpoint (< 750px, 360px - 430px optimized) ---------------- */
 @media (max-width: 749px) {
+  .desktop-shell {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .desktop-shell .desktop-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
   .desktop-shell .desktop-work {
     grid-template-columns: minmax(0, 1fr);
   }

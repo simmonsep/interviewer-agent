@@ -290,9 +290,9 @@ export function ModelSettingsSection(){
    </p>}
    <div className="d-form-foot"><span className="fine-print">默认脚本；只有勾选并重启后才会计费，「测试连接」不计入授权上限。</span>
     <span className="d-form-actions">
-     <button type="button" data-testid="model-probe" disabled={probeBusy||busy}
+     <button type="button" className="secondary" data-testid="model-probe" disabled={probeBusy||busy}
       onClick={()=>void testConnection()}>{probeBusy?'正在连接…':'测试连接'}</button>
-     <button type="button" data-testid="model-remove-key" disabled={busy||!state.key_masked}
+     <button type="button" className="d-btn-danger-ghost" data-testid="model-remove-key" disabled={busy||!state.key_masked}
       onClick={()=>void removeKey()}>删除已保存的 Key</button>
      <button type="submit" className="primary" disabled={busy}>{busy?'正在保存…':'保存模型配置'}</button>
     </span></div>
