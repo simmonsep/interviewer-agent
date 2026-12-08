@@ -2521,7 +2521,7 @@ html, body {
   grid-template-columns: 204px minmax(0, 1fr);
   gap: 24px;
   align-items: start;
-  max-width: 980px;
+  max-width: 1040px;
 }
 .desktop-shell .d-settings-nav {
   display: flex;
@@ -2550,11 +2550,137 @@ html, body {
   background: var(--bg-surface);
   color: var(--brand-primary);
   font-weight: 600;
-  border-color: var(--border-subtle);
+  border-color: var(--brand-border);
   box-shadow: var(--shadow-xs);
 }
 .desktop-shell .d-settings {
-  max-width: 760px;
+  max-width: 812px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+/* Level-1 Settings Master Card (1-to-1 with left nav anchors) */
+.desktop-shell .d-settings-master {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xl);
+  padding: 22px 24px 24px;
+  box-shadow: var(--shadow-xs);
+  scroll-margin-top: 18px;
+  transition: border-color 180ms var(--ease), box-shadow 180ms var(--ease);
+}
+.desktop-shell .d-settings-master.is-focused {
+  border-color: var(--brand-border);
+  box-shadow: 0 6px 20px -12px rgba(15, 92, 74, 0.18), var(--shadow-xs);
+}
+.desktop-shell .d-settings-master-head {
+  padding-bottom: 14px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.desktop-shell .d-settings-master-head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.desktop-shell .d-settings-master-head h2::before {
+  content: "";
+  width: 3.5px;
+  height: 17px;
+  border-radius: 9999px;
+  background: var(--brand-primary);
+  flex-shrink: 0;
+}
+.desktop-shell .d-settings-master-head p {
+  margin: 5px 0 0 12.5px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.desktop-shell .d-settings-master-body {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* Level-2 Sub-Module inside Master Card (clean hairline separation, no double outer box) */
+.desktop-shell .d-settings .d-set-group {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
+  box-shadow: none;
+}
+.desktop-shell .d-settings-master-body > .d-set-group + .d-set-group,
+.desktop-shell .d-settings-master-body > section + section {
+  padding-top: 20px;
+  border-top: 1px solid var(--border-subtle);
+}
+.desktop-shell .d-settings .d-set-group > h2,
+.desktop-shell .d-settings .d-set-group > h3 {
+  font-size: 15.5px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+  margin: 0 0 6px;
+}
+.desktop-shell .d-settings .d-set-group > .hint,
+.desktop-shell .d-settings .d-set-group > h2 + p,
+.desktop-shell .d-settings .d-set-group > h3 + p {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.58;
+  color: var(--text-secondary);
+}
+.desktop-shell .d-settings .d-set-group p {
+  line-height: 1.6;
+  margin: 0;
+}
+.desktop-shell .d-settings .d-set-group p + p {
+  margin-top: 8px;
+}
+/* Level-3 Sub-Cards inside L2 Sub-Modules (e.g. Import + Installed Skills / Strategies / Connectors) */
+.desktop-shell .d-settings .d-set-group .d-card,
+.desktop-shell .d-settings .d-set-group .d-sub-box {
+  padding: 14px 16px;
+  margin: 12px 0 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  box-shadow: none;
+}
+.desktop-shell .d-settings .d-set-group .d-sub-import {
+  border-style: dashed;
+  border-color: var(--border-default);
+}
+.desktop-shell .d-settings .d-set-group .d-card .d-card-head,
+.desktop-shell .d-settings .d-set-group .d-sub-box .d-card-head {
+  margin-bottom: 6px;
+}
+.desktop-shell .d-settings .d-set-group .d-card h3,
+.desktop-shell .d-settings .d-set-group .d-sub-box h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+.desktop-shell .d-settings .d-set-group .d-card p + p,
+.desktop-shell .d-settings .d-set-group .d-sub-box p + p {
+  margin-top: 6px;
+}
+.desktop-shell .d-settings .d-set-actions,
+.desktop-shell .d-settings .d-form-actions {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .desktop-shell .d-set-group {
   background: var(--bg-surface);
@@ -2572,60 +2698,24 @@ html, body {
   color: var(--text-primary);
   margin: 0 0 6px;
 }
-/* Unified Settings Page Typography & Spacing Rhythm */
-.desktop-shell .d-settings-content .d-set-group {
-  padding: 20px 22px;
-  margin: 0 0 16px;
-}
-.desktop-shell .d-settings-content .d-set-group > h2 + p,
-.desktop-shell .d-settings-content .d-set-group > .hint,
-.desktop-shell .d-settings-content .d-set-group > .fine-print:first-of-type {
-  margin: 0 0 14px;
-  font-size: 13px;
-  line-height: 1.58;
-  color: var(--text-secondary);
-}
-.desktop-shell .d-settings-content .d-set-group p {
-  line-height: 1.6;
-  margin: 0;
-}
-.desktop-shell .d-settings-content .d-set-group p + p {
-  margin-top: 8px;
-}
-.desktop-shell .d-settings-content .d-set-group h3 {
-  font-size: 14px;
-  font-weight: 650;
-  color: var(--text-primary);
-  margin: 18px 0 8px;
-}
-.desktop-shell .d-settings-content .d-set-group .d-card-head h3,
-.desktop-shell .d-settings-content .d-set-group .d-card-head h2 {
-  margin: 0;
-}
-.desktop-shell .d-settings-content .d-set-group .d-card {
-  padding: 14px 16px;
-  margin: 12px 0 0;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--bg-canvas);
-  box-shadow: none;
-}
-.desktop-shell .d-settings-content .d-set-group .d-card .d-card-head {
-  margin-bottom: 8px;
-}
-.desktop-shell .d-settings-content .d-set-group .d-card p + p {
-  margin-top: 6px;
-}
-.desktop-shell .d-settings-content .d-set-actions,
-.desktop-shell .d-settings-content .d-form-actions {
-  margin-top: 14px;
-}
 .desktop-shell .d-set-row {
   border-radius: var(--radius-md);
   background: var(--bg-canvas);
   border: 1px solid var(--border-subtle);
   padding: 10px 13px;
   margin: 10px 0;
+}
+.desktop-shell .d-settings .d-card .d-set-row {
+  background: var(--bg-surface);
+  margin: 8px 0;
+}
+.desktop-shell .d-set-group.is-single-connector {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 16px 18px;
+  margin: 14px 0 0;
+  box-shadow: none;
 }
 .desktop-shell .d-set-group.is-single-connector > .d-card {
   margin: 0;
@@ -2635,11 +2725,119 @@ html, body {
   box-shadow: none;
 }
 .desktop-shell .d-set-group.is-single-connector > .d-card > .d-card-head {
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 .desktop-shell .d-set-group.is-single-connector > .d-card > .d-card-head h2 {
   margin: 0;
-  font-size: 16.5px;
+  font-size: 15.5px;
+  font-weight: 650;
+}
+
+/* Interview Materials / Question Bank Page: 3 Clear Level-1 Master Cards */
+.desktop-shell .d-interview-materials {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.desktop-shell .d-materials-jump {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 4px;
+  gap: 4px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+.desktop-shell .d-materials-jump button {
+  padding: 6px 14px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: all 140ms var(--ease);
+}
+.desktop-shell .d-materials-jump button:hover {
+  background: var(--bg-surface);
+  color: var(--brand-primary);
+  box-shadow: var(--shadow-xs);
+}
+.desktop-shell .d-materials-section {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xl);
+  padding: 22px 24px;
+  box-shadow: var(--shadow-xs);
+  scroll-margin-top: 16px;
+}
+.desktop-shell .d-materials-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.desktop-shell .d-materials-head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.desktop-shell .d-materials-head h2::before {
+  content: "";
+  width: 3.5px;
+  height: 17px;
+  border-radius: 9999px;
+  background: var(--brand-primary);
+  flex-shrink: 0;
+}
+.desktop-shell .d-materials-section > .hint {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+.desktop-shell .d-materials-section .d-source-card {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+}
+
+/* Interview Page History & Setup Separation */
+.desktop-shell .interview-history {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border-default);
+}
+.desktop-shell .interview-history .section-heading {
+  margin-bottom: 12px;
+}
+.desktop-shell .interview-history h2 {
+  font-size: 16px;
+  font-weight: 650;
+  margin: 0;
+}
+
+/* Left Navigation Rail Group Separators */
+.desktop-shell .d-nav > .d-nav-label {
+  padding-top: 8px;
+  margin-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+.desktop-shell .d-nav > .d-nav-label:first-child {
+  padding-top: 2px;
+  margin-top: 0;
+  border-top: 0;
 }
 
 /* Job Research: Distinct Collapsible Accordion Cards */
@@ -2760,15 +2958,15 @@ html, body {
   padding-top: 2px;
 }
 
-/* Question Bank / 面经与 Wiki: Pixel-Aligned Unified Collapsible Disclosures */
+/* Question Bank / 面经与 Wiki: Pixel-Aligned Unified Collapsible Disclosures (L2 inside L1 white card) */
 .desktop-shell [data-testid="materials-experience"] > details {
   display: block;
   margin: 10px 0 0 !important;
   padding: 13px 16px !important;
   border: 1px solid var(--border-subtle) !important;
   border-radius: var(--radius-md) !important;
-  background: var(--bg-surface) !important;
-  box-shadow: var(--shadow-xs) !important;
+  background: var(--bg-canvas) !important;
+  box-shadow: none !important;
 }
 .desktop-shell [data-testid="materials-experience"] > details > summary {
   display: flex;

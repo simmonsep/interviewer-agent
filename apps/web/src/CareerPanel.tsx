@@ -1096,80 +1096,103 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
           onClick={()=>jumpSettingGroup(key)}>{label}</button>)}
        </nav>
        <div className="d-settings">
-       <div id="settings-appearance">
+       <section id="settings-appearance" className={`d-settings-master${activeSettingGroup==='appearance'?' is-focused':''}`} aria-labelledby="master-appearance-title">
+        <header className="d-settings-master-head">
+         <h2 id="master-appearance-title">外观与账号</h2>
+         <p>界面主题配色与当前本机账号身份</p>
+        </header>
+        <div className="d-settings-master-body">
+        <section className="d-set-group">
+        <h3>外观</h3>
+        <p className="hint">只影响这台机器上的桌面窗口，不影响浏览器里打开的页面。</p>
+        <div className="d-themes" role="group" aria-label="外观">
+         {([['light','浅色'],['dark','深色'],['auto','跟随系统']] as const).map(([key,label])=>
+          <button key={key} type="button" className="d-theme" data-preview={key} data-testid={`theme-${key}`}
+           aria-pressed={appearanceChoice===key} onClick={()=>onAppearanceChange?.(key)}>
+           <div className="pv" aria-hidden="true">
+            <div className="a"><i/><i/><i/></div>
+            <div className="b"><i/><i/><i/></div>
+           </div>
+           <div className="lbl">{label}
+            <svg className="tick" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 8.4l3.2 3.2L13 5"/></svg></div>
+          </button>)}
+        </div>
+       </section>
        <section className="d-set-group">
-       <h2>外观</h2>
-       <p className="hint">只影响这台机器上的桌面窗口，不影响浏览器里打开的页面。</p>
-       <div className="d-themes" role="group" aria-label="外观">
-        {([['light','浅色'],['dark','深色'],['auto','跟随系统']] as const).map(([key,label])=>
-         <button key={key} type="button" className="d-theme" data-preview={key} data-testid={`theme-${key}`}
-          aria-pressed={appearanceChoice===key} onClick={()=>onAppearanceChange?.(key)}>
-          <div className="pv" aria-hidden="true">
-           <div className="a"><i/><i/><i/></div>
-           <div className="b"><i/><i/><i/></div>
-          </div>
-          <div className="lbl">{label}
-           <svg className="tick" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 8.4l3.2 3.2L13 5"/></svg></div>
-         </button>)}
-       </div>
-      </section>
-      <section className="d-set-group">
-       <h2>账号</h2>
-       <p className="hint">首次启动会自动创建一个本机身份；它的练习历史只存在本机服务里。登录其他账号可以读取那边的记录。</p>
-       <div className="d-set-row"><span>当前身份</span><span className="val">{accountName??'本机身份'}</span></div>
-       {accountEmail&&<div className="d-set-row"><span>标识</span><span className="val d-num d-num-sm">{accountEmail}</span></div>}
-       {onSwitchAccount&&<div className="d-set-actions"><button type="button" className="secondary" onClick={onSwitchAccount}>切换账号</button></div>}
-      </section>
-      </div>
-      <div id="settings-autonomy">
-      <AgentPolicySection/>
-      <SkillsSection/>
-      <StrategiesSection/>
-      <ConnectorsSection exclude={['preparation-interview-experiences']}/>
-      </div>
-      <div id="settings-model">
-      <ModelSettingsSection/>
-      </div>
-      <div id="settings-local">
-      <section className="d-set-group" data-testid="local-data">
-       <h2>本机数据</h2>
-       <p className="hint">练习记录与草稿保存在本机服务里，不上传到外部。配置文件与日志都在下面这两个目录里。</p>
-       <div className="d-set-row"><span>数据库与缓存</span><span className="val">本机服务</span></div>
-       {localData
-        ?<>
-         <div className="d-set-row"><span>安装形态</span><span className="val">{localData.layout==='installed'?'安装版（配置在用户目录）':'文件夹版（配置在程序旁边）'}</span></div>
-         <div className="d-set-row"><span>配置目录</span><span className="val d-num d-num-sm" data-testid="config-dir">{localData.config_dir}</span></div>
-         <div className="d-set-row"><span>日志与状态</span><span className="val d-num d-num-sm">{localData.run_data_dir}</span></div>
-         <div className="d-set-row"><span>配置文件</span><span className="val">
-          {localData.files.map(item=><span key={item.name} className={`tag ${item.present?'done':'bad'}`}
-            data-testid={`config-file-${item.name}`}>{item.name.replace('.json','')}{item.present?'':' 缺失'}</span>)}
-         </span></div>
-         {localData.files.some(item=>!item.present)&&
-          <p className="fine-print">缺文件时本地服务不会启动；把对应的 json 放进上面的配置目录，再重新打开程序。</p>}
-         <div className="d-set-actions">
-          <button type="button" className="secondary" onClick={()=>void openDataFolder('config')}>打开配置目录</button>
-          <button type="button" className="text-button" onClick={()=>void openDataFolder('run')}>打开日志目录</button>
+        <h3>账号</h3>
+        <p className="hint">首次启动会自动创建一个本机身份；它的练习历史只存在本机服务里。登录其他账号可以读取那边的记录。</p>
+        <div className="d-set-row"><span>当前身份</span><span className="val">{accountName??'本机身份'}</span></div>
+        {accountEmail&&<div className="d-set-row"><span>标识</span><span className="val d-num d-num-sm">{accountEmail}</span></div>}
+        {onSwitchAccount&&<div className="d-set-actions"><button type="button" className="secondary" onClick={onSwitchAccount}>切换账号</button></div>}
+       </section>
+        </div>
+       </section>
+
+       <section id="settings-autonomy" className={`d-settings-master${activeSettingGroup==='autonomy'?' is-focused':''}`} aria-labelledby="master-autonomy-title">
+        <header className="d-settings-master-head">
+         <h2 id="master-autonomy-title">Agent 自治与定制</h2>
+         <p>协调器授权模式、面试官技能、追问策略与外部连接器</p>
+        </header>
+        <div className="d-settings-master-body">
+        <AgentPolicySection/>
+        <SkillsSection/>
+        <StrategiesSection/>
+        <ConnectorsSection exclude={['preparation-interview-experiences']}/>
+        </div>
+       </section>
+
+       <section id="settings-model" className={`d-settings-master${activeSettingGroup==='model'?' is-focused':''}`} aria-labelledby="master-model-title">
+        <header className="d-settings-master-head">
+         <h2 id="master-model-title">模型与费用安全</h2>
+         <p>大模型接口凭据、连通性测试与三档硬费用上限保护</p>
+        </header>
+        <div className="d-settings-master-body">
+        <ModelSettingsSection/>
+        </div>
+       </section>
+
+       <section id="settings-local" className={`d-settings-master${activeSettingGroup==='local'?' is-focused':''}`} aria-labelledby="master-local-title">
+        <header className="d-settings-master-head">
+         <h2 id="master-local-title">本机数据与关于</h2>
+         <p>本地存储目录、运行模式说明与产品边界声明</p>
+        </header>
+        <div className="d-settings-master-body">
+        <section className="d-set-group" data-testid="local-data">
+         <h3>本机数据</h3>
+         <p className="hint">练习记录与草稿保存在本机服务里，不上传到外部。配置文件与日志都在下面这两个目录里。</p>
+         <div className="d-set-row"><span>数据库与缓存</span><span className="val">本机服务</span></div>
+         {localData
+          ?<>
+           <div className="d-set-row"><span>安装形态</span><span className="val">{localData.layout==='installed'?'安装版（配置在用户目录）':'文件夹版（配置在程序旁边）'}</span></div>
+           <div className="d-set-row"><span>配置目录</span><span className="val d-num d-num-sm" data-testid="config-dir">{localData.config_dir}</span></div>
+           <div className="d-set-row"><span>日志与状态</span><span className="val d-num d-num-sm">{localData.run_data_dir}</span></div>
+           <div className="d-set-row"><span>配置文件</span><span className="val">
+            {localData.files.map(item=><span key={item.name} className={`tag ${item.present?'done':'bad'}`}
+              data-testid={`config-file-${item.name}`}>{item.name.replace('.json','')}{item.present?'':' 缺失'}</span>)}
+           </span></div>
+           {localData.files.some(item=>!item.present)&&
+            <p className="fine-print">缺文件时本地服务不会启动；把对应的 json 放进上面的配置目录，再重新打开程序。</p>}
+           <div className="d-set-actions">
+            <button type="button" className="secondary" onClick={()=>void openDataFolder('config')}>打开配置目录</button>
+            <button type="button" className="text-button" onClick={()=>void openDataFolder('run')}>打开日志目录</button>
+           </div>
+          </>
+          :<p className="fine-print">浏览器里读不到本机目录；桌面版会在这里给出配置目录与日志目录，并能直接打开。</p>}
+        </section>
+        <section className="d-set-group" data-testid="about-version">
+         <h3>关于本版本</h3>
+         <div className="d-set-row"><span>版本</span><span className="val d-num">{__APP_VERSION__} · 预览版</span></div>
+         <div data-testid="about-mode">
+          <div className="d-set-row"><span>运行方式</span><span className="val">本机内置脚本，离线运行</span></div>
+          <p className="fine-print">脚本只演示对话流程，不代表真实语义理解；未调用付费/live 模型，额度读数未知。</p>
          </div>
-        </>
-        :<p className="fine-print">浏览器里读不到本机目录；桌面版会在这里给出配置目录与日志目录，并能直接打开。</p>}
-      </section>
-      <section className="d-set-group" data-testid="about-version">
-       <h2>关于本版本</h2>
-       <div className="d-set-row"><span>版本</span><span className="val d-num">{__APP_VERSION__} · 预览版</span></div>
-       {/* Two facts only: what this build is, and what it will not do for you.
-           The API routes, the frozen request params and the per-step execution
-           records were internal engineering detail; they are documented in the
-           hand-off report instead of being shown to whoever uses the app. */}
-       <div data-testid="about-mode">
-        <div className="d-set-row"><span>运行方式</span><span className="val">本机内置脚本，离线运行</span></div>
-        <p className="fine-print">脚本只演示对话流程，不代表真实语义理解；未调用付费/live 模型，额度读数未知。</p>
+         <div data-testid="about-boundary">
+          <p className="fine-print">面试需要你本人作答，不会代答；一键准备的第三步是系统汇总，不是第三个 Agent；材料改写需要至少一段原文，产出是初稿。</p>
+         </div>
+        </section>
+        </div>
+       </section>
        </div>
-       <div data-testid="about-boundary">
-        <p className="fine-print">面试需要你本人作答，不会代答；一键准备的第三步是系统汇总，不是第三个 Agent；材料改写需要至少一段原文，产出是初稿。</p>
-       </div>
-      </section>
-      </div>
-      </div>
       </div>}
     </div>
    </main>
