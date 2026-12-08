@@ -1,0 +1,2945 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>求职工作台（Interview Workbench）· H5 三端高保真原型</title>
+<style>
+/* ==========================================================================
+   1. DESIGN TOKENS (LIGHT & DARK)
+   ========================================================================== */
+:root,
+[data-theme="light"] {
+  --bg-canvas: #F6F5F1;
+  --bg-surface: #FFFFFF;
+  --bg-surface-elevated: #FFFFFF;
+  --bg-subtle: #EFEDE7;
+  --bg-hover: #EAE8E1;
+  --bg-overlay: rgba(20, 20, 18, 0.44);
+
+  --text-primary: #181816;
+  --text-secondary: #57554E;
+  --text-tertiary: #858278;
+  --text-inverse: #FFFFFF;
+
+  --border-subtle: #E7E5DE;
+  --border-default: #D6D3C9;
+  --border-strong: #B8B4A7;
+
+  --brand-primary: #135D53;
+  --brand-hover: #0E4A42;
+  --brand-active: #0A3A33;
+  --brand-soft: #E6F2EF;
+  --brand-border: #B5D9D1;
+  --focus-ring: rgba(19, 93, 83, 0.24);
+
+  --status-success-fg: #146C43;
+  --status-success-bg: #E8F6EE;
+  --status-success-border: #B7E2C9;
+
+  --status-warn-fg: #9A5508;
+  --status-warn-bg: #FDF5E6;
+  --status-warn-border: #F2D399;
+
+  --status-danger-fg: #B82E2E;
+  --status-danger-bg: #FCEEEE;
+  --status-danger-border: #F0C2C2;
+
+  --status-info-fg: #1E56A0;
+  --status-info-bg: #EAF2FC;
+  --status-info-border: #BDD6F5;
+
+  --mode-scripted-fg: #4B5563;
+  --mode-scripted-bg: #F0F1F4;
+  --mode-scripted-border: #D5D8E0;
+
+  --mode-live-fg: #0F5C52;
+  --mode-live-bg: #E4F4F0;
+  --mode-live-border: #A8DBD0;
+
+  --mode-coach-fg: #5B3FA6;
+  --mode-coach-bg: #F2EEFA;
+  --mode-coach-border: #D5C8F0;
+
+  --shadow-xs: 0 1px 2px rgba(24, 24, 22, 0.04);
+  --shadow-sm: 0 2px 8px rgba(24, 24, 22, 0.05), 0 1px 2px rgba(24, 24, 22, 0.03);
+  --shadow-md: 0 10px 28px rgba(24, 24, 22, 0.09), 0 2px 6px rgba(24, 24, 22, 0.04);
+  --shadow-lg: 0 18px 44px rgba(24, 24, 22, 0.16), 0 4px 12px rgba(24, 24, 22, 0.06);
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #111211;
+  --bg-surface: #181A18;
+  --bg-surface-elevated: #212421;
+  --bg-subtle: #202320;
+  --bg-hover: #282C28;
+  --bg-overlay: rgba(0, 0, 0, 0.66);
+
+  --text-primary: #ECEBE6;
+  --text-secondary: #A6A49B;
+  --text-tertiary: #73716A;
+  --text-inverse: #0D1412;
+
+  --border-subtle: #272A27;
+  --border-default: #343834;
+  --border-strong: #4A4F4A;
+
+  --brand-primary: #46B59C;
+  --brand-hover: #5AC4AC;
+  --brand-active: #379E87;
+  --brand-soft: rgba(70, 181, 156, 0.14);
+  --brand-border: rgba(70, 181, 156, 0.34);
+  --focus-ring: rgba(70, 181, 156, 0.32);
+
+  --status-success-fg: #57C98F;
+  --status-success-bg: rgba(87, 201, 143, 0.12);
+  --status-success-border: rgba(87, 201, 143, 0.28);
+
+  --status-warn-fg: #E9AE55;
+  --status-warn-bg: rgba(233, 174, 85, 0.12);
+  --status-warn-border: rgba(233, 174, 85, 0.30);
+
+  --status-danger-fg: #EC7878;
+  --status-danger-bg: rgba(236, 120, 120, 0.12);
+  --status-danger-border: rgba(236, 120, 120, 0.30);
+
+  --status-info-fg: #6DA8F0;
+  --status-info-bg: rgba(109, 168, 240, 0.12);
+  --status-info-border: rgba(109, 168, 240, 0.28);
+
+  --mode-scripted-fg: #A8B0BC;
+  --mode-scripted-bg: rgba(168, 176, 188, 0.12);
+  --mode-scripted-border: rgba(168, 176, 188, 0.24);
+
+  --mode-live-fg: #52C4AA;
+  --mode-live-bg: rgba(82, 196, 170, 0.14);
+  --mode-live-border: rgba(82, 196, 170, 0.32);
+
+  --mode-coach-fg: #B39DF2;
+  --mode-coach-bg: rgba(179, 157, 242, 0.14);
+  --mode-coach-border: rgba(179, 157, 242, 0.30);
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.36);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.48);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.64);
+}
+
+:root {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", "Menlo", "Consolas", monospace;
+  --topbar-h: 52px;
+  --sidebar-w: 236px;
+  --sidebar-collapsed-w: 64px;
+  --mobile-tabbar-h: 58px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* ==========================================================================
+   2. RESET & BASE
+   ========================================================================== */
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  transition: background-color 200ms var(--ease), color 200ms var(--ease);
+}
+
+button, input, textarea, select {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  padding: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+svg.ico {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+  flex-shrink: 0;
+}
+svg.ico-sm { width: 14px; height: 14px; }
+svg.ico-lg { width: 18px; height: 18px; }
+
+/* ==========================================================================
+   3. APP SHELL (THREE-TERMINAL RESPONSIVE ARCHITECTURE)
+   ========================================================================== */
+.app-shell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Top Bar (Desktop Shell + Tablet + Mobile) */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: calc(var(--topbar-h) + var(--safe-top));
+  padding-top: var(--safe-top);
+  background: color-mix(in srgb, var(--bg-canvas) 86%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 14px;
+  padding-right: 12px;
+  gap: 10px;
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.brand-mark {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 650;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+.brand-logo {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--brand-primary);
+  color: var(--text-inverse);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: var(--shadow-xs);
+}
+
+.icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  transition: background 140ms var(--ease), color 140ms var(--ease);
+}
+.icon-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+
+/* Mobile Target Trigger in Topbar */
+.mobile-goal-trigger {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 200px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  min-height: 36px;
+}
+.mobile-goal-trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Global Omnibox */
+.omnibox-trigger {
+  flex: 1;
+  max-width: 420px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-tertiary);
+  font-size: 13px;
+  box-shadow: var(--shadow-xs);
+  transition: border-color 140ms var(--ease), background 140ms var(--ease);
+}
+.omnibox-trigger:hover {
+  border-color: var(--border-default);
+  color: var(--text-secondary);
+}
+.omnibox-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+.omnibox-left span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kbd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Live Session Capsule */
+.session-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  background: var(--mode-coach-bg);
+  border: 1px solid var(--mode-coach-border);
+  color: var(--mode-coach-fg);
+  font-size: 12px;
+  font-weight: 600;
+  transition: transform 140ms var(--ease);
+}
+.session-capsule:hover { transform: translateY(-1px); }
+.pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: pulse 2s infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.82); }
+}
+
+/* Desktop Window Controls Slot */
+.desktop-window-controls {
+  display: flex;
+  align-items: center;
+  margin-left: 4px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border-subtle);
+  gap: 2px;
+}
+.win-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.win-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.win-btn.close:hover { background: var(--status-danger-bg); color: var(--status-danger-fg); }
+
+/* Main Body Grid */
+.app-body {
+  flex: 1;
+  display: flex;
+  min-height: calc(100dvh - var(--topbar-h));
+}
+
+/* Sidebar (Desktop & Tablet Rail) */
+.sidebar {
+  width: var(--sidebar-w);
+  flex-shrink: 0;
+  background: var(--bg-canvas);
+  border-right: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  padding: 12px 10px;
+  gap: 14px;
+  transition: width 220ms var(--ease), transform 220ms var(--ease), opacity 200ms var(--ease);
+  position: sticky;
+  top: var(--topbar-h);
+  height: calc(100dvh - var(--topbar-h));
+  overflow-y: auto;
+}
+
+.app-shell.sidebar-collapsed .sidebar {
+  width: var(--sidebar-collapsed-w);
+  padding: 12px 8px;
+  align-items: center;
+}
+.app-shell.sidebar-collapsed .nav-label,
+.app-shell.sidebar-collapsed .nav-group-title,
+.app-shell.sidebar-collapsed .goal-switcher-meta,
+.app-shell.sidebar-collapsed .sidebar-footer-text,
+.app-shell.sidebar-collapsed .nav-badge {
+  display: none;
+}
+.app-shell.sidebar-collapsed .nav-item {
+  justify-content: center;
+  padding: 0;
+  width: 44px;
+  height: 40px;
+}
+.app-shell.sidebar-collapsed .goal-switcher {
+  justify-content: center;
+  padding: 8px;
+  width: 44px;
+}
+
+/* Focus Mode during Immersive Interview */
+.app-shell.focus-mode .sidebar {
+  width: var(--sidebar-collapsed-w);
+  padding: 12px 8px;
+  align-items: center;
+  opacity: 0.72;
+}
+.app-shell.focus-mode .sidebar:hover { opacity: 1; }
+.app-shell.focus-mode .nav-label,
+.app-shell.focus-mode .nav-group-title,
+.app-shell.focus-mode .goal-switcher-meta,
+.app-shell.focus-mode .sidebar-footer-text,
+.app-shell.focus-mode .nav-badge { display: none; }
+.app-shell.focus-mode .nav-item { justify-content: center; padding: 0; width: 44px; height: 40px; }
+.app-shell.focus-mode .goal-switcher { justify-content: center; padding: 8px; width: 44px; }
+
+/* Goal Switcher Card in Sidebar */
+.goal-switcher {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  text-align: left;
+  box-shadow: var(--shadow-xs);
+  transition: border-color 140ms var(--ease), background 140ms var(--ease);
+}
+.goal-switcher:hover { border-color: var(--border-default); }
+.goal-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.goal-switcher-meta {
+  flex: 1;
+  min-width: 0;
+}
+.goal-switcher-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goal-switcher-sub {
+  font-size: 11px;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+}
+.nav-group-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  padding: 4px 10px 6px;
+  letter-spacing: 0.02em;
+}
+.nav-item {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  transition: background 140ms var(--ease), color 140ms var(--ease);
+  position: relative;
+}
+.nav-item:hover { background: var(--bg-hover); color: var(--text-primary); }
+.nav-item.active {
+  background: var(--bg-surface);
+  color: var(--brand-primary);
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+  border: 1px solid var(--border-subtle);
+}
+.nav-badge {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+}
+.nav-badge.warn {
+  background: var(--status-warn-bg);
+  color: var(--status-warn-fg);
+}
+
+.sidebar-footer {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 6px;
+  padding-right: 6px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+/* Main Content Area */
+.main-content {
+  flex: 1;
+  min-width: 0;
+  padding: 24px 28px 48px;
+  display: flex;
+  justify-content: center;
+}
+.page-container {
+  width: 100%;
+  max-width: 1120px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.page-container.reading { max-width: 820px; }
+.page-container.exam-width { max-width: 760px; }
+
+/* View Sections */
+.view-section { display: none; width: 100%; }
+.view-section.active { display: flex; flex-direction: column; gap: 20px; animation: fadeSlide 180ms var(--ease); }
+@keyframes fadeSlide {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ==========================================================================
+   4. SHARED UI PRIMITIVES
+   ========================================================================== */
+.card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  box-shadow: var(--shadow-xs);
+}
+.card-compact { padding: 16px; }
+.card-subtle {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+}
+
+/* Human-in-the-Loop Confirmation Card */
+.card-confirm {
+  background: var(--bg-surface);
+  border: 1px solid var(--status-warn-border);
+  border-left: 3.5px solid var(--status-warn-fg);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+.confirm-banner {
+  background: var(--status-warn-bg);
+  color: var(--status-warn-fg);
+  padding: 10px 18px;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid var(--status-warn-border);
+  flex-wrap: wrap;
+}
+.confirm-body { padding: 18px 20px 20px; }
+
+/* Badges & Pills */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.badge-neutral { background: var(--bg-subtle); color: var(--text-secondary); border-color: var(--border-subtle); }
+.badge-brand { background: var(--brand-soft); color: var(--brand-primary); border-color: var(--brand-border); }
+.badge-success { background: var(--status-success-bg); color: var(--status-success-fg); border-color: var(--status-success-border); }
+.badge-warn { background: var(--status-warn-bg); color: var(--status-warn-fg); border-color: var(--status-warn-border); }
+.badge-danger { background: var(--status-danger-bg); color: var(--status-danger-fg); border-color: var(--status-danger-border); }
+.badge-info { background: var(--status-info-bg); color: var(--status-info-fg); border-color: var(--status-info-border); }
+.badge-scripted { background: var(--mode-scripted-bg); color: var(--mode-scripted-fg); border-color: var(--mode-scripted-border); }
+.badge-live { background: var(--mode-live-bg); color: var(--mode-live-fg); border-color: var(--mode-live-border); }
+.badge-coach { background: var(--mode-coach-bg); color: var(--mode-coach-fg); border-color: var(--mode-coach-border); }
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--radius-md);
+  font-size: 13.5px;
+  font-weight: 550;
+  transition: all 140ms var(--ease);
+  white-space: nowrap;
+}
+.btn-lg { height: 42px; padding: 0 18px; font-size: 14px; }
+.btn-sm { height: 30px; padding: 0 10px; font-size: 12.5px; border-radius: 8px; }
+.btn-primary {
+  background: var(--brand-primary);
+  color: var(--text-inverse);
+  box-shadow: var(--shadow-xs);
+}
+.btn-primary:hover { background: var(--brand-hover); }
+.btn-primary:active { background: var(--brand-active); transform: translateY(0.5px); }
+.btn-secondary {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+}
+.btn-secondary:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+.btn-ghost {
+  color: var(--text-secondary);
+}
+.btn-ghost:hover { background: var(--bg-hover); color: var(--text-primary); }
+.btn-danger-ghost {
+  color: var(--status-danger-fg);
+}
+.btn-danger-ghost:hover { background: var(--status-danger-bg); }
+.btn-soft {
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  border: 1px solid var(--brand-border);
+}
+.btn-soft:hover { filter: brightness(0.97); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* Segmented Control */
+.segmented {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  gap: 2px;
+}
+.seg-btn {
+  padding: 5px 12px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--text-secondary);
+  transition: all 140ms var(--ease);
+}
+.seg-btn.active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-xs);
+}
+
+/* Info Popover Trigger (Progressive Disclosure) */
+.info-wrap { position: relative; display: inline-flex; align-items: center; }
+.info-btn {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--border-default);
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-grid;
+  place-items: center;
+}
+.info-btn:hover { color: var(--text-primary); border-color: var(--border-strong); }
+.info-popover {
+  display: none;
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 260px;
+  padding: 11px 13px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-md);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.55;
+  z-index: 60;
+  font-weight: 400;
+}
+.info-wrap.open .info-popover { display: block; }
+
+/* Page Header */
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.page-title {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+}
+.page-sub {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.section-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* ==========================================================================
+   5. VIEW 1: WORKBENCH (ACTIVE & COLD START)
+   ========================================================================== */
+.wb-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  gap: 20px;
+  align-items: start;
+}
+.wb-main, .wb-aside { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+
+/* Progress Stepper */
+.stepper {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+.step-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+  transition: border-color 140ms var(--ease);
+}
+.step-item.current {
+  border-color: var(--brand-border);
+  background: var(--brand-soft);
+}
+.step-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.step-item.done .step-dot { background: var(--status-success-bg); color: var(--status-success-fg); }
+.step-item.current .step-dot { background: var(--brand-primary); color: var(--text-inverse); }
+.step-item.todo .step-dot { background: var(--bg-subtle); color: var(--text-tertiary); }
+.step-name { font-weight: 600; color: var(--text-primary); line-height: 1.2; }
+.step-meta { font-size: 11px; color: var(--text-secondary); }
+
+/* Plan Facts Grid */
+.plan-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0 16px;
+}
+.plan-cell {
+  background: var(--bg-subtle);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
+.plan-cell-label { font-size: 11.5px; color: var(--text-tertiary); margin-bottom: 3px; }
+.plan-cell-val { font-size: 13.5px; font-weight: 600; color: var(--text-primary); }
+
+/* Source Composition Bar */
+.comp-bar {
+  height: 7px;
+  border-radius: 999px;
+  overflow: hidden;
+  display: flex;
+  gap: 2px;
+  background: var(--bg-subtle);
+  margin: 8px 0 8px;
+}
+.comp-seg-1 { background: var(--brand-primary); width: 40%; }
+.comp-seg-2 { background: var(--mode-coach-fg); width: 30%; }
+.comp-seg-3 { background: var(--status-info-fg); width: 20%; }
+.comp-seg-4 { background: var(--status-warn-fg); width: 10%; }
+.comp-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+  margin-right: 5px;
+}
+
+/* Agent Quick Dock */
+.agent-dock {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.dock-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 14px 16px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 140ms var(--ease), transform 140ms var(--ease), box-shadow 140ms var(--ease);
+}
+.dock-card:hover {
+  border-color: var(--brand-border);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+.dock-top { display: flex; align-items: center; justify-content: space-between; }
+.dock-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  color: var(--brand-primary);
+  display: grid;
+  place-items: center;
+}
+.dock-title { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.dock-desc { font-size: 12px; color: var(--text-secondary); line-height: 1.45; }
+
+/* Recent Sessions & Factual KPI */
+.session-list { display: flex; flex-direction: column; gap: 8px; }
+.session-row {
+  width: 100%;
+  padding: 11px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  transition: background 140ms var(--ease), border-color 140ms var(--ease);
+}
+.session-row:hover { background: var(--bg-subtle); border-color: var(--border-default); }
+.facts-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.fact-box {
+  background: var(--bg-subtle);
+  border-radius: var(--radius-md);
+  padding: 11px 10px;
+  text-align: center;
+}
+.fact-num { font-size: 20px; font-weight: 650; color: var(--text-primary); line-height: 1.2; }
+.fact-label { font-size: 11.5px; color: var(--text-secondary); margin-top: 3px; }
+
+/* Cold Start Card */
+.cold-start-wrap {
+  max-width: 680px;
+  margin: 18px auto 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.intent-textarea {
+  width: 100%;
+  min-height: 116px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  font-size: 15px;
+  line-height: 1.65;
+  resize: vertical;
+  outline: none;
+  transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+}
+.intent-textarea:focus {
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+.sample-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.sample-chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+  color: var(--text-secondary);
+  transition: all 140ms var(--ease);
+}
+.sample-chip:hover { border-color: var(--brand-border); color: var(--brand-primary); background: var(--brand-soft); }
+
+/* ==========================================================================
+   6. VIEW 2: IMMERSIVE MOCK INTERVIEW ROOM
+   ========================================================================== */
+.exam-topbar {
+  position: sticky;
+  top: var(--topbar-h);
+  z-index: 25;
+  background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  box-shadow: var(--shadow-xs);
+  flex-wrap: wrap;
+}
+.exam-progress-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mini-bar {
+  width: 84px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+.mini-bar-fill {
+  height: 100%;
+  background: var(--brand-primary);
+  border-radius: 999px;
+  transition: width 300ms var(--ease);
+}
+.timer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+.timer-pill.warn {
+  background: var(--status-warn-bg);
+  border-color: var(--status-warn-border);
+  color: var(--status-warn-fg);
+}
+
+.coach-card {
+  background: var(--mode-coach-bg);
+  border: 1px solid var(--mode-coach-border);
+  border-radius: var(--radius-lg);
+  padding: 16px 18px;
+}
+.question-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  padding: 24px 26px;
+  box-shadow: var(--shadow-sm);
+}
+.question-stem {
+  margin: 14px 0 0;
+  font-size: 16.5px;
+  line-height: 1.75;
+  font-weight: 550;
+  color: var(--text-primary);
+}
+.clarify-box {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border-left: 3px solid var(--brand-primary);
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+.exam-editor-wrap {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+}
+.exam-editor-wrap:focus-within {
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+.exam-textarea {
+  width: 100%;
+  min-height: 150px;
+  padding: 16px 18px 10px;
+  border: none;
+  background: transparent;
+  font-size: 15px;
+  line-height: 1.7;
+  resize: vertical;
+  outline: none;
+}
+.exam-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--bg-subtle);
+  border-top: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+}
+.draft-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.dot-saved { width: 7px; height: 7px; border-radius: 50%; background: var(--status-success-fg); }
+
+/* Skeleton Loading Card */
+.skeleton-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.skel-line {
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--bg-subtle) 25%, var(--bg-hover) 50%, var(--bg-subtle) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite;
+}
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* ==========================================================================
+   7. VIEW 3: STRUCTURED 4-LAYER INTERVIEW REVIEW
+   ========================================================================== */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.kpi-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 15px 16px;
+}
+.kpi-label { font-size: 12px; color: var(--text-secondary); }
+.kpi-value { font-size: 24px; font-weight: 650; margin-top: 4px; letter-spacing: -0.02em; }
+
+.coverage-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.cov-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+.cov-dot { width: 7px; height: 7px; border-radius: 50%; }
+.cov-dot.asked { background: var(--status-success-fg); }
+.cov-dot.candidate { background: var(--status-warn-fg); }
+.cov-dot.miss { background: var(--text-tertiary); }
+
+/* Dual Citation Observation Card */
+.obs-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-xs);
+}
+.obs-head {
+  padding: 16px 20px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.citation-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 0 20px 16px;
+}
+.cite-block {
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.cite-user {
+  background: var(--bg-subtle);
+  border-left: 3px solid var(--border-strong);
+  color: var(--text-primary);
+}
+.cite-ref {
+  background: var(--brand-soft);
+  border-left: 3px solid var(--brand-primary);
+  color: var(--text-primary);
+}
+.cite-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.retest-strip {
+  padding: 13px 20px;
+  background: var(--bg-subtle);
+  border-top: 1px dashed var(--border-default);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+/* ==========================================================================
+   8. VIEW 4: MATERIALS & RESUME PROVENANCE STUDIO
+   ========================================================================== */
+.resume-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.9fr);
+  gap: 20px;
+  align-items: start;
+}
+.resume-bullet {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  cursor: pointer;
+  transition: all 140ms var(--ease);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.resume-bullet:hover { border-color: var(--border-strong); }
+.resume-bullet.selected {
+  border-color: var(--brand-primary);
+  background: var(--brand-soft);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+.provenance-sticky {
+  position: sticky;
+  top: calc(var(--topbar-h) + 18px);
+}
+.highlight-mark {
+  background: var(--status-warn-bg);
+  color: var(--status-warn-fg);
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-weight: 550;
+}
+
+/* ==========================================================================
+   9. VIEW 5: SYSTEM SETTINGS (MODEL & BUDGET SECURITY)
+   ========================================================================== */
+.settings-layout {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  position: sticky;
+  top: calc(var(--topbar-h) + 18px);
+}
+.settings-nav-btn {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  text-align: left;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.settings-nav-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.settings-nav-btn.active {
+  background: var(--bg-surface);
+  color: var(--brand-primary);
+  font-weight: 600;
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-xs);
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.input {
+  height: 38px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  font-size: 13.5px;
+  outline: none;
+}
+.input:focus { border-color: var(--brand-primary); box-shadow: 0 0 0 3px var(--focus-ring); }
+
+/* Budget Meter Card */
+.budget-card {
+  padding: 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.meter-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+.meter-fill { height: 100%; border-radius: 999px; transition: width 300ms var(--ease); }
+.meter-fill.ok { background: var(--brand-primary); }
+.meter-fill.warn { background: var(--status-warn-fg); }
+.meter-fill.paused { background: var(--status-danger-fg); }
+
+/* Toggle Switch */
+.switch {
+  width: 40px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--border-default);
+  position: relative;
+  transition: background 160ms var(--ease);
+  flex-shrink: 0;
+}
+.switch::after {
+  content: "";
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  transition: transform 160ms var(--ease);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+}
+.switch.on { background: var(--brand-primary); }
+.switch.on::after { transform: translateX(18px); }
+
+/* Theme Preview Cards */
+.theme-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.theme-card {
+  border: 1.5px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 12px;
+  text-align: left;
+  background: var(--bg-surface);
+  transition: border-color 140ms var(--ease);
+}
+.theme-card.active { border-color: var(--brand-primary); box-shadow: 0 0 0 2px var(--focus-ring); }
+.theme-preview {
+  height: 56px;
+  border-radius: 8px;
+  margin-bottom: 10px;
+  padding: 8px;
+  display: flex;
+  gap: 6px;
+  border: 1px solid var(--border-subtle);
+}
+
+/* ==========================================================================
+   10. MODALS, COMMAND PALETTE, MOBILE BOTTOM TAB & BOTTOM SHEET
+   ========================================================================== */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: var(--bg-overlay);
+  backdrop-filter: blur(4px);
+  display: none;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12vh 16px 24px;
+}
+.modal-backdrop.open { display: flex; }
+.cmd-dialog {
+  width: 100%;
+  max-width: 580px;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  animation: fadeSlide 160ms var(--ease);
+}
+
+/* Mobile Bottom Tab Bar */
+.mobile-tabbar {
+  display: none;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  height: calc(var(--mobile-tabbar-h) + var(--safe-bottom));
+  padding-bottom: var(--safe-bottom);
+  background: color-mix(in srgb, var(--bg-surface) 94%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-top: 1px solid var(--border-subtle);
+  grid-template-columns: repeat(5, 1fr);
+}
+.tab-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  min-height: 44px;
+}
+.tab-btn.active { color: var(--brand-primary); font-weight: 650; }
+
+/* Bottom Sheet */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: var(--bg-overlay);
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+}
+.sheet-backdrop.open { display: flex; }
+.sheet-panel {
+  width: 100%;
+  max-width: 540px;
+  max-height: 84dvh;
+  background: var(--bg-surface-elevated);
+  border-radius: 20px 20px 0 0;
+  border-top: 1px solid var(--border-default);
+  padding: 10px 18px calc(20px + var(--safe-bottom));
+  overflow-y: auto;
+  box-shadow: var(--shadow-lg);
+  animation: sheetUp 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes sheetUp {
+  from { transform: translateY(40px); opacity: 0.7; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-default);
+  margin: 0 auto 14px;
+}
+
+/* Toast Notification */
+.toast {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 100;
+  background: var(--text-primary);
+  color: var(--text-inverse);
+  padding: 10px 16px;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: var(--shadow-md);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(10px);
+  transition: all 200ms var(--ease);
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+
+/* ==========================================================================
+   11. RESPONSIVE BREAKPOINTS (TABLET 768-1279px & MOBILE H5 < 768px)
+   ========================================================================== */
+@media (max-width: 1279px) {
+  .desktop-window-controls { display: none; }
+  .wb-grid { grid-template-columns: 1fr; }
+  .resume-split { grid-template-columns: 1fr; }
+  .provenance-sticky { position: static; }
+  .sidebar {
+    width: var(--sidebar-collapsed-w);
+    padding: 12px 8px;
+    align-items: center;
+  }
+  .sidebar .nav-label,
+  .sidebar .nav-group-title,
+  .sidebar .goal-switcher-meta,
+  .sidebar .sidebar-footer-text,
+  .sidebar .nav-badge { display: none; }
+  .sidebar .nav-item { justify-content: center; padding: 0; width: 44px; height: 42px; }
+  .sidebar .goal-switcher { justify-content: center; padding: 8px; width: 44px; }
+  .app-shell.tablet-drawer-open .sidebar {
+    position: fixed;
+    left: 0;
+    top: var(--topbar-h);
+    width: var(--sidebar-w);
+    z-index: 60;
+    align-items: stretch;
+    padding: 12px 10px;
+    box-shadow: var(--shadow-lg);
+    background: var(--bg-surface);
+  }
+  .app-shell.tablet-drawer-open .sidebar .nav-label,
+  .app-shell.tablet-drawer-open .sidebar .nav-group-title,
+  .app-shell.tablet-drawer-open .sidebar .goal-switcher-meta,
+  .app-shell.tablet-drawer-open .sidebar .sidebar-footer-text,
+  .app-shell.tablet-drawer-open .sidebar .nav-badge { display: inline-flex; }
+  .app-shell.tablet-drawer-open .sidebar .nav-group-title,
+  .app-shell.tablet-drawer-open .sidebar .goal-switcher-meta { display: block; }
+  .app-shell.tablet-drawer-open .sidebar .nav-item { justify-content: flex-start; padding: 0 10px; width: 100%; }
+  .app-shell.tablet-drawer-open .sidebar .goal-switcher { justify-content: flex-start; width: 100%; }
+  .main-content { padding: 20px 20px 44px; }
+}
+
+@media (max-width: 767px) {
+  .sidebar { display: none !important; }
+  .brand-mark, #sidebarToggleBtn, .omnibox-trigger, .mode-label-desktop { display: none; }
+  .mobile-goal-trigger { display: inline-flex; }
+  .mobile-tabbar { display: grid; }
+  .app-shell.focus-mode .mobile-tabbar { display: none; }
+
+  .main-content {
+    padding: 14px 14px calc(var(--mobile-tabbar-h) + 28px + var(--safe-bottom));
+  }
+  .app-shell.focus-mode .main-content {
+    padding: 12px 12px calc(24px + var(--safe-bottom));
+  }
+
+  .card { padding: 15px; border-radius: 13px; }
+  .confirm-body { padding: 14px 15px 16px; }
+  .page-title { font-size: 18.5px; }
+  .stepper { grid-template-columns: repeat(2, 1fr); }
+  .plan-grid { grid-template-columns: repeat(2, 1fr); }
+  .agent-dock { grid-template-columns: 1fr; }
+  .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+  .citation-split { grid-template-columns: 1fr; padding: 0 15px 14px; }
+  .settings-layout { grid-template-columns: 1fr; gap: 14px; }
+  .settings-nav {
+    position: static;
+    flex-direction: row;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .settings-nav-btn { width: auto; white-space: nowrap; flex-shrink: 0; }
+  .form-grid { grid-template-columns: 1fr; }
+  .theme-cards { grid-template-columns: 1fr; }
+  .btn { min-height: 42px; }
+  .btn-sm { min-height: 36px; }
+  .icon-btn { width: 40px; height: 40px; }
+  .question-card { padding: 18px 16px; }
+  .exam-topbar { top: calc(var(--topbar-h) + var(--safe-top)); padding: 9px 12px; }
+  .toast { left: 14px; right: 14px; bottom: calc(var(--mobile-tabbar-h) + 14px); text-align: center; }
+  .session-capsule .capsule-detail { display: none; }
+}
+</style>
+</head>
+<body>
+
+<div class="app-shell" id="appShell">
+
+  <!-- ==================== GLOBAL TOPBAR ==================== -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <button class="icon-btn" id="sidebarToggleBtn" aria-label="展开或收起侧边栏" title="折叠侧边栏 / 平板抽屉">
+        <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+      </button>
+
+      <div class="brand-mark">
+        <span class="brand-logo">工</span>
+        <span>求职工作台</span>
+      </div>
+
+      <!-- Mobile Target Switcher -->
+      <button class="mobile-goal-trigger" onclick="openGoalSheet()" aria-label="切换求职目标">
+        <span id="mobileGoalName">字节 · AI Agent 实习</span>
+        <svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+    </div>
+
+    <!-- Desktop / Tablet Omnibox -->
+    <button class="omnibox-trigger" onclick="openCmdModal()" aria-label="一句话给 Agent 或快捷跳转">
+      <span class="omnibox-left">
+        <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/></svg>
+        <span>一句话给 Agent，或搜索岗位、复盘与题库…</span>
+      </span>
+      <span class="kbd">⌘K</span>
+    </button>
+
+    <div class="topbar-right">
+      <!-- Live Session Capsule -->
+      <button class="session-capsule tabular" onclick="switchView('interview')" title="返回进行中的模拟面试">
+        <span class="pulse-dot"></span>
+        <span>第 2/4 题</span>
+        <span class="capsule-detail">· <span id="topTimer">14:28</span></span>
+      </button>
+
+      <!-- Mode Transparency Badge -->
+      <button class="badge badge-live mode-label-desktop" id="globalModeBadge" onclick="toggleModeDemo()" title="点击预览：真实模型 vs 免费脚本演示">
+        <span style="width:6px;height:6px;border-radius:50%;background:currentColor;"></span>
+        <span id="globalModeText">真实模型 Live</span>
+      </button>
+
+      <!-- Mobile AI Omnibox Icon -->
+      <button class="icon-btn" style="display:none;" id="mobileAiBtn" onclick="openCmdModal()" aria-label="一句话给 Agent">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/></svg>
+      </button>
+
+      <!-- Theme Switch -->
+      <button class="icon-btn" id="themeToggleBtn" onclick="toggleTheme()" aria-label="切换浅色或深色主题" title="切换浅色 / 深色模式">
+        <svg class="ico" id="themeIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </button>
+
+      <!-- Frameless Desktop Shell Window Controls -->
+      <div class="desktop-window-controls" id="desktopWinControls" title="桌面客户端无边框窗口控制槽位（Web端自动隐藏）">
+        <button class="win-btn" onclick="showToast('桌面壳控制：最小化窗口')" aria-label="最小化">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+        <button class="win-btn" onclick="showToast('桌面壳控制：最大化 / 还原')" aria-label="最大化">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1.5"/></svg>
+        </button>
+        <button class="win-btn close" onclick="showToast('桌面壳控制：关闭前会保护本地草稿')" aria-label="关闭">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="app-body">
+
+    <!-- ==================== LEFT SIDEBAR (DESKTOP / TABLET) ==================== -->
+    <aside class="sidebar" aria-label="主导航">
+      <button class="goal-switcher" onclick="openGoalSheet()" title="切换或新建求职目标">
+        <span class="goal-avatar">AI</span>
+        <div class="goal-switcher-meta">
+          <div class="goal-switcher-title" id="sidebarGoalName">字节 · AI Agent 实习</div>
+          <div class="goal-switcher-sub"><span>上海</span> · <span>目标已确认</span></div>
+        </div>
+        <svg class="ico ico-sm nav-label" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+
+      <nav class="nav-group">
+        <div class="nav-group-title">求职主线</div>
+        <button class="nav-item active" data-view="workbench" onclick="switchView('workbench')">
+          <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span class="nav-label">工作台</span>
+          <span class="nav-badge warn">待确认</span>
+        </button>
+        <button class="nav-item" data-view="interview" onclick="switchView('interview')">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span class="nav-label">模拟面试</span>
+          <span class="nav-badge tabular">进行中</span>
+        </button>
+        <button class="nav-item" data-view="review" onclick="switchView('review')">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span class="nav-label">面试复盘</span>
+        </button>
+        <button class="nav-item" data-view="resume" onclick="switchView('resume')">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+          <span class="nav-label">材料与简历</span>
+          <span class="nav-badge tabular">v3</span>
+        </button>
+        <button class="nav-item" onclick="showToast('原型聚焦展示 5 大核心屏，岗位研究/笔试/投递规范详见设计文档')">
+          <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span class="nav-label">岗位研究</span>
+        </button>
+        <button class="nav-item" onclick="showToast('笔试与算法（无代码判题）：错题可联动进入面试首题')">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <span class="nav-label">笔试与算法</span>
+        </button>
+        <button class="nav-item" onclick="showToast('申请跟踪与站点进度同步：所有同步写入均需人工确认')">
+          <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 10h10M7 14h6"/></svg>
+          <span class="nav-label">申请跟踪</span>
+        </button>
+      </nav>
+
+      <nav class="nav-group">
+        <div class="nav-group-title">全局中心（免目标可用）</div>
+        <button class="nav-item" onclick="showToast('面试资料中心：题库 / 面经与 Wiki / 外部来源统一管理')">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          <span class="nav-label">面试资料</span>
+        </button>
+        <button class="nav-item" data-view="settings" onclick="switchView('settings')">
+          <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span class="nav-label">系统设置</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer" title="所有简历、面试记录与配置均保存在本机">
+        <svg class="ico ico-sm" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <span class="sidebar-footer-text">本机运行 · 数据仅存本地</span>
+      </div>
+    </aside>
+
+    <!-- ==================== MAIN CONTENT ==================== -->
+    <main class="main-content">
+      <div class="page-container" id="pageContainer">
+
+        <!-- ================================================================
+             VIEW 1: WORKBENCH (ACTIVE + COLD START TOGGLE)
+             ================================================================ -->
+        <section class="view-section active" id="view-workbench">
+          <div class="page-header">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                <span class="badge badge-success">目标已确认</span>
+                <span class="badge badge-neutral">已选岗位 · 绑定简历 v3</span>
+              </div>
+              <h1 class="page-title" id="wbTitle">字节跳动 · AI Agent 应用开发实习生</h1>
+              <p class="page-sub">原始意向：“我想找上海 AI Agent 应用开发实习，每周 4 天，熟悉 Python、RAG 与工具调用”</p>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div class="segmented" aria-label="切换工作台预览形态">
+                <button class="seg-btn active" id="btnWbActive" onclick="setWbMode('active')">已有目标态</button>
+                <button class="seg-btn" id="btnWbCold" onclick="setWbMode('cold')">首次空态</button>
+              </div>
+              <button class="btn btn-secondary btn-sm" onclick="openGoalSheet()">切换目标</button>
+            </div>
+          </div>
+
+          <!-- Form A: Cold Start Empty State -->
+          <div id="wbColdState" style="display:none;">
+            <div class="cold-start-wrap">
+              <div style="text-align:center;margin-bottom:4px;">
+                <span class="badge badge-brand" style="margin-bottom:10px;">本地优先 · 严肃训练工作台</span>
+                <h2 style="margin:0;font-size:24px;font-weight:650;letter-spacing:-0.02em;">写一句你的求职意向，现在就可以开始</h2>
+                <p style="margin:8px 0 0;color:var(--text-secondary);font-size:14px;">方向还不清楚也能开始，不需要先准备好简历；后续每一步都由你确认后再执行。</p>
+              </div>
+
+              <div class="card" style="display:flex;flex-direction:column;gap:14px;">
+                <textarea class="intent-textarea" id="coldIntentInput" placeholder="例如：我想找上海 AI Agent 应用开发实习，每周 4 天，熟悉 Python 和 RAG，希望先按岗位 JD 练一场模拟面试…"></textarea>
+
+                <div class="sample-chips">
+                  <span style="font-size:12px;color:var(--text-tertiary);align-self:center;">试试示例：</span>
+                  <button class="sample-chip" onclick="fillSample('我想找上海 AI Agent 应用开发实习，每周 4 天，熟悉 Python、RAG 和 Function Calling')">上海 AI Agent 实习</button>
+                  <button class="sample-chip" onclick="fillSample('2027 届 Java 后端开发校招，重点准备高并发、MySQL 索引与分布式事务，意向杭州/北京')">Java 后端校招</button>
+                  <button class="sample-chip" onclick="fillSample('目前只有一段后端项目经历，想先根据手头 JD 梳理简历要点再做 15 分钟快练')">先整理简历再快练</button>
+                </div>
+
+                <details style="border-top:1px solid var(--border-subtle);padding-top:12px;">
+                  <summary style="cursor:pointer;font-size:13px;font-weight:550;color:var(--text-secondary);list-style:none;display:flex;align-items:center;justify-content:space-between;">
+                    <span>补充条件（城市策略 / 招聘类型 / 粘贴 JD 原文 / 本次不用简历）</span>
+                    <span style="font-size:12px;color:var(--text-tertiary);">可选 ▾</span>
+                  </summary>
+                  <div class="form-grid" style="margin-top:12px;">
+                    <div class="field">
+                      <label class="field-label">目标方向</label>
+                      <select class="input"><option>自动判断（推荐）</option><option>AI 应用 / Agent 工程师</option><option>Java 后端开发</option></select>
+                    </div>
+                    <div class="field">
+                      <label class="field-label">意向城市与策略</label>
+                      <input class="input" value="上海（优先）" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label">招聘类型</label>
+                      <select class="input"><option>实习</option><option>校招</option><option>社招</option></select>
+                    </div>
+                    <div class="field" style="justify-content:flex-end;">
+                      <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;height:38px;">
+                        <input type="checkbox" /> 本次暂不关联简历，直接按岗位准备
+                      </label>
+                    </div>
+                  </div>
+                </details>
+
+                <div style="display:flex;gap:10px;flex-wrap:wrap;padding-top:4px;">
+                  <button class="btn btn-primary btn-lg" style="flex:1;" onclick="setWbMode('active');showToast('已创建求职目标，正在为你呈现工作台')">创建求职目标</button>
+                  <button class="btn btn-secondary btn-lg" onclick="switchView('interview')">已有 JD，直接准备一场面试</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Form B: Active Goal Hub -->
+          <div id="wbActiveState">
+            <!-- Career Progress Stepper -->
+            <div class="stepper" style="margin-bottom:20px;">
+              <div class="step-item done">
+                <span class="step-dot">✓</span>
+                <div><div class="step-name">明确目标</div><div class="step-meta">已确认</div></div>
+              </div>
+              <div class="step-item done">
+                <span class="step-dot">✓</span>
+                <div><div class="step-name">选定岗位</div><div class="step-meta">字节 · AI</div></div>
+              </div>
+              <div class="step-item done">
+                <span class="step-dot">✓</span>
+                <div><div class="step-name">材料与简历</div><div class="step-meta">初稿 v3</div></div>
+              </div>
+              <div class="step-item current">
+                <span class="step-dot tabular">4</span>
+                <div><div class="step-name">模拟面试</div><div class="step-meta">待确认开场</div></div>
+              </div>
+              <div class="step-item todo">
+                <span class="step-dot tabular">5</span>
+                <div><div class="step-name">投递与跟进</div><div class="step-meta">可选阶段</div></div>
+              </div>
+            </div>
+
+            <div class="wb-grid">
+              <!-- Main Column -->
+              <div class="wb-main">
+                <!-- Next Action Hero + Human-in-the-Loop Plan Confirmation Card -->
+                <div class="card-confirm" id="planConfirmCard">
+                  <div class="confirm-banner">
+                    <span style="display:flex;align-items:center;gap:7px;">
+                      <svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                      待你确认 · 本次训练计划已冻结，确认前绝不创建场次
+                    </span>
+                    <span class="mono" style="font-size:11.5px;opacity:0.9;">指纹 #9e4a7c12</span>
+                  </div>
+                  <div class="confirm-body">
+                    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                      <div>
+                        <h2 style="margin:0;font-size:17px;font-weight:650;">按已选岗位 JD 进行 45 分钟完整模拟面试</h2>
+                        <p style="margin:4px 0 0;font-size:13px;color:var(--text-secondary);">沿用已选岗位「AI Agent 应用开发实习生」与简历初稿 v3，包含 1 道算法错题定向开场。</p>
+                      </div>
+                      <span class="badge badge-coach">陪练反馈模式</span>
+                    </div>
+
+                    <div class="plan-grid tabular">
+                      <div class="plan-cell">
+                        <div class="plan-cell-label">题量与预计时长</div>
+                        <div class="plan-cell-val">10 题 · 约 45 分钟</div>
+                      </div>
+                      <div class="plan-cell">
+                        <div class="plan-cell-label">JD 核心考点覆盖</div>
+                        <div class="plan-cell-val" style="color:var(--brand-primary);">核心 4 / 5 项</div>
+                      </div>
+                      <div class="plan-cell">
+                        <div class="plan-cell-label">跨场证据与简历</div>
+                        <div class="plan-cell-val">简历 v3 · 3 条历史观察</div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--text-secondary);">
+                        <span>题源透明构成</span>
+                        <span class="info-wrap" id="infoPlan">
+                          <button class="info-btn" onclick="toggleInfo('infoPlan')" aria-label="题源说明">?</button>
+                          <span class="info-popover">计划已锁定当前题库与资料版本。若后续修改题库或简历，已开启的本场次仍保持冻结版本不变。</span>
+                        </span>
+                      </div>
+                      <div class="comp-bar" aria-label="题源构成分布">
+                        <div class="comp-seg-1" title="按 JD 新出题 4 题"></div>
+                        <div class="comp-seg-2" title="复用面试 Wiki 3 题"></div>
+                        <div class="comp-seg-3" title="公开面经候选 2 题"></div>
+                        <div class="comp-seg-4" title="近期算法错题 1 题"></div>
+                      </div>
+                      <div class="comp-legend tabular">
+                        <span><i class="legend-dot" style="background:var(--brand-primary);"></i>按 JD 出题 4</span>
+                        <span><i class="legend-dot" style="background:var(--mode-coach-fg);"></i>面试 Wiki 3</span>
+                        <span><i class="legend-dot" style="background:var(--status-info-fg);"></i>面经候选 2</span>
+                        <span><i class="legend-dot" style="background:var(--status-warn-fg);"></i>错题联动 1</span>
+                      </div>
+                    </div>
+
+                    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px;padding-top:14px;border-top:1px solid var(--border-subtle);">
+                      <button class="btn btn-primary btn-lg" onclick="switchView('interview');showToast('已确认训练计划，进入沉浸考场')">
+                        <svg class="ico" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                        确认并开场
+                      </button>
+                      <button class="btn btn-secondary" onclick="showToast('已暂缓开场，计划草稿保留在工作台')">这次不开场</button>
+                      <button class="btn btn-ghost btn-sm" style="margin-left:auto;" onclick="showToast('可切换 15 分钟快练或自选最多 6 个技术重点 Tag')">切换快练 / 自选重点 ▸</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Agent Quick Dock -->
+                <div>
+                  <div class="section-head">
+                    <h3 class="section-title">角色工作区直达</h3>
+                    <span style="font-size:12px;color:var(--text-tertiary);">围绕当前求职目标同步上下文</span>
+                  </div>
+                  <div class="agent-dock">
+                    <button class="dock-card" onclick="switchView('resume')">
+                      <div class="dock-top">
+                        <span class="dock-icon"><svg class="ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>
+                        <span class="badge badge-neutral tabular">初稿 v3</span>
+                      </div>
+                      <div class="dock-title">材料与简历改写</div>
+                      <div class="dock-desc">12 条事实已核对 · 逐句可溯源原文</div>
+                    </button>
+
+                    <button class="dock-card" onclick="switchView('interview')">
+                      <div class="dock-top">
+                        <span class="dock-icon"><svg class="ico" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+                        <span class="badge badge-coach">1 场进行中</span>
+                      </div>
+                      <div class="dock-title">模拟面试 / 陪练</div>
+                      <div class="dock-desc">支持实战评估与陪练讲解双模式</div>
+                    </button>
+
+                    <button class="dock-card" onclick="switchView('review')">
+                      <div class="dock-top">
+                        <span class="dock-icon"><svg class="ico" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
+                        <span class="badge badge-success tabular">5 份复盘</span>
+                      </div>
+                      <div class="dock-title">结构化面试复盘</div>
+                      <div class="dock-desc">双引用核对 · 薄弱观察一键复测</div>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Aside Column -->
+              <div class="wb-aside">
+                <!-- Factual Stats (NO FAKE SCORES) -->
+                <div class="card card-compact">
+                  <div class="section-head" style="margin-bottom:10px;">
+                    <h3 class="section-title" style="font-size:14px;">累计练习事实</h3>
+                    <span style="font-size:11.5px;color:var(--text-tertiary);">客观计数 · 不打分</span>
+                  </div>
+                  <div class="facts-mini-grid tabular">
+                    <div class="fact-box"><div class="fact-num">6</div><div class="fact-label">面试场次</div></div>
+                    <div class="fact-box"><div class="fact-num">34</div><div class="fact-label">已作答题</div></div>
+                    <div class="fact-box"><div class="fact-num">5</div><div class="fact-label">复盘报告</div></div>
+                  </div>
+                </div>
+
+                <!-- Recent Sessions -->
+                <div class="card card-compact">
+                  <div class="section-head" style="margin-bottom:10px;">
+                    <h3 class="section-title" style="font-size:14px;">近期面试场次</h3>
+                    <button class="btn btn-ghost btn-sm" onclick="switchView('review')">全部</button>
+                  </div>
+                  <div class="session-list tabular">
+                    <button class="session-row" onclick="switchView('interview')">
+                      <div>
+                        <div style="font-size:13px;font-weight:600;display:flex;align-items:center;gap:6px;">
+                          #12 陪练场 <span class="badge badge-coach" style="padding:1px 6px;font-size:11px;">进行中</span>
+                        </div>
+                        <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">AI Agent 私有库 v2 · 2/4 题</div>
+                      </div>
+                      <svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                    </button>
+                    <button class="session-row" onclick="switchView('review')">
+                      <div>
+                        <div style="font-size:13px;font-weight:600;display:flex;align-items:center;gap:6px;">
+                          #11 实战评估 <span class="badge badge-success" style="padding:1px 6px;font-size:11px;">已出报告</span>
+                        </div>
+                        <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">内置 AI 工程库 v1 · 4/4 题</div>
+                      </div>
+                      <svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Agent Run Track & Tool Approval Card -->
+                <div class="card card-compact" style="border-color:var(--status-warn-border);">
+                  <div class="section-head" style="margin-bottom:8px;">
+                    <h3 class="section-title" style="font-size:14px;">协调器提案待审批</h3>
+                    <span class="badge badge-live" style="font-size:11px;padding:1px 7px;">真实模型</span>
+                  </div>
+                  <p style="margin:0 0 12px;font-size:12.5px;color:var(--text-secondary);line-height:1.55;">
+                    协调器请求调用工具 <strong>公开岗位详情读取</strong>，以补充核验字节校招官网 JD 的最新技能要求。
+                  </p>
+                  <div id="approvalBtns" style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button class="btn btn-primary btn-sm" style="flex:1;" onclick="handleApproval('仅本次允许')">仅本次允许</button>
+                    <button class="btn btn-secondary btn-sm" onclick="handleApproval('这类都自动')">这类都自动</button>
+                    <button class="btn btn-danger-ghost btn-sm" onclick="handleApproval('已拒绝')">拒绝</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW 2: IMMERSIVE MOCK INTERVIEW ROOM
+             ================================================================ -->
+        <section class="view-section" id="view-interview">
+          <div style="max-width:760px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:16px;">
+
+            <!-- Sticky Exam Top Bar -->
+            <div class="exam-topbar">
+              <div class="exam-progress-wrap">
+                <span class="badge badge-coach">陪练反馈 · 模式已锁定</span>
+                <span class="tabular" style="font-size:13px;font-weight:650;" id="qCounter">第 2 / 4 题</span>
+                <div class="mini-bar"><div class="mini-bar-fill" id="qProgressFill" style="width:50%;"></div></div>
+              </div>
+
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span class="timer-pill tabular" id="examTimerPill">
+                  <svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                  <span id="examTimer">14:28</span>
+                </span>
+                <button class="btn btn-ghost btn-sm" onclick="toggleRetryDemo()" title="模拟网络中断后的幂等重放恢复态">模拟异常态</button>
+                <button class="btn btn-danger-ghost btn-sm" onclick="switchView('review');showToast('本场已结束，已为你生成结构化复盘报告')">结束本场</button>
+              </div>
+            </div>
+
+            <!-- Idempotent Retry Recovery Banner (Toggleable Demo) -->
+            <div class="card-confirm" id="retryBanner" style="display:none;border-left-color:var(--status-danger-fg);border-color:var(--status-danger-border);">
+              <div class="confirm-banner" style="background:var(--status-danger-bg);color:var(--status-danger-fg);border-bottom-color:var(--status-danger-border);">
+                <span>网络连接中断，上一答提交结果尚未确认（你的回答原文已保存在本地）</span>
+              </div>
+              <div style="padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                <span style="font-size:12.5px;color:var(--text-secondary);">系统使用幂等请求令牌，点击重试不会造成重复扣费或重复提交。</span>
+                <div style="display:flex;gap:8px;">
+                  <button class="btn btn-secondary btn-sm" onclick="toggleRetryDemo();showToast('已核对服务端状态：当前仍在第 2 题')">刷新状态核对</button>
+                  <button class="btn btn-primary btn-sm" onclick="toggleRetryDemo();showToast('已使用同一请求令牌恢复连接')">用同一请求重试</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Coaching Feedback Card (Only in Coaching Mode) -->
+            <div class="coach-card">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                <span style="font-size:13px;font-weight:650;color:var(--mode-coach-fg);display:flex;align-items:center;gap:6px;">
+                  <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+                  教练讲解 · 针对第 1 题（已标记「已辅导」）
+                </span>
+                <span class="badge badge-neutral" style="font-size:11px;">模型输出 · 非标准答案</span>
+              </div>
+              <p style="margin:0;font-size:13.5px;line-height:1.68;color:var(--text-primary);">
+                你上一答清晰说出了向量检索的语义优势，但忽略了<strong>专有名词与精确错误码召回率低</strong>的工程痛点。建议用「问题场景 → 混合召回架构 → 重排延迟权衡」三步组织回答。下面围绕同一主题做一道进阶追问：
+              </p>
+            </div>
+
+            <!-- Main Question Card -->
+            <div class="question-card" id="questionCard">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+                  <span class="badge badge-brand">依据上一答追问</span>
+                  <span class="badge badge-neutral">面试 Wiki v2</span>
+                  <span class="badge badge-neutral">无已核验参考答案</span>
+                </div>
+                <span style="font-size:12px;color:var(--text-tertiary);">建议思考与作答 3–5 分钟</span>
+              </div>
+
+              <h2 class="question-stem" id="questionStem">
+                在你的 RAG 系统里同时启用 BM25 关键词检索和 Dense Vector 语义检索时，两路召回的相似度分数量纲完全不同。你会如何设计融合排序（Fusion / Rerank）方案？如果线上 P99 延迟预算只有 400ms，你会做哪些取舍？
+              </h2>
+
+              <!-- Clarification Card (Appears on click) -->
+              <div class="clarify-box" id="clarifyBox" style="display:none;">
+                <div style="font-size:12px;font-weight:650;color:var(--brand-primary);margin-bottom:4px;">题目范围澄清（不提供答案提示 · 不改变倒计时）</div>
+                本题聚焦于“多路召回结果合并”与“延迟约束下的架构取舍”两部分。你可以结合自己简历中的知识库项目，也可以按常规百万级文档库场景作答，不需要写出完整代码。
+              </div>
+            </div>
+
+            <!-- Processing Skeleton State (Shown briefly when submitting) -->
+            <div class="skeleton-card" id="examLoadingSkeleton" style="display:none;">
+              <div style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--brand-primary);">
+                <span class="pulse-dot"></span> 正在整理你的回答并生成下一题（已保存原答）…
+              </div>
+              <div class="skel-line" style="width:72%;"></div>
+              <div class="skel-line" style="width:94%;"></div>
+              <div class="skel-line" style="width:58%;"></div>
+            </div>
+
+            <!-- Answer Editor -->
+            <div class="exam-editor-wrap">
+              <textarea class="exam-textarea" id="examAnswerInput" maxlength="1500" placeholder="写下你的核心思路、方案权衡与落地经验…（系统会自动本地保护草稿，切题自动隔离）">我会采用两阶段方案：
+1. 粗排融合阶段不使用直接加权求和，因为 BM25 是无界正数而余弦相似度在 [-1, 1]，我优先采用 RRF（Reciprocal Rank Fusion），只依赖各路排名位次 1/(k+rank)，对量纲不敏感且几乎零额外延迟。
+2. 精排阶段针对 Top-50 候选引入轻量 Cross-Encoder（如 bge-reranker-base）截断到 Top-8。为了满足 400ms P99，我会对两路召回并发执行并设置 120ms 超时降级，同时对高频 Query 做语义缓存。</textarea>
+              <div class="exam-toolbar">
+                <div class="draft-status tabular">
+                  <span class="dot-saved"></span>
+                  <span>草稿已本地保存</span>
+                  <span>·</span>
+                  <span id="charCount">236 / 1500</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <button class="btn btn-ghost btn-sm" onclick="toggleClarify()">澄清题意</button>
+                  <button class="btn btn-secondary btn-sm" onclick="submitExamAnswer(true)">跳过本题</button>
+                  <button class="btn btn-primary btn-sm" id="submitAnswerBtn" onclick="submitExamAnswer(false)">提交这一答</button>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW 3: STRUCTURED 4-LAYER INTERVIEW REVIEW
+             ================================================================ -->
+        <section class="view-section" id="view-review">
+          <div style="max-width:920px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:20px;">
+
+            <!-- Review Header -->
+            <div class="page-header">
+              <div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                  <span class="badge badge-success">复盘报告已生成</span>
+                  <span class="badge badge-live">真实模型 Live</span>
+                  <span class="badge badge-neutral">场次 #11 · 实战评估</span>
+                </div>
+                <h1 class="page-title">字节跳动 · AI Agent 应用开发实习生 · 面试复盘</h1>
+                <p class="page-sub">本报告不作正式评分或通过率预测，仅基于你的回答原文与可查来源做事实核对与练习参考。</p>
+              </div>
+              <div style="display:flex;gap:8px;">
+                <button class="btn btn-secondary btn-sm" onclick="showToast('已重新同步最新报告状态')">刷新状态</button>
+                <button class="btn btn-primary btn-sm" onclick="switchView('interview')">再练一场</button>
+              </div>
+            </div>
+
+            <!-- Layer 1: Factual Overview -->
+            <div class="kpi-grid tabular">
+              <div class="kpi-card">
+                <div class="kpi-label">本场题目数</div>
+                <div class="kpi-value">4 题</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">已完成作答</div>
+                <div class="kpi-value">4 题</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">形成事实观察</div>
+                <div class="kpi-value">3 条</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">结束方式</div>
+                <div class="kpi-value" style="font-size:17px;margin-top:9px;">全部答完结束</div>
+              </div>
+            </div>
+
+            <!-- JD Coverage Matrix -->
+            <div class="card">
+              <div class="section-head" style="margin-bottom:6px;">
+                <h2 class="section-title">JD 考点覆盖矩阵 <span class="badge badge-brand tabular">核心已问 4/5</span></h2>
+                <span style="font-size:12px;color:var(--text-secondary);">题源：按 JD 出题 2 · Wiki 1 · 追问 1</span>
+              </div>
+              <div class="coverage-row">
+                <span class="cov-pill"><i class="cov-dot asked"></i><strong>核心</strong> · RAG 混合检索与重排 <span class="tabular" style="color:var(--text-tertiary);">×2</span></span>
+                <span class="cov-pill"><i class="cov-dot asked"></i><strong>核心</strong> · Function Calling 失败重试 <span class="tabular" style="color:var(--text-tertiary);">×1</span></span>
+                <span class="cov-pill"><i class="cov-dot asked"></i><strong>核心</strong> · 上下文长度与成本控制 <span class="tabular" style="color:var(--text-tertiary);">×1</span></span>
+                <span class="cov-pill"><i class="cov-dot candidate"></i><strong>核心</strong> · Agent 评测集构建（有候选未问）</span>
+                <span class="cov-pill"><i class="cov-dot miss"></i><strong>加分</strong> · 多 Agent 状态持久化</span>
+              </div>
+            </div>
+
+            <!-- Layer 2: Your Answers Timeline (Collapsible) -->
+            <div class="card">
+              <div class="section-head">
+                <h2 class="section-title">你的作答时间轴（共 4 题）</h2>
+                <span style="font-size:12px;color:var(--text-tertiary);">完整原文已本地归档</span>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:10px;">
+                <details open style="border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:12px 14px;">
+                  <summary style="cursor:pointer;font-weight:600;font-size:13.5px;display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none;">
+                    <span>Q2 · 多路召回融合排序与 400ms 延迟权衡</span>
+                    <span style="display:flex;gap:6px;"><span class="badge badge-coach" style="font-size:11px;">已辅导</span><span class="badge badge-neutral" style="font-size:11px;">展开/收起</span></span>
+                  </summary>
+                  <p style="margin:10px 0 0;font-size:13.5px;color:var(--text-secondary);line-height:1.68;">
+                    “我会优先采用 RRF 融合 BM25 与向量检索，避免分数尺度不一致；精排阶段对 Top-50 使用 Cross-Encoder 并对两路召回设置 120ms 超时降级…”
+                  </p>
+                </details>
+                <details style="border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:12px 14px;">
+                  <summary style="cursor:pointer;font-weight:600;font-size:13.5px;display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none;">
+                    <span>Q3 · Agent 工具调用出现半成功或超时如何保证幂等性？</span>
+                    <span class="badge badge-neutral" style="font-size:11px;">按 JD 生成</span>
+                  </summary>
+                  <p style="margin:10px 0 0;font-size:13.5px;color:var(--text-secondary);line-height:1.68;">
+                    “我会在模型调用工具失败时把错误信息塞回上下文让 LLM 重新试一次，并在数据库层面加唯一索引防止重复插入。”
+                  </p>
+                </details>
+              </div>
+            </div>
+
+            <!-- Layer 3: Dual-Citation Observations & Retest -->
+            <div>
+              <div class="section-head">
+                <h2 class="section-title">事实观察与定向复测</h2>
+                <span style="font-size:12px;color:var(--text-secondary);">每条观察均绑定原答与资料双引用</span>
+              </div>
+
+              <div class="obs-card">
+                <div class="obs-head">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <span class="badge badge-warn">工程边界待补充</span>
+                    <span style="font-size:12px;color:var(--text-tertiary);">关联 Q3 · Agent 工具调用可靠性</span>
+                  </div>
+                  <div style="font-size:15px;font-weight:600;">提到了把报错回传模型重试，但未区分「可重试瞬时错误」与「有副作用写操作」，缺少幂等键传递设计。</div>
+                </div>
+
+                <div class="citation-split">
+                  <div class="cite-block cite-user">
+                    <div class="cite-label"><span>引用 A · 你的回答原文</span><span class="mono">Q3</span></div>
+                    “我会在模型调用工具失败时把错误信息塞回上下文让 LLM 重新试一次，并在数据库层面加唯一索引防止重复插入。”
+                  </div>
+                  <div class="cite-block cite-ref">
+                    <div class="cite-label"><span>引用 B · 参考资料摘录</span><span class="mono">#REF-04 ↗</span></div>
+                    外部写操作（支付、发消息、创单）不能仅依赖模型自发重试，应由调用框架为单次工具意图生成 Idempotency-Key，并明确区分 4xx 参数错与 5xx/超时。
+                  </div>
+                </div>
+
+                <div class="retest-strip">
+                  <div style="flex:1;min-width:220px;">
+                    <div style="font-size:12px;font-weight:650;color:var(--brand-primary);margin-bottom:2px;">可以练这一题 · 定向复测情景</div>
+                    <div style="font-size:13px;color:var(--text-primary);">如果 Agent 调用外部“发送审批通知”接口超时未收到响应，你会如何在框架层避免重复发送并告知模型当前状态？</div>
+                  </div>
+                  <button class="btn btn-soft btn-sm" onclick="startTargetedRetest()">
+                    <svg class="ico ico-sm" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                    练这一题
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Layer 4: Next Step Footer -->
+            <div class="card card-compact" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+              <div>
+                <div style="font-size:14px;font-weight:600;">下一步建议</div>
+                <div style="font-size:12.5px;color:var(--text-secondary);">将本场练习关联到投递记录，或把 Q3 沉淀进你的面试 Wiki。</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="btn btn-secondary btn-sm" onclick="showToast('已打开面试 Wiki，可审阅新沉淀草稿')">查看面试 Wiki</button>
+                <button class="btn btn-primary btn-sm" onclick="showToast('已准备关联「字节跳动 · AI Agent 实习」投递记录')">去记录本次投递</button>
+              </div>
+            </div>
+
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW 4: MATERIALS & RESUME PROVENANCE STUDIO
+             ================================================================ -->
+        <section class="view-section" id="view-resume">
+          <div class="page-header">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                <span class="badge badge-brand tabular">当前版本 v3</span>
+                <span class="badge badge-live">材料改写模型已启用</span>
+                <span class="badge badge-success">材料覆盖度 11/12 片段</span>
+              </div>
+              <h1 class="page-title">材料与简历工作室</h1>
+              <p class="page-sub">点击任意简历条目即可核对原始材料出处与改写依据，绝不凭空编造项目经历。</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-secondary btn-sm" onclick="showToast('已导出标准 Markdown 简历文件')">导出 Markdown</button>
+              <button class="btn btn-primary btn-sm" onclick="switchView('interview')">基于此版开始面试</button>
+            </div>
+          </div>
+
+          <div class="resume-split">
+            <!-- Left: Structured Resume Draft -->
+            <div class="card" style="display:flex;flex-direction:column;gap:14px;">
+              <div class="section-head" style="margin-bottom:0;">
+                <h2 class="section-title">项目经历 · 改写初稿</h2>
+                <span style="font-size:12px;color:var(--text-tertiary);">点击条目查看右侧溯源</span>
+              </div>
+
+              <div class="resume-bullet selected" data-bid="b1" onclick="selectBullet('b1', this)">
+                <div style="font-size:14px;line-height:1.65;">
+                  主导企业内部技术文档 <strong>RAG 问答助手</strong>检索链路重构，采用 BM25 + 向量双路召回与 RRF 融合排序，并引入轻量重排模型，在自建 120 条问答评测集上将 Top-3 命中率由 64% 提升至 83%。
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <span class="badge badge-success" style="font-size:11px;">来源 · 项目自述片段 #2 · 事实已核对 ✓</span>
+                  <span style="font-size:11.5px;color:var(--brand-primary);font-weight:550;">查看原文溯源 →</span>
+                </div>
+              </div>
+
+              <div class="resume-bullet" data-bid="b2" onclick="selectBullet('b2', this)">
+                <div style="font-size:14px;line-height:1.65;">
+                  设计基于 Function Calling 的工单分诊 Agent 编排层，对外部查询工具增加超时降级与结构化参数校验，日均辅助处理约 300 条内部咨询并保留完整工具调用审计日志。
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <span class="badge badge-warn" style="font-size:11px;">来源 · 实习周报片段 #5 · 待你复核数字</span>
+                  <span style="font-size:11.5px;color:var(--text-secondary);">查看原文溯源 →</span>
+                </div>
+              </div>
+
+              <div class="card-subtle" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                <span style="font-size:12.5px;color:var(--text-secondary);">支持上传 PDF / DOCX（先解析预览再确认入库）或零模型直导原文。</span>
+                <button class="btn btn-secondary btn-sm" onclick="showToast('文件上传将先展示纯文本解析预览，确认前不会写入材料库')">+ 导入原始材料</button>
+              </div>
+            </div>
+
+            <!-- Right: Sticky Provenance Inspector & Timeline -->
+            <div class="provenance-sticky" style="display:flex;flex-direction:column;gap:14px;">
+              <div class="card">
+                <div class="section-head" style="margin-bottom:10px;">
+                  <h3 class="section-title" style="font-size:14px;">逐句溯源核查</h3>
+                  <span class="badge badge-neutral mono" id="provId">SRC-#2</span>
+                </div>
+                <div class="cite-block cite-user" style="margin-bottom:12px;">
+                  <div class="cite-label"><span>原始材料原文摘录</span><span id="provFile">项目经历_RAG.md</span></div>
+                  <div id="provOriginal">“之前单靠向量搜专业报错码老是漏，我把 ES 的 BM25 和向量一起搜再用 RRF 合并，又加了 bge-reranker。自己整理了 <span class="highlight-mark">120 道常见问答</span> 测下来，前三条命中率从 <span class="highlight-mark">64% 涨到 83%</span>。”</div>
+                </div>
+                <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.6;margin-bottom:14px;">
+                  <strong>改写说明：</strong><span id="provNote">仅做技术简历化结构精炼，所有核心指标（120 条评测集、64% → 83%）严格取自你的原始自述，未新增未核实事实。</span>
+                </div>
+                <div style="display:flex;gap:8px;">
+                  <button class="btn btn-primary btn-sm" style="flex:1;" onclick="showToast('已确认保留此改写条目')">确认此条事实</button>
+                  <button class="btn btn-secondary btn-sm" onclick="showToast('已还原为上一版措辞')">还原原文</button>
+                </div>
+              </div>
+
+              <div class="card card-compact">
+                <div class="section-head" style="margin-bottom:8px;">
+                  <h3 class="section-title" style="font-size:14px;">版本时间线</h3>
+                  <span style="font-size:11.5px;color:var(--text-tertiary);">恢复不覆盖旧版</span>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:8px;font-size:12.5px;" class="tabular">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span><strong>v3</strong> · 对齐字节 JD 改写</span>
+                    <span class="badge badge-brand" style="font-size:11px;">当前绑定</span>
+                  </div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;color:var(--text-secondary);">
+                    <span><strong>v2</strong> · 补充 RAG 评测数据</span>
+                    <button class="btn btn-ghost btn-sm" onclick="showToast('已将 v2 恢复为新版本 v4')">恢复</button>
+                  </div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;color:var(--text-tertiary);">
+                    <span><strong>v1</strong> · 原始 PDF 零模型直导</span>
+                    <button class="btn btn-ghost btn-sm" onclick="showToast('已将 v1 恢复为新版本 v4')">恢复</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW 5: SYSTEM SETTINGS (MODEL & BUDGET SECURITY)
+             ================================================================ -->
+        <section class="view-section" id="view-settings">
+          <div class="page-header">
+            <div>
+              <h1 class="page-title">系统设置</h1>
+              <p class="page-sub">独立于具体求职目标的本机配置；所有模型调用均受硬费用上限保护。</p>
+            </div>
+          </div>
+
+          <div class="settings-layout">
+            <!-- Secondary Settings Nav -->
+            <nav class="settings-nav" aria-label="设置分组">
+              <button class="settings-nav-btn active" onclick="switchSettingTab('model', this)">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                模型与费用安全
+              </button>
+              <button class="settings-nav-btn" onclick="switchSettingTab('appearance', this)">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>
+                外观与账号
+              </button>
+              <button class="settings-nav-btn" onclick="switchSettingTab('autonomy', this)">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                Agent 自治与定制
+              </button>
+              <button class="settings-nav-btn" onclick="switchSettingTab('about', this)">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                本机数据与关于
+              </button>
+            </nav>
+
+            <!-- Setting Panel: Model & Budget -->
+            <div id="stab-model" style="display:flex;flex-direction:column;gap:18px;">
+              <div class="card">
+                <div class="section-head">
+                  <h2 class="section-title">模型接口与连通性探测</h2>
+                  <span class="badge badge-neutral">保存配置绝不发请求</span>
+                </div>
+                <div class="form-grid">
+                  <div class="field">
+                    <label class="field-label">常用服务商预设</label>
+                    <select class="input">
+                      <option>DeepSeek（OpenAI 兼容）</option>
+                      <option>OpenAI 官方</option>
+                      <option>本地 Ollama / vLLM</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="field-label">模型名称</label>
+                    <input class="input mono" value="deepseek-chat" />
+                  </div>
+                  <div class="field">
+                    <label class="field-label">API 服务地址</label>
+                    <input class="input mono" value="https://api.deepseek.com/v1" />
+                  </div>
+                  <div class="field">
+                    <label class="field-label">API Key（写入后自动脱敏）</label>
+                    <input class="input mono" type="password" value="sk-xxxxxxxxxxxxxxxxxxxx" />
+                  </div>
+                </div>
+
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid var(--border-subtle);">
+                  <div id="probeResult" style="font-size:12.5px;color:var(--text-secondary);">仅当你主动点击「测试连接」时，才发送 1 次最小化探测请求。</div>
+                  <div style="display:flex;gap:8px;">
+                    <button class="btn btn-secondary btn-sm" id="probeBtn" onclick="runProbeTest()">测试连接</button>
+                    <button class="btn btn-primary btn-sm" onclick="showToast('模型配置已保存到本机，未发起网络请求')">保存配置</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="section-head">
+                  <h2 class="section-title">三大能力独立开关与硬费用上限（¥）</h2>
+                  <span class="badge badge-live">超额自动暂停</span>
+                </div>
+
+                <div style="display:flex;flex-direction:column;gap:12px;" class="tabular">
+                  <!-- Budget 1 -->
+                  <div class="budget-card">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+                      <div>
+                        <span style="font-weight:650;font-size:14px;">面试官模型</span>
+                        <span class="badge badge-success" style="margin-left:8px;font-size:11px;">授权活跃</span>
+                      </div>
+                      <button class="switch on" onclick="this.classList.toggle('on');showToast('已更新面试官模型调用开关')" aria-label="开关面试官模型"></button>
+                    </div>
+                    <div class="meter-track"><div class="meter-fill ok" style="width:14.2%;"></div></div>
+                    <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-secondary);flex-wrap:wrap;gap:6px;">
+                      <span>已花费 <strong>¥0.142</strong></span>
+                      <span>剩余估算 <strong>¥0.858</strong></span>
+                      <span>单次授权上限 <strong>¥1.000</strong> · <button style="color:var(--brand-primary);font-weight:600;" onclick="showToast('已打开新建授权上限表单')">新建授权</button></span>
+                    </div>
+                  </div>
+
+                  <!-- Budget 2 -->
+                  <div class="budget-card">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+                      <div>
+                        <span style="font-weight:650;font-size:14px;">材料改写模型</span>
+                        <span class="badge badge-warn" style="margin-left:8px;font-size:11px;">余额偏低</span>
+                      </div>
+                      <button class="switch on" onclick="this.classList.toggle('on');showToast('已更新材料改写模型调用开关')" aria-label="开关材料改写模型"></button>
+                    </div>
+                    <div class="meter-track"><div class="meter-fill warn" style="width:82%;"></div></div>
+                    <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-secondary);flex-wrap:wrap;gap:6px;">
+                      <span>已花费 <strong>¥0.410</strong></span>
+                      <span>剩余估算 <strong>¥0.090</strong></span>
+                      <span>单次授权上限 <strong>¥0.500</strong> · <button style="color:var(--brand-primary);font-weight:600;" onclick="showToast('已重置材料改写授权额度至 ¥0.500')">新建授权</button></span>
+                    </div>
+                  </div>
+
+                  <!-- Budget 3 -->
+                  <div class="budget-card">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+                      <div>
+                        <span style="font-weight:650;font-size:14px;">面试准备模型</span>
+                        <span class="badge badge-scripted" style="margin-left:8px;font-size:11px;">已暂停 · 回退免费演示</span>
+                      </div>
+                      <button class="switch" onclick="this.classList.toggle('on');showToast('已切换面试准备模型开关')" aria-label="开关面试准备模型"></button>
+                    </div>
+                    <div class="meter-track"><div class="meter-fill paused" style="width:100%;"></div></div>
+                    <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-secondary);flex-wrap:wrap;gap:6px;">
+                      <span>已花费 <strong>¥0.200</strong></span>
+                      <span>剩余估算 <strong>¥0.000</strong></span>
+                      <span>单次授权上限 <strong>¥0.200</strong> · <button style="color:var(--brand-primary);font-weight:600;" onclick="showToast('已为面试准备模型新建 ¥0.200 授权')">新建授权</button></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Setting Panel: Appearance & Account -->
+            <div id="stab-appearance" style="display:none;flex-direction:column;gap:16px;">
+              <div class="card">
+                <div class="section-head"><h2 class="section-title">外观主题</h2></div>
+                <div class="theme-cards">
+                  <button class="theme-card active" id="tcLight" onclick="applyTheme('light')">
+                    <div class="theme-preview" style="background:#F6F5F1;">
+                      <div style="width:26%;background:#E7E5DE;border-radius:4px;"></div>
+                      <div style="flex:1;background:#FFFFFF;border-radius:4px;border:1px solid #E7E5DE;"></div>
+                    </div>
+                    <div style="font-weight:600;font-size:13.5px;">浅色（宣纸松墨）</div>
+                    <div style="font-size:12px;color:var(--text-secondary);">默认 · 舒适长文阅读</div>
+                  </button>
+                  <button class="theme-card" id="tcDark" onclick="applyTheme('dark')">
+                    <div class="theme-preview" style="background:#111211;border-color:#272A27;">
+                      <div style="width:26%;background:#181A18;border-radius:4px;"></div>
+                      <div style="flex:1;background:#212421;border-radius:4px;border:1px solid #343834;"></div>
+                    </div>
+                    <div style="font-weight:600;font-size:13.5px;">深色（曜石雾松）</div>
+                    <div style="font-size:12px;color:var(--text-secondary);">夜间专注低眩光</div>
+                  </button>
+                  <button class="theme-card" onclick="applyTheme(window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');showToast('已同步系统外观设置')">
+                    <div class="theme-preview" style="background:linear-gradient(135deg,#F6F5F1 50%,#181A18 50%);"></div>
+                    <div style="font-weight:600;font-size:13.5px;">跟随系统</div>
+                    <div style="font-size:12px;color:var(--text-secondary);">自动切换浅色 / 深色</div>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Setting Panel: Autonomy -->
+            <div id="stab-autonomy" style="display:none;flex-direction:column;gap:16px;">
+              <div class="card">
+                <div class="section-head"><h2 class="section-title">Agent 自治策略与已记住的授权</h2></div>
+                <p style="margin:0 0 12px;font-size:13px;color:var(--text-secondary);">当前模式：<strong>部分自动（高影响动作如开场、写入同步始终先询问）</strong></p>
+                <div style="display:flex;flex-direction:column;gap:8px;">
+                  <div class="session-row" style="cursor:default;">
+                    <div>
+                      <div style="font-size:13px;font-weight:600;">公开岗位详情读取</div>
+                      <div style="font-size:12px;color:var(--text-secondary);">当前策略：<span style="color:var(--status-success-fg);font-weight:600;">自动执行</span></div>
+                    </div>
+                    <button class="btn btn-danger-ghost btn-sm" onclick="this.closest('.session-row').remove();showToast('已撤销该工具的长期自动授权')">撤销</button>
+                  </div>
+                  <div class="session-row" style="cursor:default;">
+                    <div>
+                      <div style="font-size:13px;font-weight:600;">招聘站点进度读取</div>
+                      <div style="font-size:12px;color:var(--text-secondary);">当前策略：每次询问（写入前始终需逐条确认）</div>
+                    </div>
+                    <span class="badge badge-neutral">默认安全</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Setting Panel: Local Data & About -->
+            <div id="stab-about" style="display:none;flex-direction:column;gap:16px;">
+              <div class="card">
+                <div class="section-head"><h2 class="section-title">产品诚实边界（四大不做声明）</h2><span class="badge badge-neutral mono">v2.0 Local-First</span></div>
+                <div class="form-grid" style="font-size:13px;color:var(--text-secondary);">
+                  <div class="card-subtle"><strong>1. 绝不代答作弊</strong><br/>实战评估期间不给提示与标准答案，仅辅助训练与复盘。</div>
+                  <div class="card-subtle"><strong>2. 绝不伪造评分</strong><br/>不虚构综合分、星级或击败百分比，只呈现客观事实。</div>
+                  <div class="card-subtle"><strong>3. 绝不擅自投递</strong><br/>不保存招聘站点密码，所有投递与同步写入由你确认。</div>
+                  <div class="card-subtle"><strong>4. 改写基于原文</strong><br/>每条简历改写均绑定原始材料溯源，绝不凭空编造经历。</div>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </section>
+
+      </div>
+    </main>
+  </div>
+
+  <!-- ==================== MOBILE H5 BOTTOM 5-TAB BAR ==================== -->
+  <nav class="mobile-tabbar" aria-label="移动端底部导航">
+    <button class="tab-btn active" data-tab="workbench" onclick="switchView('workbench')">
+      <svg class="ico ico-lg" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      <span>工作台</span>
+    </button>
+    <button class="tab-btn" data-tab="interview" onclick="switchView('interview')">
+      <svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <span>面试</span>
+    </button>
+    <button class="tab-btn" data-tab="resume" onclick="switchView('resume')">
+      <svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      <span>简历</span>
+    </button>
+    <button class="tab-btn" data-tab="review" onclick="switchView('review')">
+      <svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+      <span>复盘</span>
+    </button>
+    <button class="tab-btn" data-tab="more" onclick="openMoreSheet()">
+      <svg class="ico ico-lg" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+      <span>更多</span>
+    </button>
+  </nav>
+</div>
+
+<!-- ==================== GLOBAL COMMAND PALETTE (⌘K) ==================== -->
+<div class="modal-backdrop" id="cmdModal" onclick="if(event.target===this) closeCmdModal()">
+  <div class="cmd-dialog" role="dialog" aria-label="一句话给 Agent">
+    <div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--border-subtle);">
+      <svg class="ico" style="color:var(--brand-primary);" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/></svg>
+      <input id="cmdInput" style="flex:1;border:none;outline:none;background:transparent;font-size:15px;" placeholder="告诉 Agent 想做什么，例如：按当前 JD 出 3 道 RAG 追问…" />
+      <button class="btn btn-primary btn-sm" onclick="submitCmd()">发送</button>
+    </div>
+    <div style="padding:10px 12px 14px;display:flex;flex-direction:column;gap:4px;">
+      <div style="font-size:11.5px;font-weight:600;color:var(--text-tertiary);padding:4px 8px;">快捷直达与意图建议</div>
+      <button class="session-row" style="border:none;" onclick="closeCmdModal();switchView('interview')">
+        <span>继续进行中的模拟面试（#12 陪练 · 第 2/4 题）</span><span class="badge badge-coach">考场</span>
+      </button>
+      <button class="session-row" style="border:none;" onclick="closeCmdModal();switchView('review')">
+        <span>查看最近一次复盘报告（#11 实战评估 · 3 条观察）</span><span class="badge badge-neutral">复盘</span>
+      </button>
+      <button class="session-row" style="border:none;" onclick="closeCmdModal();switchView('settings')">
+        <span>查看模型费用额度与授权上限（已用 ¥0.752）</span><span class="badge badge-live">设置</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== GOAL SWITCHER BOTTOM SHEET ==================== -->
+<div class="sheet-backdrop" id="goalSheet" onclick="if(event.target===this) closeSheets()">
+  <div class="sheet-panel">
+    <div class="sheet-handle"></div>
+    <div class="section-head">
+      <h3 class="section-title">切换求职目标</h3>
+      <button class="btn btn-primary btn-sm" onclick="closeSheets();switchView('workbench');setWbMode('cold')">+ 新建目标</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      <button class="session-row" style="border-color:var(--brand-primary);background:var(--brand-soft);" onclick="selectGoal('字节跳动 · AI Agent 应用开发实习生','字节 · AI Agent 实习')">
+        <div>
+          <div style="font-weight:650;">字节跳动 · AI Agent 应用开发实习生</div>
+          <div style="font-size:12px;color:var(--text-secondary);">上海 · 已绑简历 v3 · 6 场练习</div>
+        </div>
+        <span class="badge badge-brand">当前</span>
+      </button>
+      <button class="session-row" onclick="selectGoal('阿里云 · Java 后端开发工程师（秋招）','阿里云 · Java 后端')">
+        <div>
+          <div style="font-weight:650;">阿里云 · Java 后端开发工程师（秋招）</div>
+          <div style="font-size:12px;color:var(--text-secondary);">杭州 · 已绑简历 v1 · 2 场练习</div>
+        </div>
+        <span class="badge badge-neutral">切换</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== MOBILE "MORE" BOTTOM SHEET ==================== -->
+<div class="sheet-backdrop" id="moreSheet" onclick="if(event.target===this) closeSheets()">
+  <div class="sheet-panel">
+    <div class="sheet-handle"></div>
+    <div class="section-head">
+      <h3 class="section-title">更多模块与设置</h3>
+      <span class="badge badge-live" style="font-size:11px;">真实模型 Live</span>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">
+      <button class="dock-card" onclick="closeSheets();showToast('岗位研究：公开来源查岗与自建 JD 核验')">
+        <div class="dock-title">岗位研究</div>
+        <div class="dock-desc">选岗与条件核验</div>
+      </button>
+      <button class="dock-card" onclick="closeSheets();showToast('笔试与算法：客观题测验与错题联动')">
+        <div class="dock-title">笔试与算法</div>
+        <div class="dock-desc">题库与刷题登记</div>
+      </button>
+      <button class="dock-card" onclick="closeSheets();showToast('申请跟踪：投递时间线与站点同步确认')">
+        <div class="dock-title">申请跟踪</div>
+        <div class="dock-desc">投递状态机</div>
+      </button>
+      <button class="dock-card" onclick="closeSheets();showToast('面试资料中心：题库 / 面经 / Wiki')">
+        <div class="dock-title">面试资料中心</div>
+        <div class="dock-desc">免目标独立使用</div>
+      </button>
+    </div>
+    <button class="btn btn-secondary" style="width:100%;" onclick="closeSheets();switchView('settings')">进入系统设置（模型与费用安全）</button>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ==========================================================================
+// INTERACTIVE PROTOTYPE LOGIC (ZERO DEPENDENCY VANILLA JS)
+// ==========================================================================
+const shell = document.getElementById('appShell');
+let currentView = 'workbench';
+let isLiveMode = true;
+let timerSeconds = 14 * 60 + 28;
+let currentQ = 2;
+
+// Responsive helper for mobile AI icon
+function syncResponsiveUI() {
+  const isMobile = window.innerWidth < 768;
+  document.getElementById('mobileAiBtn').style.display = isMobile ? 'inline-flex' : 'none';
+}
+window.addEventListener('resize', syncResponsiveUI);
+syncResponsiveUI();
+
+// Sidebar toggle (Desktop collapse / Tablet overlay drawer)
+document.getElementById('sidebarToggleBtn').addEventListener('click', () => {
+  if (window.innerWidth < 1280) {
+    shell.classList.toggle('tablet-drawer-open');
+  } else {
+    shell.classList.toggle('sidebar-collapsed');
+  }
+});
+
+// Switch Views
+function switchView(view) {
+  currentView = view;
+  document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active'));
+  const target = document.getElementById('view-' + view);
+  if (target) target.classList.add('active');
+
+  // Update sidebar & bottom tab active states
+  document.querySelectorAll('.nav-item').forEach(el => {
+    el.classList.toggle('active', el.dataset.view === view);
+  });
+  document.querySelectorAll('.tab-btn').forEach(el => {
+    el.classList.toggle('active', el.dataset.tab === view);
+  });
+
+  // Focus Mode automatically engages inside Mock Interview Room
+  shell.classList.toggle('focus-mode', view === 'interview');
+  shell.classList.remove('tablet-drawer-open');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+// Workbench Mode Toggle (Active vs Cold Start)
+function setWbMode(mode) {
+  const isCold = mode === 'cold';
+  document.getElementById('wbColdState').style.display = isCold ? 'block' : 'none';
+  document.getElementById('wbActiveState').style.display = isCold ? 'none' : 'block';
+  document.getElementById('btnWbActive').classList.toggle('active', !isCold);
+  document.getElementById('btnWbCold').classList.toggle('active', isCold);
+}
+function fillSample(text) {
+  document.getElementById('coldIntentInput').value = text;
+}
+
+// Theme Switching
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  const isDark = theme === 'dark';
+  document.getElementById('tcLight')?.classList.toggle('active', !isDark);
+  document.getElementById('tcDark')?.classList.toggle('active', isDark);
+  document.getElementById('themeIcon').innerHTML = isDark
+    ? '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>'
+    : '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>';
+}
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme');
+  applyTheme(cur === 'dark' ? 'light' : 'dark');
+}
+
+// Live vs Scripted Demo Mode Toggle
+function toggleModeDemo() {
+  isLiveMode = !isLiveMode;
+  const badge = document.getElementById('globalModeBadge');
+  const txt = document.getElementById('globalModeText');
+  if (isLiveMode) {
+    badge.className = 'badge badge-live mode-label-desktop';
+    txt.textContent = '真实模型 Live';
+    showToast('当前：真实模型模式（按次计费，受硬预算上限保护）');
+  } else {
+    badge.className = 'badge badge-scripted mode-label-desktop';
+    txt.textContent = '免费脚本演示';
+    showToast('当前：免费脚本演示模式（本机离线，不调用模型不扣费）');
+  }
+}
+
+// Agent Tool Approval Demo
+function handleApproval(action) {
+  const box = document.getElementById('approvalBtns');
+  box.innerHTML = `<span class="badge badge-success">已处理：${action}</span>`;
+  showToast('协调器已记录你的人工决策：' + action);
+}
+
+// Exam Room Countdown (Tabular Numerals)
+setInterval(() => {
+  if (timerSeconds > 0) timerSeconds--;
+  const m = String(Math.floor(timerSeconds / 60)).padStart(2, '0');
+  const s = String(timerSeconds % 60).padStart(2, '0');
+  const formatted = `${m}:${s}`;
+  document.getElementById('examTimer').textContent = formatted;
+  document.getElementById('topTimer').textContent = formatted;
+  if (timerSeconds < 120) {
+    document.getElementById('examTimerPill').classList.add('warn');
+  }
+}, 1000);
+
+// Exam Answer Character Count
+const examInput = document.getElementById('examAnswerInput');
+examInput.addEventListener('input', () => {
+  document.getElementById('charCount').textContent = `${examInput.value.length} / 1500`;
+});
+
+function toggleClarify() {
+  const box = document.getElementById('clarifyBox');
+  box.style.display = box.style.display === 'none' ? 'block' : 'none';
+}
+
+function toggleRetryDemo() {
+  const b = document.getElementById('retryBanner');
+  b.style.display = b.style.display === 'none' ? 'block' : 'none';
+}
+
+const nextQuestions = [
+  "如果 Agent 在调用外部「发送审批通知」接口时遇到 504 超时，服务端可能已经执行成功。你如何在框架层设计幂等键与状态回查，避免模型盲目重试导致重复通知？",
+  "最后一道架构题：如果业务要求把这套 RAG + Agent 系统从单租户扩展到多部门权限隔离，你会把权限过滤放在检索前（Pre-filter）还是检索后（Post-filter）？两者各有什么坑？"
+];
+
+function submitExamAnswer(skipped) {
+  const skel = document.getElementById('examLoadingSkeleton');
+  const qCard = document.getElementById('questionCard');
+  skel.style.display = 'flex';
+  qCard.style.opacity = '0.55';
+  showToast(skipped ? '已跳过本题，正在准备下一题…' : '回答已保存，正在生成下一题…');
+
+  setTimeout(() => {
+    skel.style.display = 'none';
+    qCard.style.opacity = '1';
+    if (currentQ < 4) {
+      currentQ++;
+      document.getElementById('qCounter').textContent = `第 ${currentQ} / 4 题`;
+      document.getElementById('qProgressFill').style.width = `${(currentQ / 4) * 100}%`;
+      document.getElementById('questionStem').textContent = nextQuestions[currentQ - 3] || nextQuestions[0];
+      document.getElementById('clarifyBox').style.display = 'none';
+      examInput.value = '';
+      document.getElementById('charCount').textContent = '0 / 1500';
+      showToast(`已进入第 ${currentQ} 题`);
+    } else {
+      switchView('review');
+      showToast('全部 4 题作答完毕，已为你呈现结构化复盘报告');
+    }
+  }, 850);
+}
+
+function startTargetedRetest() {
+  switchView('interview');
+  document.getElementById('questionStem').textContent = nextQuestions[0];
+  document.getElementById('qCounter').textContent = '定向复测 · 1 / 1 题';
+  document.getElementById('qProgressFill').style.width = '100%';
+  showToast('已以该薄弱观察为首题，开启定向陪练');
+}
+
+// Resume Provenance Inspector
+const provData = {
+  b1: {
+    id: 'SRC-#2',
+    file: '项目经历_RAG.md',
+    orig: '“之前单靠向量搜专业报错码老是漏，我把 ES 的 BM25 和向量一起搜再用 RRF 合并，又加了 bge-reranker。自己整理了 <span class="highlight-mark">120 道常见问答</span> 测下来，前三条命中率从 <span class="highlight-mark">64% 涨到 83%</span>。”',
+    note: '仅做技术简历化结构精炼，所有核心指标（120 条评测集、64% → 83%）严格取自你的原始自述，未新增未核实事实。'
+  },
+  b2: {
+    id: 'SRC-#5',
+    file: '实习周报_2026Q3.docx',
+    orig: '“用 Function Calling 做了个工单分诊小助手，加了 JSON Schema 校验和超时降级，上周平均每天跑了 <span class="highlight-mark">大概三百来条</span> 内部咨询，每次调用都落了日志。”',
+    note: '原文表述为“大概三百来条”，改写为“约 300 条”并标记为待你复核，确认准确后再锁定进简历正式版。'
+  }
+};
+function selectBullet(id, el) {
+  document.querySelectorAll('.resume-bullet').forEach(b => b.classList.remove('selected'));
+  el.classList.add('selected');
+  const d = provData[id];
+  document.getElementById('provId').textContent = d.id;
+  document.getElementById('provFile').textContent = d.file;
+  document.getElementById('provOriginal').innerHTML = d.orig;
+  document.getElementById('provNote').textContent = d.note;
+}
+
+// Settings Sub-Tabs & Probe Test
+function switchSettingTab(tab, btn) {
+  ['model', 'appearance', 'autonomy', 'about'].forEach(t => {
+    const el = document.getElementById('stab-' + t);
+    if (el) el.style.display = t === tab ? 'flex' : 'none';
+  });
+  document.querySelectorAll('.settings-nav-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+function runProbeTest() {
+  const btn = document.getElementById('probeBtn');
+  const res = document.getElementById('probeResult');
+  btn.disabled = true;
+  btn.textContent = '探测中…';
+  res.innerHTML = '正在发送 1 次最小化连通性探测…';
+  setTimeout(() => {
+    btn.disabled = false;
+    btn.textContent = '测试连接';
+    res.innerHTML = '<span style="color:var(--status-success-fg);font-weight:600;">✓ 连接成功</span> · <span class="mono">412ms</span> · deepseek-chat · 回显正常';
+  }, 700);
+}
+
+// Modals, Sheets, Popovers & Keyboard Shortcut ⌘K
+function openCmdModal() {
+  document.getElementById('cmdModal').classList.add('open');
+  setTimeout(() => document.getElementById('cmdInput').focus(), 40);
+}
+function closeCmdModal() { document.getElementById('cmdModal').classList.remove('open'); }
+function submitCmd() {
+  const val = document.getElementById('cmdInput').value.trim();
+  closeCmdModal();
+  showToast(val ? `已发送给本机协调器：“${val.slice(0, 22)}…”` : '已唤起协调器');
+  document.getElementById('cmdInput').value = '';
+}
+function openGoalSheet() { document.getElementById('goalSheet').classList.add('open'); }
+function openMoreSheet() { document.getElementById('moreSheet').classList.add('open'); }
+function closeSheets() {
+  document.getElementById('goalSheet').classList.remove('open');
+  document.getElementById('moreSheet').classList.remove('open');
+}
+function selectGoal(full, shortName) {
+  document.getElementById('wbTitle').textContent = full;
+  document.getElementById('sidebarGoalName').textContent = shortName;
+  document.getElementById('mobileGoalName').textContent = shortName;
+  closeSheets();
+  showToast('已切换当前求职目标：' + shortName);
+}
+
+function toggleInfo(id) {
+  document.getElementById(id).classList.toggle('open');
+}
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.info-wrap')) {
+    document.querySelectorAll('.info-wrap.open').forEach(el => el.classList.remove('open'));
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    openCmdModal();
+  } else if (e.key === 'Escape') {
+    closeCmdModal();
+    closeSheets();
+  }
+});
+
+// Toast
+let toastTimer;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+</script>
+</body>
+</html>

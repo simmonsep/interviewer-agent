@@ -140,14 +140,21 @@ export function InterviewReview({review,busy,desktop,onOpenApplications,onStartA
     aria-label="事实与观察">
     <h3>复盘 · 事实与观察</h3>
     <p className="fine-print">每条观察都引用你的原回答与一条参考来源；这是关联核对，不是能力评分。</p>
-    {review.observations.map(observation=><article className="interview-observation" key={observation.id}>
-     <span className="eyebrow">答题观察 · {observationLabel[observation.label]??observation.label}</span>
-     <p>{observation.summary}</p>
-     <blockquote><span className="citation-label">你的回答原文</span><p>{observation.answer_quote}</p></blockquote>
-     <blockquote><span className="citation-label">参考来源摘录 · {observation.evidence_id}</span><p>{observation.evidence_quote}</p>
-      {observation.evidence_source?.url&&<a href={observation.evidence_source.url} target="_blank" rel="noopener noreferrer">
-       {observation.evidence_source.url} ↗</a>}</blockquote>
-     {observation.correction&&<p className="fine-print">该观察已撤回：{observation.correction}</p>}
+    {review.observations.map(observation=><article className={`interview-observation d-obs-card${observation.correction?' is-retracted':''}`} key={observation.id}>
+     <div className="d-obs-head">
+      <div style={{display:'flex',alignItems:'center',gap:'8px',flexWrap:'wrap'}}>
+       <span className="tag warn">答题观察 · {observationLabel[observation.label]??observation.label}</span>
+       {observation.correction&&<span className="tag">已撤回</span>}
+      </div>
+      <p>{observation.summary}</p>
+      {observation.correction&&<p className="fine-print">该观察已撤回：{observation.correction}</p>}
+     </div>
+     <div className="d-citation-split">
+      <blockquote className="d-cite-user"><span className="citation-label">引用 A · 你的回答原文</span><p>{observation.answer_quote}</p></blockquote>
+      <blockquote className="d-cite-ref"><span className="citation-label">引用 B · 参考来源摘录 · {observation.evidence_id}</span><p>{observation.evidence_quote}</p>
+       {observation.evidence_source?.url&&<a href={observation.evidence_source.url} target="_blank" rel="noopener noreferrer">
+        {observation.evidence_source.url} ↗</a>}</blockquote>
+     </div>
      {(()=>{
       // 收尾 01: the server already resolved this observation to an authored retest prompt.
       // There is deliberately no "start now" button: the interview guard requires the topic to
@@ -156,15 +163,19 @@ export function InterviewReview({review,busy,desktop,onOpenApplications,onStartA
       const drill=review.retests.find(item=>item.observationId===observation.id);
       if(!drill)return null;
       return <div className="d-review-retest" data-testid={`review-retest-${observation.id}`}>
-       <span className="eyebrow">可以练这一题 · {drill.topicTitle}</span>
-       <p className="d-review-retest-question">{drill.question}</p>
-       <p className="fine-print">来源：本场这条观察（原答见上）· 题库版次 {drill.packVersion}。
-        {drill.assisted?'这条回答是在辅导后给出的，不能当作独立能力。':'这是同一主题的新情景，不是能力评分。'}</p>
-       <div className="d-review-retest-actions">
-        {onStartRetest&&<button type="button" className="secondary" disabled={busy}
-         data-testid={`review-start-retest-${observation.id}`}
-         onClick={()=>onStartRetest(drill)}>练这一题</button>}
-        <a href={drill.referenceUrl} target="_blank" rel="noopener noreferrer">参考来源 ↗</a>
+       <div className="d-retest-row">
+        <div className="d-retest-main">
+         <span className="eyebrow">可以练这一题 · {drill.topicTitle}</span>
+         <p className="d-review-retest-question">{drill.question}</p>
+         <p className="fine-print">来源：本场这条观察（原答见上）· 题库版次 {drill.packVersion}。
+          {drill.assisted?'这条回答是在辅导后给出的，不能当作独立能力。':'这是同一主题的新情景，不是能力评分。'}</p>
+        </div>
+        <div className="d-review-retest-actions" style={{display:'flex',alignItems:'center',gap:'10px',flexWrap:'wrap'}}>
+         {onStartRetest&&<button type="button" className="d-btn-soft" disabled={busy}
+          data-testid={`review-start-retest-${observation.id}`}
+          onClick={()=>onStartRetest(drill)}>练这一题</button>}
+         <a href={drill.referenceUrl} target="_blank" rel="noopener noreferrer">参考来源 ↗</a>
+        </div>
        </div>
        <p className="fine-print">点「练这一题」会开一场定向陪练，首题就是上面的建议题；作答记在新的一场，不改这次记录。已有进行中的场次时会先让你继续原场。</p>
       </div>;

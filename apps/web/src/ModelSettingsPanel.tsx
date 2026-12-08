@@ -32,6 +32,32 @@ function spendText(state:string|undefined,spent?:number|null,remaining?:number|n
  return `${state==='PAUSED'?'已暂停 · ':''}${used}${left}`;
 }
 
+function BudgetMeter({title,state,spent,cap,remaining,testId,onRenew,renewTestId,busy}:{
+ title:string;state?:string;spent?:number|null;cap:number;remaining?:number|null;
+ testId:string;onRenew:()=>void;renewTestId:string;busy:boolean;
+}){
+ const safeCap=Math.max(0.01,cap);
+ const pct=typeof spent==='number'?Math.min(100,Math.max(0,Math.round((spent/safeCap)*100))):0;
+ const tone=state==='PAUSED'||pct>=100?'is-paused':pct>=75?'is-warn':'is-ok';
+ return <div className="d-budget-meter tabular" data-testid={testId}>
+  <div className="d-budget-meter-head">
+   <span><strong>{title}</strong>{' '}
+    <span className={`tag ${state==='PAUSED'?'bad':pct>=75?'warn':'done'}`}>
+     {state==='PAUSED'?'已暂停':state==='ACTIVE'?(pct>=75?'余额偏低':'授权活跃'):'待读取'}
+    </span>
+   </span>
+   <button type="button" className="text-button" data-testid={renewTestId} disabled={busy} onClick={onRenew}>新建授权</button>
+  </div>
+  <div className="d-meter-track" aria-hidden="true">
+   <div className={`d-meter-fill ${tone}`} style={{width:`${state==='PAUSED'?100:pct}%`}}/>
+  </div>
+  <div style={{display:'flex',justifyContent:'space-between',flexWrap:'wrap',gap:'6px',fontSize:'12px',color:'var(--text-secondary)'}}>
+   <span>{spendText(state,spent,remaining)}</span>
+   <span>单次授权上限 <strong>¥{safeCap.toFixed(2)}</strong></span>
+  </div>
+ </div>;
+}
+
 export function ModelSettingsSection(){
  const [state,setState]=useState<State|null>(null);
  const [missing,setMissing]=useState(false);
@@ -221,37 +247,38 @@ export function ModelSettingsSection(){
     <span className="val">{state.active?'真实模型已启用':state.enabled?'已保存，重启后生效':saved?'已保存，未启用':'免费脚本模式'}</span></div>
    {state.enabled&&<div className="d-set-row"><span>面试/教练授权</span>
     <span className="val">{state.live_authorization?`${state.live_authorization} · 上限 ¥${(state.live_cap_cny||cap).toFixed(2)}`:'尚未创建（保存后生成）'}</span></div>}
-   {state.enabled&&state.live_authorization&&<div className="d-set-row" data-testid="live-spend">
-    <span>面试/教练授权已用</span>
-    <span className="val">{spendText(state.live_state,state.live_spent_cny,state.live_remaining_cny)}</span></div>}
+   {state.enabled&&state.live_authorization
+    ?<BudgetMeter title="面试官 / 教练模型额度" state={state.live_state} spent={state.live_spent_cny} cap={state.live_cap_cny||cap}
+      remaining={state.live_remaining_cny} testId="live-spend" renewTestId="renew-live" busy={busy} onRenew={()=>renew('interview')}/>
+    :state.enabled&&<div className="d-set-row"><span>面试/教练授权操作</span>
+     <span className="val"><button type="button" data-testid="renew-live" disabled={busy}
+      onClick={()=>renew('interview')}>新建授权</button></span></div>}
    {state.enabled&&state.live_state==='PAUSED'&&<p className="error" role="alert">
     上次调用结果不明，这笔授权已停止：不会继续计费，也不会自动恢复。更新 Key 后点「新建授权」继续。</p>}
-   {state.enabled&&<div className="d-set-row"><span>面试/教练授权操作</span>
-    <span className="val"><button type="button" data-testid="renew-live" disabled={busy}
-     onClick={()=>renew('interview')}>新建授权</button></span></div>}
    <div className="d-set-row"><span>材料改写模式</span>
     <span className="val">{state.material_active?'真实模型已启用':state.material_enabled?'已保存，重启后生效':'免费脚本模式'}</span></div>
    {state.material_enabled&&<div className="d-set-row"><span>材料改写授权</span>
     <span className="val">{state.material_live_authorization?`${state.material_live_authorization} · 上限 ¥${(state.material_live_cap_cny||materialCap).toFixed(2)}`:'尚未创建（保存后生成）'}</span></div>}
-   {state.material_enabled&&state.material_live_authorization&&<div className="d-set-row" data-testid="material-spend">
-    <span>材料授权已用</span>
-    <span className="val">{spendText(state.material_state,state.material_spent_cny,state.material_remaining_cny)}</span></div>}
+   {state.material_enabled&&state.material_live_authorization
+    ?<BudgetMeter title="材料改写模型额度" state={state.material_state} spent={state.material_spent_cny} cap={state.material_live_cap_cny||materialCap}
+      remaining={state.material_remaining_cny} testId="material-spend" renewTestId="renew-material" busy={busy} onRenew={()=>renew('material')}/>
+    :state.material_enabled&&<div className="d-set-row"><span>材料授权操作</span>
+     <span className="val"><button type="button" data-testid="renew-material" disabled={busy}
+      onClick={()=>renew('material')}>新建授权</button></span></div>}
    {state.material_enabled&&state.material_state==='PAUSED'&&<p className="error" role="alert">
     材料授权已停止（上次结果不明），不会自动恢复；需要时点「新建授权」。</p>}
-   {state.material_enabled&&<div className="d-set-row"><span>材料授权操作</span>
-    <span className="val"><button type="button" data-testid="renew-material" disabled={busy}
-     onClick={()=>renew('material')}>新建授权</button></span></div>}
     <div className="d-set-row" data-testid="prep-mode"><span>规划 Agent 模式</span>
      <span className="val">{state.prep_enabled?'已保存，重启后生效':'免费确定性计划'}</span></div>
     {state.prep_enabled&&<div className="d-set-row" data-testid="prep-authorization"><span>规划授权</span>
      <span className="val">{state.prep_live_authorization?`${state.prep_live_authorization} · 上限 ¥${(state.prep_live_cap_cny||prepCap).toFixed(2)}`:'尚未创建（保存后生成）'}</span></div>}
-    {state.prep_enabled&&state.prep_live_authorization&&<div className="d-set-row" data-testid="prep-spend"><span>规划授权已用</span>
-     <span className="val">{spendText(state.prep_state,state.prep_spent_cny,state.prep_remaining_cny)}</span></div>}
+    {state.prep_enabled&&state.prep_live_authorization
+     ?<BudgetMeter title="规划 Agent 模型额度" state={state.prep_state} spent={state.prep_spent_cny} cap={state.prep_live_cap_cny||prepCap}
+       remaining={state.prep_remaining_cny} testId="prep-spend" renewTestId="renew-prep" busy={busy} onRenew={()=>renew('prep')}/>
+     :state.prep_enabled&&<div className="d-set-row"><span>规划授权操作</span>
+      <span className="val"><button type="button" data-testid="renew-prep" disabled={busy}
+       onClick={()=>renew('prep')}>新建授权</button></span></div>}
     {state.prep_enabled&&state.prep_state==='PAUSED'&&<p className="error" role="alert">
      规划授权已停止（上次结果不明），不会自动恢复；需要时点「新建授权」。</p>}
-    {state.prep_enabled&&<div className="d-set-row"><span>规划授权操作</span>
-     <span className="val"><button type="button" data-testid="renew-prep" disabled={busy}
-      onClick={()=>renew('prep')}>新建授权</button></span></div>}
    <div className="d-set-row" data-testid="key-storage"><span>密钥存放位置</span>
     <span className="val">{state.key_storage==='windows_credential_manager'?'Windows 凭据管理器'
      :state.key_storage==='local_file'?'本机配置文件（未启用凭据管理器）':'尚未保存'}</span></div>

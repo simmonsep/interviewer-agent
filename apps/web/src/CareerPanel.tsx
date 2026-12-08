@@ -84,6 +84,13 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
 }){
  // 侧栏展开/收起：与 panes 的 sidebarPin 同一思路，状态落在本机，重启保持。
  const [railOpen,setRailOpen]=useState(()=>{try{return localStorage.getItem('py-desktop-rail')!=='collapsed';}catch{return true;}});
+ // H5 三端适配交互态：平板滑出抽屉、目标切换 Bottom Sheet、移动端更多菜单、移动端 AI 输入弹层与设置分组高亮。
+ const [tabletDrawerOpen,setTabletDrawerOpen]=useState(false);
+ const [goalSheetOpen,setGoalSheetOpen]=useState(false);
+ const [moreSheetOpen,setMoreSheetOpen]=useState(false);
+ const [mobileAiOpen,setMobileAiOpen]=useState(false);
+ const [activeSettingGroup,setActiveSettingGroup]=useState<'appearance'|'autonomy'|'model'|'local'>('appearance');
+ const mobileAiRef=useRef<HTMLTextAreaElement|null>(null);
  // The host injects its bridge after the page starts loading, so the first render
  // may run before it exists. Poll briefly, then stop: in a browser tab it never
  // appears and the window controls must stay hidden.
@@ -109,7 +116,23 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
   const timer=window.setInterval(sync,1500);
   return()=>{alive=false;window.removeEventListener('resize',sync);window.clearInterval(timer);};
  },[windowBridge]);
- function toggleRail(){setRailOpen(open=>{const next=!open;try{localStorage.setItem('py-desktop-rail',next?'open':'collapsed');}catch{}return next;})}
+ function toggleRail(){
+  if(window.innerWidth<1280&&window.innerWidth>=750){setTabletDrawerOpen(open=>!open);return;}
+  setRailOpen(open=>{const next=!open;try{localStorage.setItem('py-desktop-rail',next?'open':'collapsed');}catch{}return next;});
+ }
+ useEffect(()=>{
+  const onKey=(event:KeyboardEvent)=>{
+   if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'){
+    event.preventDefault();
+    if(window.innerWidth<750){setMobileAiOpen(true);window.setTimeout(()=>mobileAiRef.current?.focus(),40);}
+    else{omniRef.current?.focus();omniRef.current?.select();}
+   }else if(event.key==='Escape'){
+    setTabletDrawerOpen(false);setGoalSheetOpen(false);setMoreSheetOpen(false);setMobileAiOpen(false);
+   }
+  };
+  window.addEventListener('keydown',onKey);
+  return()=>window.removeEventListener('keydown',onKey);
+ },[]);
  const storageKey=`py-career:${userId}:command`;
  // Desktop shell only: reopen the goal the user was last working on. A native window
  // starts without ?goal, so without this the workbench would come back empty.
@@ -132,6 +155,15 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
   setSettingsTab('materials');
   setMaterialsFocus(previous=>({section,visit:previous.visit+1}));
   setPane('settings');
+  setTabletDrawerOpen(false);setMoreSheetOpen(false);
+ };
+ const navigatePane=(next:'workbench'|'artifacts'|'interview'|'written'|'research'|'materials'|'apps'|'settings')=>{
+  setPane(next);setTabletDrawerOpen(false);setMoreSheetOpen(false);
+ };
+ const jumpSettingGroup=(group:'appearance'|'autonomy'|'model'|'local')=>{
+  setActiveSettingGroup(group);
+  setSettingsTab('general');setPane('settings');setTabletDrawerOpen(false);setMoreSheetOpen(false);
+  window.setTimeout(()=>{document.getElementById(`settings-${group}`)?.scrollIntoView({block:'start',behavior:'smooth'});},40);
  };
  // F07Z-143: switching panes keeps the old scroll offset, so a long review could hand the user a
  // page that opens halfway down. Each pane opens at its own top (title + target name first).
@@ -369,6 +401,15 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
 
  const goalForm=(withSubmit=true)=><form id="desktop-goal-form" onSubmit={event=>void submit(event)}>
   <label>求职意向或补充说明<textarea ref={formRef} aria-label="求职意向或补充说明" maxLength={2000} value={message} onChange={e=>setMessage(e.target.value)} placeholder="例如：研二，想在上海找 AI 应用实习，暂时不确定具体方向。"/></label>
+  {!goal&&<div className="d-sample-chips" aria-label="示例意向快捷填入">
+   <span className="d-sample-label">试试示例：</span>
+   {[
+    ['上海 AI Agent 实习','我想找上海 AI Agent 应用开发实习，每周 4 天，熟悉 Python、RAG 和 Function Calling。'],
+    ['Java 后端校招','2027 届 Java 后端开发校招，重点准备高并发、MySQL 索引与分布式事务，意向杭州/北京。'],
+    ['先整理简历再快练','目前有一段后端项目经历，想先根据手头 JD 梳理简历要点再做一场快速模拟面试。'],
+   ].map(([label,sample])=><button key={label} type="button" className="d-sample-chip" disabled={busy}
+    onClick={()=>setMessage(sample)}>{label}</button>)}
+  </div>}
   {/* F07Z-141: one sentence is enough to start, so the optional fields sit behind a native
       disclosure on first use. Desktop keeps it open by default; a phone starts collapsed
       (§24/§57) - and because it is <details>, keyboard and no-JS behaviour come for free. */}
@@ -649,8 +690,10 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
   catch(e){setError(`打不开本地目录：${String(e)}`);}
  }
  const pageLabel=pane==='workbench'?'工作台':pane==='artifacts'?'产物':pane==='interview'?'面试':pane==='written'?'笔试':pane==='research'?'岗位研究':pane==='materials'?'材料与简历':pane==='apps'?'申请跟踪':settingsTab==='materials'?'面试资料':'设置';
+ const shortGoalTitle=goal?(selection?.title||goal.conditions.direction||'已保存的求职目标'):'新建求职目标';
+ const goalAvatar=(shortGoalTitle.match(/[A-Za-z]{1,2}|[\u4e00-\u9fa5]/)?.[0]??'标').toUpperCase();
 
- return <div className="desktop-shell" data-ui-variant="B" data-theme={appearance} data-pane={pane} data-settings-tab={pane==='settings'?settingsTab:undefined} data-answering={answering?'true':'false'} data-rail={railOpen?'open':'collapsed'}>
+ return <div className="desktop-shell" data-ui-variant="B" data-theme={appearance} data-pane={pane} data-settings-tab={pane==='settings'?settingsTab:undefined} data-answering={answering?'true':'false'} data-rail={railOpen?'open':'collapsed'} data-tablet-drawer={tabletDrawerOpen?'open':'closed'}>
   <header className="desktop-topbar" {...dragSurfaceProps()}>
    {/* The product window is undecorated, so the top bar is what moves the window.
        The whole bar accepts the press; buttons, the omnibox and menus opt out. */}
@@ -658,7 +701,14 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
     aria-expanded={railOpen} aria-controls="desktop-rail" onClick={toggleRail}>
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><rect x="2" y="2.8" width="12" height="10.4" rx="1.2"/><path d="M6.2 2.8v10.4"/></svg>
    </button>
-   <span className="d-topbar-title">求职工作台</span>
+   <span className="d-brand-mark">
+    <span className="d-brand-logo" aria-hidden="true">工</span>
+    <span className="d-topbar-title">求职工作台</span>
+   </span>
+   <button type="button" className="d-mobile-goal-trigger" onClick={()=>setGoalSheetOpen(true)} aria-label="切换或新建求职目标">
+    <span>{shortGoalTitle}</span>
+    <span aria-hidden="true">▾</span>
+   </button>
    {/* The parallel-version badge is a development affordance only. In the frozen
        product there is no second version and no Vite port, so it must not ship. */}
    {import.meta.env.DEV&&<span className="d-ui-variant" data-testid="ui-variant-b"
@@ -666,12 +716,26 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
    <span className="d-topbar-gap"/>
    <form className="d-topbar-omni" data-testid="agent-omnibox" onSubmit={event=>void submit(event)}
     aria-label="一句话交给 Agent">
+    <span className="d-omni-spark" aria-hidden="true">✦</span>
     <input ref={omniRef} aria-label="一句话交给 Agent" value={message} maxLength={2000}
      onChange={event=>setMessage(event.target.value)} placeholder="一句话交给 Agent，例如：帮我把项目经历改成简历并练一场…"/>
+    <span className="d-omni-kbd" aria-hidden="true">⌘K</span>
     <button type="submit" className="d-omni-send" data-testid="agent-omnibox-send" aria-label="发送这一句"
      title="发送这一句给本机协调器" disabled={busy||(!message.trim()&&!jd.trim()&&!direction.trim())}>↵</button>
    </form>
    <div className="d-topbar-right">
+    {activeSession&&<button type="button" className="d-session-capsule tabular" onClick={primaryAction} title="回到进行中的模拟面试">
+     <span className="d-pulse-dot" aria-hidden="true"/>
+     <span>第 {Math.max(1,ctx?.questionIndex??activeSession.questions)}/{ctx?.maxQuestions||Math.max(activeSession.questions,2)} 题</span>
+     {remaining>0&&<span className="d-capsule-detail">· {formatRemaining(remaining)}</span>}
+    </button>}
+    <button type="button" className="d-mode-pill" data-mode={assessmentMode} onClick={()=>jumpSettingGroup('model')}
+     title={assessmentMode==='live'?'真实模型模式：按量计费并受硬预算上限保护':'免费脚本演示模式：本机离线，不产生模型费用'}>
+     <span className="d-mode-pill-dot" aria-hidden="true"/>
+     <span>{assessmentMode==='live'?'真实模型 Live':'免费脚本演示'}</span>
+    </button>
+    <button type="button" className="d-mobile-ai-btn" aria-label="一句话交给 Agent"
+     onClick={()=>{setMobileAiOpen(true);window.setTimeout(()=>mobileAiRef.current?.focus(),40);}}>✦</button>
     <div className="d-theme-quick" role="group" aria-label="外观快捷切换">
      {([['light','浅色','☀'],['dark','深色','☾'],['auto','跟随系统','◐']] as const).map(([key,label,icon])=>
       <button key={key} type="button" title={label} aria-label={label} aria-pressed={appearanceChoice===key}
@@ -699,41 +763,45 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
     </div>}
    </div>
   </header>
+  <div className="d-drawer-scrim" aria-hidden="true" onClick={()=>setTabletDrawerOpen(false)}/>
   <div className="desktop-work">
   <aside className="desktop-rail" id="desktop-rail" aria-label="工作区导航" {...railCaptionProps()}>
-   {/* No brand block: the top bar already carries the product name, and the rail is
-       the app's outermost edge. A second title here only repeated it. */}
-   {/* F07Z-72: this block only repeated the sidebar entries - clicking 面试 Agent landed
-       on the same 面试 pane the rail already has. Removed per user decision; the sidebar is
-       the entry, and the workbench keeps its role cards with state. */}
+   <button type="button" className="d-goal-switcher" onClick={()=>setGoalSheetOpen(true)} title="切换或新建求职目标">
+    <span className="d-goal-avatar" aria-hidden="true">{goalAvatar}</span>
+    <span className="d-goal-switcher-meta">
+     <span className="d-goal-switcher-title" style={{display:'block'}}>{shortGoalTitle}</span>
+     <span className="d-goal-switcher-sub" style={{display:'block'}}>{goal?(trainingStatus??goalView.status):'写一句意向即可开始'}</span>
+    </span>
+    <span className="d-goal-switcher-caret" aria-hidden="true">▾</span>
+   </button>
    <nav className="d-nav" aria-label="主导航">
     <div className="d-nav-label">工作</div>
-    <button type="button" className="d-nav-item" data-testid="agent-home" title="工作台" aria-current={pane==='workbench'?'page':undefined} onClick={()=>setPane('workbench')}>
+    <button type="button" className="d-nav-item" data-testid="agent-home" title="工作台" aria-current={pane==='workbench'?'page':undefined} onClick={()=>navigatePane('workbench')}>
      <span aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg></span>
      <span className="d-nav-label">工作台</span></button>
     <button type="button" className="d-nav-item" title="面试" aria-current={pane==='interview'?'page':undefined}
-     onClick={()=>setPane('interview')}>
+     onClick={()=>navigatePane('interview')}>
      <span aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"><path d="M3 3.5h10M3 8h10M3 12.5h6"/></svg></span>
      <span className="d-nav-label">面试</span>{signals.badges.interviews&&<span className="d-nav-badge" data-testid="nav-badge-interviews">{signals.badges.interviews}</span>}</button>
-    <button type="button" className="d-nav-item" title="笔试" aria-current={pane==='written'?'page':undefined} onClick={()=>setPane('written')}>
+    <button type="button" className="d-nav-item" title="笔试" aria-current={pane==='written'?'page':undefined} onClick={()=>navigatePane('written')}>
      <span aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"><path d="M3 2.8h10v10.4H3z"/><path d="M5.2 6h5.6M5.2 8.4h5.6M5.2 10.8h3.2"/></svg></span>
      <span className="d-nav-label">笔试</span>{signals.badges.written&&<span className="d-nav-badge" data-testid="nav-badge-written">{signals.badges.written}</span>}</button>
-    <button type="button" className="d-nav-item" title="岗位研究" aria-current={pane==='research'?'page':undefined} onClick={()=>setPane('research')}>
+    <button type="button" className="d-nav-item" title="岗位研究" aria-current={pane==='research'?'page':undefined} onClick={()=>navigatePane('research')}>
      <span aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"><circle cx="8" cy="8" r="5.5"/><path d="M8 4.8v3.6l2.2 1.4"/></svg></span>
      <span className="d-nav-label">岗位研究</span>{signals.badges.research&&<span className="d-nav-badge" data-testid="nav-badge-research">{signals.badges.research}</span>}</button>
      {/* F07Z-81: 产物 is a pane like the rest, so it belongs in the rail. It used to be
          reachable only from the top bar, which meant one navigation surface had an entry
          the other navigation surface did not. */}
      <button type="button" className="d-nav-item" data-testid="nav-artifacts" title="Agent 产物"
-      aria-current={pane==='artifacts'?'page':undefined} onClick={()=>setPane('artifacts')}>
+      aria-current={pane==='artifacts'?'page':undefined} onClick={()=>navigatePane('artifacts')}>
       <span aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"><path d="M3.4 2.6h6L13 6.2v7.2H3.4z"/><path d="M9.4 2.6v3.6h3.6"/><path d="M5.6 9.4h4.8M5.6 11.6h3.2"/></svg></span>
       <span className="d-nav-label">产物</span></button>
     <div className="d-nav-label">材料</div>
     <button type="button" className="d-nav-item" title="材料与简历" aria-current={pane==='materials'?'page':undefined}
-     onClick={()=>{setResumeFocus(false);setPane('materials');}}>
+     onClick={()=>{setResumeFocus(false);navigatePane('materials');}}>
      <span aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"><path d="M4 2.5h5.5L13 6v7.5H4z"/><path d="M9 2.5V6h4"/></svg></span>
      <span className="d-nav-label">材料与简历</span>{signals.badges.materials&&<span className="d-nav-badge" data-testid="nav-badge-materials">{signals.badges.materials}</span>}</button>
-    <button type="button" className="d-nav-item" title="申请跟踪" aria-current={pane==='apps'?'page':undefined} onClick={()=>setPane('apps')}>
+    <button type="button" className="d-nav-item" title="申请跟踪" aria-current={pane==='apps'?'page':undefined} onClick={()=>navigatePane('apps')}>
      {/* A footprint. At 15px a thin sole outline collapses into a "0", so this is the
          filled form: one pad plus three toes, which stays readable at rail size. */}
      <span aria-hidden="true"><svg viewBox="0 0 16 16" fill="currentColor"><ellipse cx="8" cy="10.6" rx="3.3" ry="3.7"/><circle cx="5.3" cy="5.3" r="1.45"/><circle cx="8" cy="4.2" r="1.45"/><circle cx="10.7" cy="5.3" r="1.45"/></svg></span>
@@ -742,7 +810,7 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
     <button type="button" className="d-nav-item" data-testid="nav-materials" title="题库" aria-current={pane==='settings'&&settingsTab==='materials'?'page':undefined} onClick={()=>openMaterials('banks')}>
      <span aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"><path d="M3 2.8h10v10.4H3z"/><path d="M5.4 5.6h5.2M5.4 8h5.2M5.4 10.4h3"/></svg></span>
      <span className="d-nav-label">题库</span></button>
-    <button type="button" className="d-nav-item" data-testid="nav-settings" title="设置" aria-current={pane==='settings'&&settingsTab==='general'?'page':undefined} onClick={()=>{setSettingsTab('general');setPane('settings');}}>
+    <button type="button" className="d-nav-item" data-testid="nav-settings" title="设置" aria-current={pane==='settings'&&settingsTab==='general'?'page':undefined} onClick={()=>{setSettingsTab('general');navigatePane('settings');}}>
      {/* A gear, not a sun: the previous icon was a circle with eight rays, which
          reads as brightness rather than settings. */}
      <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.5 14.6a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5v.2a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1h.2a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg></span>
@@ -977,8 +1045,15 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
         }}
         onStarted={id=>{setWrittenRequest(id);setPane('written');}}
         focusSection={materialsFocus.section} focusVisit={materialsFocus.visit}/>
-      :<div className="d-settings">
-      <section className="d-set-group">
+      :<div className="d-settings-layout">
+       <nav className="d-settings-nav" aria-label="通用设置分组导航">
+        {([['appearance','外观与账号'],['autonomy','Agent 自治与定制'],['model','模型与费用安全'],['local','本机数据与关于']] as const).map(([key,label])=>
+         <button key={key} type="button" className={`d-settings-nav-btn${activeSettingGroup===key?' is-active':''}`}
+          onClick={()=>jumpSettingGroup(key)}>{label}</button>)}
+       </nav>
+       <div className="d-settings">
+       <div id="settings-appearance">
+       <section className="d-set-group">
        <h2>外观</h2>
        <p className="hint">只影响这台机器上的桌面窗口，不影响浏览器里打开的页面。</p>
        <div className="d-themes" role="group" aria-label="外观">
@@ -1001,11 +1076,17 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
        {accountEmail&&<div className="d-set-row"><span>标识</span><span className="val d-num d-num-sm">{accountEmail}</span></div>}
        {onSwitchAccount&&<div className="d-set-actions"><button type="button" className="secondary" onClick={onSwitchAccount}>切换账号</button></div>}
       </section>
+      </div>
+      <div id="settings-autonomy">
       <AgentPolicySection/>
       <SkillsSection/>
       <StrategiesSection/>
       <ConnectorsSection exclude={['preparation-interview-experiences']}/>
+      </div>
+      <div id="settings-model">
       <ModelSettingsSection/>
+      </div>
+      <div id="settings-local">
       <section className="d-set-group" data-testid="local-data">
        <h2>本机数据</h2>
        <p className="hint">练习记录与草稿保存在本机服务里，不上传到外部。配置文件与日志都在下面这两个目录里。</p>
@@ -1043,7 +1124,9 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
         <p className="fine-print">面试需要你本人作答，不会代答；一键准备的第三步是系统汇总，不是第三个 Agent；材料改写需要至少一段原文，产出是初稿。</p>
        </div>
       </section>
-     </div>}
+      </div>
+      </div>
+      </div>}
     </div>
    </main>
    <div className="desktop-status" data-testid="desktop-status">
@@ -1054,5 +1137,101 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
    </div>
   </div>
  </div>
+  <nav className="d-mobile-tabbar" aria-label="移动端底部导航">
+   <button type="button" className="d-tab-btn" aria-current={pane==='workbench'?'page':undefined} onClick={()=>navigatePane('workbench')}>
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
+    <span>工作台</span>
+   </button>
+   <button type="button" className="d-tab-btn" aria-current={pane==='interview'?'page':undefined} onClick={()=>navigatePane('interview')}>
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3 3.5h10M3 8h10M3 12.5h6"/></svg>
+    <span>面试</span>
+    {activeSession&&<span className="d-tab-dot" aria-hidden="true"/>}
+   </button>
+   <button type="button" className="d-tab-btn" aria-current={pane==='materials'?'page':undefined} onClick={()=>{setResumeFocus(false);navigatePane('materials');}}>
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M4 2.5h5.5L13 6v7.5H4z"/><path d="M9 2.5V6h4"/></svg>
+    <span>简历</span>
+   </button>
+   <button type="button" className="d-tab-btn" aria-current={pane==='settings'&&settingsTab==='materials'?'page':undefined} onClick={()=>openMaterials('banks')}>
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3 2.8h10v10.4H3z"/><path d="M5.4 5.6h5.2M5.4 8h5.2M5.4 10.4h3"/></svg>
+    <span>资料</span>
+   </button>
+   <button type="button" className={`d-tab-btn${moreSheetOpen||['research','written','apps','artifacts'].includes(pane)||(pane==='settings'&&settingsTab==='general')?' is-active':''}`}
+    onClick={()=>setMoreSheetOpen(true)}>
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>
+    <span>更多</span>
+   </button>
+  </nav>
+  {goalSheetOpen&&<div className="d-sheet-backdrop" role="dialog" aria-modal="true" aria-label="切换或新建求职目标"
+   onClick={event=>{if(event.target===event.currentTarget)setGoalSheetOpen(false);}}>
+   <div className="d-sheet-panel">
+    <div className="d-sheet-handle" aria-hidden="true"/>
+    <div className="d-sheet-head">
+     <h2>切换求职目标</h2>
+     <button type="button" className="primary" disabled={busy} onClick={()=>{setGoalSheetOpen(false);newGoal();}}>+ 新建目标</button>
+    </div>
+    {goals.length===0&&<p className="muted">本机还没有保存的求职目标，点击右上角「新建目标」即可开始。</p>}
+    {goals.map(item=><button key={item.id} type="button"
+     className={`d-sheet-goal-item${item.id===goal?.id?' is-current':''}`} disabled={busy}
+     onClick={()=>{setGoalSheetOpen(false);void choose(item.id);}}>
+     <span><strong>{item.direction||'未命名目标'}</strong><small>{phases[item.status]??item.status} · 目标 {item.id.slice(0,8)}</small></span>
+     <span className={`tag ${item.id===goal?.id?'brand':''}`}>{item.id===goal?.id?'当前':'切换'}</span>
+    </button>)}
+   </div>
+  </div>}
+  {moreSheetOpen&&<div className="d-sheet-backdrop" role="dialog" aria-modal="true" aria-label="更多模块与设置"
+   onClick={event=>{if(event.target===event.currentTarget)setMoreSheetOpen(false);}}>
+   <div className="d-sheet-panel">
+    <div className="d-sheet-handle" aria-hidden="true"/>
+    <div className="d-sheet-head">
+     <h2>更多模块与设置</h2>
+     <span className={`tag ${assessmentMode==='live'?'live':'scripted'}`}>{assessmentMode==='live'?'真实模型 Live':'免费脚本演示'}</span>
+    </div>
+    <div className="d-sheet-grid">
+     <button type="button" className="d-sheet-tile" onClick={()=>navigatePane('research')}>
+      <strong>岗位研究</strong><small>公开查岗与自建 JD 核验</small>
+     </button>
+     <button type="button" className="d-sheet-tile" onClick={()=>navigatePane('written')}>
+      <strong>笔试与算法</strong><small>题库组卷与刷题错题记录</small>
+     </button>
+     <button type="button" className="d-sheet-tile" onClick={()=>navigatePane('apps')}>
+      <strong>申请跟踪</strong><small>投递进度与站点同步确认</small>
+     </button>
+     <button type="button" className="d-sheet-tile" onClick={()=>navigatePane('artifacts')}>
+      <strong>Agent 产物</strong><small>运行结果与配置汇总</small>
+     </button>
+    </div>
+    <div style={{display:'flex',flexDirection:'column',gap:'8px'}}>
+     <button type="button" className="secondary" style={{width:'100%'}} onClick={()=>{setSettingsTab('general');navigatePane('settings');}}>
+      进入系统设置（外观 / 模型与费用上限 / 自治策略）
+     </button>
+     <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:'8px',paddingTop:'6px'}}>
+      <span className="fine-print" style={{margin:0}}>当前身份：{accountName??'本机身份'}</span>
+      <div style={{display:'flex',gap:'6px'}}>
+       {(['light','dark','auto'] as const).map(key=><button key={key} type="button"
+        className={appearanceChoice===key?'d-btn-soft':'secondary'}
+        onClick={()=>onAppearanceChange?.(key)}>{key==='light'?'浅色':key==='dark'?'深色':'系统'}</button>)}
+      </div>
+     </div>
+    </div>
+   </div>
+  </div>}
+  {mobileAiOpen&&<div className="d-sheet-backdrop" role="dialog" aria-modal="true" aria-label="一句话交给 Agent"
+   onClick={event=>{if(event.target===event.currentTarget)setMobileAiOpen(false);}}>
+   <div className="d-sheet-panel">
+    <div className="d-sheet-handle" aria-hidden="true"/>
+    <div className="d-sheet-head">
+     <h2>一句话交给 Agent</h2>
+     <button type="button" className="text-button" onClick={()=>setMobileAiOpen(false)}>关闭</button>
+    </div>
+    <form onSubmit={event=>{setMobileAiOpen(false);void submit(event);}}>
+     <textarea ref={mobileAiRef} rows={4} maxLength={2000} value={message} onChange={e=>setMessage(e.target.value)}
+      placeholder="告诉本机协调器你想做什么，例如：按当前 JD 准备一场 45 分钟模拟面试…"/>
+     <div className="d-form-foot">
+      <span className="fine-print" style={{margin:0}}>由本机协调器处理，确认前不自动开场。</span>
+      <button type="submit" className="primary" disabled={busy||(!message.trim()&&!jd.trim()&&!direction.trim())}>发送给 Agent</button>
+     </div>
+    </form>
+   </div>
+  </div>}
  </div>;
 }

@@ -690,19 +690,32 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
    <p className="fine-print">刷新后可从这里打开原场次；页面只保护当前交互内尚未提交的输入，不提供长期草稿。</p></div>;
 
  return <section className="card interview-workspace" id="interview-workspace" ref={sectionRef} aria-label="整场面试">
-  {desktop
-   ?<div className="section-heading d-workspace-head"><h2 className="d-card-title">{session?(terminal?'本场复盘':'面试进行中'):'选择题库，开始整场面试'}</h2>
+  {desktop&&(!session||terminal)
+   ?<div className="section-heading d-workspace-head"><h2 className="d-card-title">{session?'本场复盘':'选择题库，开始整场面试'}</h2>
+    {session&&<button className="text-button" disabled={busy} onClick={()=>void refresh().catch(()=>{})}>刷新状态</button>}</div>
+   :!desktop?<><div className="section-heading"><span className="eyebrow">FULL INTERVIEW · 整场面试</span>
     {session&&<button className="text-button" disabled={busy} onClick={()=>void refresh().catch(()=>{})}>刷新状态</button>}
     {session&&!terminal&&<button className="text-button" data-testid="interview-stop" disabled={busy}
      onClick={()=>void stopSession()}>结束本场</button>}</div>
-   :<><div className="section-heading"><span className="eyebrow">FULL INTERVIEW · 整场面试</span>
-    {session&&<button className="text-button" disabled={busy} onClick={()=>void refresh().catch(()=>{})}>刷新状态</button>}
-    {session&&!terminal&&<button className="text-button" data-testid="interview-stop" disabled={busy}
-     onClick={()=>void stopSession()}>结束本场</button>}</div>
-    <h1>两题整场练习</h1><p className="muted">选择一个已启用题库，按 AI 应用岗位、面试模式开一场两题练习。倒计时以服务端 deadline_at 为准。</p></>}
-  {desktop&&<div className="d-agent-banner" data-testid="interview-agent-banner" data-mode={shownMode}>
+    <h1>两题整场练习</h1><p className="muted">选择一个已启用题库，按 AI 应用岗位、面试模式开一场两题练习。倒计时以服务端 deadline_at 为准。</p></>:null}
+  {desktop&&session&&!terminal&&<div className="d-exam-topbar" data-testid="exam-topbar">
+   <div className="d-exam-progress">
+    <span className={`tag ${shownMode==='coaching'?'coach':'brand'}`}>{shownMode==='coaching'?'陪练反馈 · 模式已锁定':'实战评估 · 模式已锁定'}</span>
+    <span className="d-num" style={{fontSize:'13px',fontWeight:650}}>第 {Math.max(1,questionEvents)} / {session.policy.max_questions} 题</span>
+    <div className="d-mini-bar" aria-hidden="true"><div className="d-mini-bar-fill" style={{width:`${Math.min(100,Math.round((Math.max(1,questionEvents)/Math.max(1,session.policy.max_questions))*100))}%`}}/></div>
+   </div>
+   <div style={{display:'flex',alignItems:'center',gap:'8px',flexWrap:'wrap'}}>
+    <span className={`d-timer-pill tabular${expired?' is-expired':remaining>0&&remaining<120000?' is-warn':''}`}>
+     {remaining>0&&!expired?`剩余 ${formatRemaining(remaining)}`:'已到期'}
+    </span>
+    <button className="text-button" type="button" disabled={busy} onClick={()=>void refresh().catch(()=>{})}>刷新状态</button>
+    <button className="text-button" type="button" data-testid="interview-stop" disabled={busy}
+     onClick={()=>void stopSession()}>结束本场</button>
+   </div>
+  </div>}
+  {desktop&&(!session||terminal)&&<div className="d-agent-banner" data-testid="interview-agent-banner" data-mode={shownMode}>
     <div className="d-agent-banner-head"><span className="d-agent-badge" aria-hidden="true">AI</span>
-     <strong>{shownMode==='coaching'?'面试训练 Agent':'面试官 Agent'}</strong><span className="tag">{shownMode==='coaching'?'教练与复测':'正式模拟'}</span></div>
+     <strong>{shownMode==='coaching'?'面试训练 Agent':'面试官 Agent'}</strong><span className={`tag ${shownMode==='coaching'?'coach':'brand'}`}>{shownMode==='coaching'?'教练与复测':'正式模拟'}</span></div>
     <p className="fine-print">{shownMode==='coaching'
      ?'教练模式会引用你的原回答讲解，并就同一主题再出一道复测题。'
      :'正式模拟不给答案、提示或讲解；本场结束后看复盘。'}</p>
@@ -774,7 +787,12 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
     {session.question_banks.map(bank=><span className="tag" key={`${bank.bank_id}|${bank.version}`}>{bank.name} · v{bank.version}</span>)}
     <span className="phase">{remaining>0&&!terminal?`剩余 ${formatRemaining(remaining)}`:'已到期/已结束'}</span></div>}
    <div className={desktop?'d-question-scroll':undefined}>
-   {isProcessing(session.status)&&<p className="notice interview-notice" role="status">正在出题或处理上一答，页面会自动回读状态；离开或结束后停止。</p>}
+   {isProcessing(session.status)&&<div className="d-skeleton-box" role="status">
+    <p className="notice interview-notice" style={{margin:0}}>正在出题或处理上一答，页面会自动回读状态；离开或结束后停止。</p>
+    <div className="d-skel-line" style={{width:'72%'}}/>
+    <div className="d-skel-line" style={{width:'92%'}}/>
+    <div className="d-skel-line" style={{width:'54%'}}/>
+   </div>}
    {expired&&!terminal&&<p className="error" data-testid="deadline-notice">本场已到服务端 deadline，已停止作答与答题重放；正在回读终态，结束原因以服务端返回为准。</p>}
    {expired&&terminal&&<p className="notice" data-testid="deadline-end">服务端已结束本场：{statusLabel[session.status]??session.status} · {endReason}</p>}
    {session.events.filter(e=>e.kind==='explanation').map(event=>{
@@ -792,17 +810,23 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
     本场可从「你的题库 {((session.policy as {bank_source?:{bank_items?:number}}).bank_source?.bank_items)??0} 题」和
     「角色基础 {((session.policy as {bank_source?:{role_pack_items?:number}}).bank_source?.role_pack_items)??0} 题」里选题；
     用哪一条由面试官判断，不会因为库里没有合适题而停止。</p>}
-  {question&&!terminal&&<><span className="eyebrow">当前题 · {session.events.filter(e=>e.kind==='question').length}/{session.policy.max_questions}</span>
-    <h2 className="interview-question" data-testid="interview-question">{questionText(question)}</h2>
-    {(question.payload as QuestionPayload).source==='answer_followup'&&
-     <p className="fine-print" data-testid="interview-adaptive-followup">依据上一答追问 · 无已核验参考答案</p>}
-    {(question.payload as QuestionPayload).source==='jd_generated'&&
-     <p className="fine-print" data-testid="interview-generated-source">{(question.payload as QuestionPayload).generated?.target_kind==='direction'
-      ?'岗位方向练习题':'按 JD 生成'} · 无已核验参考答案</p>}
-    {(question.payload as QuestionPayload).wiki&&
-     <p className="fine-print" data-testid="interview-wiki-source">面试 Wiki v{(question.payload as QuestionPayload).wiki?.version}</p>}</>}
+  {question&&!terminal&&<div className="d-question-surface">
+   <div className="d-question-meta">
+    <div className="d-question-badges">
+     <span className="eyebrow">当前题 · {session.events.filter(e=>e.kind==='question').length}/{session.policy.max_questions}</span>
+     {(question.payload as QuestionPayload).source==='answer_followup'&&
+      <span className="tag brand" data-testid="interview-adaptive-followup">依据上一答追问 · 无已核验参考答案</span>}
+     {(question.payload as QuestionPayload).source==='jd_generated'&&
+      <span className="tag brand" data-testid="interview-generated-source">{(question.payload as QuestionPayload).generated?.target_kind==='direction'
+       ?'岗位方向练习题':'按 JD 生成'} · 无已核验参考答案</span>}
+     {(question.payload as QuestionPayload).wiki&&
+      <span className="tag" data-testid="interview-wiki-source">面试 Wiki v{(question.payload as QuestionPayload).wiki?.version}</span>}
+    </div>
+   </div>
+   <h2 className="interview-question" data-testid="interview-question">{questionText(question)}</h2>
    {clarification&&!terminal&&<p className="fine-print interview-clarification" data-testid="interview-clarification">
      {String((clarification.payload as {text?:string}).text??'')}</p>}
+  </div>}
    {!question&&isProcessing(session.status)&&<p className="muted">首题尚未生成，请稍候。</p>}
    {session.status==='WAITING_CREDENTIALS'&&<p className="error">{runErrorLabel[session.run?.error_code??'']??'后台处理已暂停，请检查本机 Worker 配置。'}</p>}
    {session.status==='FAILED'&&<p className="error">本场失败：{runErrorLabel[session.run?.error_code??'']??session.run?.error_code??'后台任务未完成'}。已保存的记录仍可回读。</p>}
@@ -815,9 +839,12 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
    {terminal&&jdCoverage.length>0&&
     <details className="d-card" data-testid="review-jd-coverage">
      <summary>岗位考点 · 已问到 · 核心 {coreCoverage.filter(item=>item.asked_count>0).length}/{coreCoverage.length} 项 · 全部 {jdCoverage.filter(item=>item.asked_count>0).length}/{jdCoverage.length} 项</summary>
-     <ul>{jdCoverage.map(item=><li key={item.id}>{item.importance&&`${importanceLabels[item.importance]} · `}{item.quote} · {
-      item.asked_count>0?`问到 ${item.asked_count} 次`:item.planned_sources.length?'有候选，未问到':'未匹配候选'
-     }</li>)}</ul>
+     <ul className="d-coverage-pills">{jdCoverage.map(item=><li className="d-coverage-pill" key={item.id}>
+      <span className={`d-cov-dot ${item.asked_count>0?'is-asked':item.planned_sources.length?'is-candidate':'is-miss'}`} aria-hidden="true"/>
+      <span>{item.importance&&<strong>{importanceLabels[item.importance]} · </strong>}{item.quote} · {
+       item.asked_count>0?`问到 ${item.asked_count} 次`:item.planned_sources.length?'有候选，未问到':'未匹配候选'
+      }</span>
+     </li>)}</ul>
     </details>}
    {terminal&&report?.imported_experience&&
     <details className="d-card" data-testid="review-imported-experience">
@@ -847,17 +874,20 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
    {session.status==='WAITING_FOR_USER'&&question&&<form className="interview-answer" onSubmit={e=>void submit(e)}>
     <label htmlFor="interview-answer">你的整场面试回答</label>
     {remind&&!terminal&&<p className="fine-print" data-testid="answer-time-hint">还有时间：可以继续补充、提交现有思路，或点「跳过本题」。本题的建议时间已到，整场仍按服务端截止时间接收答案。</p>}
-    <textarea id="interview-answer" value={text} rows={9} maxLength={MAX_ANSWER_LENGTH} disabled={busy||expired}
-     placeholder="写下你的判断、依据，以及会怎样处理…"
-     onChange={e=>{setText(e.target.value);writeDraft(userId,session.id,question.id,e.target.value);}}/>
-    <div className="answer-toolbar"><span className="muted">{text.length}/{MAX_ANSWER_LENGTH} · 非空{!text.trim()?' · 请输入回答':''}</span>
-     <button className="text-button" type="button" data-testid="answer-clarify"
-      disabled={busy||expired||pendingVisible} onClick={()=>void clarifyQuestion()}>澄清题意</button>
-     <button className="secondary" type="button" data-testid="answer-skip"
-      disabled={busy||expired||pendingVisible} onClick={()=>void skipQuestion()}>跳过本题</button>
-     <button className="primary" type="submit" data-testid="answer-submit"
-      disabled={busy||!text.trim()||text.length>MAX_ANSWER_LENGTH||expired||pendingVisible||savedAnswer}>
-      {busy?getAsyncActionCopy('answer-submit','submitting').buttonLabel:'提交这一答 →'}</button></div>
+    <div className="d-exam-editor-box">
+     <textarea id="interview-answer" value={text} rows={9} maxLength={MAX_ANSWER_LENGTH} disabled={busy||expired}
+      placeholder="写下你的判断、依据，以及会怎样处理…（支持 Ctrl/⌘+Enter 提交，草稿自动本地保护）"
+      onKeyDown={e=>{if((e.metaKey||e.ctrlKey)&&e.key==='Enter'&&text.trim()&&!busy&&!expired&&!pendingVisible&&!savedAnswer){e.preventDefault();e.currentTarget.form?.requestSubmit();}}}
+      onChange={e=>{setText(e.target.value);writeDraft(userId,session.id,question.id,e.target.value);}}/>
+     <div className="answer-toolbar"><span className="muted tabular"><span className="d-draft-dot" aria-hidden="true"/>{text.length}/{MAX_ANSWER_LENGTH} · {text.trim()?'草稿已本地保存':'请输入回答'}</span>
+      <button className="text-button" type="button" data-testid="answer-clarify"
+       disabled={busy||expired||pendingVisible} onClick={()=>void clarifyQuestion()}>澄清题意</button>
+      <button className="secondary" type="button" data-testid="answer-skip"
+       disabled={busy||expired||pendingVisible} onClick={()=>void skipQuestion()}>跳过本题</button>
+      <button className="primary" type="submit" data-testid="answer-submit"
+       disabled={busy||!text.trim()||text.length>MAX_ANSWER_LENGTH||expired||pendingVisible||savedAnswer}>
+       {busy?getAsyncActionCopy('answer-submit','submitting').buttonLabel:'提交这一答 →'}</button></div>
+    </div>
     {savedAnswer&&<p className="error" data-testid="saved-answer-hint">该题已有已保存回答，请刷新状态核对，不要再次提交。</p>}
     {expired&&<p className="error">已到服务端 deadline，提交已停用；输入仍保留。</p>}
    </form>}
