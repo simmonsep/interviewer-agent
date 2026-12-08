@@ -762,12 +762,11 @@ html, body {
   color: var(--status-danger-fg);
 }
 
-/* 3. Left Sidebar + Goal Switcher Card + Focus Mode -------------------------- */
+/* 3. Left Sidebar + Goal Switcher Card + User-Toggleable Collapse ------------ */
 .desktop-shell .desktop-work {
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
 }
-.desktop-shell[data-rail="collapsed"] .desktop-work,
-.desktop-shell[data-answering="true"] .desktop-work {
+.desktop-shell[data-rail="collapsed"] .desktop-work {
   grid-template-columns: var(--sidebar-collapsed-w) minmax(0, 1fr);
 }
 .desktop-shell .desktop-rail {
@@ -777,22 +776,17 @@ html, body {
   gap: 10px;
   transition: opacity 180ms var(--ease);
 }
-.desktop-shell[data-answering="true"] .desktop-rail {
-  opacity: 0.72;
+.desktop-shell[data-rail="collapsed"] .desktop-rail {
   padding: 12px 8px;
   align-items: center;
 }
-.desktop-shell[data-answering="true"] .desktop-rail:hover {
-  opacity: 1;
-}
-.desktop-shell[data-answering="true"] .d-nav-label,
-.desktop-shell[data-answering="true"] .d-rail-foot,
-.desktop-shell[data-answering="true"] .d-nav-badge,
-.desktop-shell[data-answering="true"] .d-goal-switcher-meta,
-.desktop-shell[data-answering="true"] .d-goal-switcher-caret {
+.desktop-shell[data-rail="collapsed"] .d-nav-label,
+.desktop-shell[data-rail="collapsed"] .d-rail-foot,
+.desktop-shell[data-rail="collapsed"] .d-nav-badge,
+.desktop-shell[data-rail="collapsed"] .d-goal-switcher-meta,
+.desktop-shell[data-rail="collapsed"] .d-goal-switcher-caret {
   display: none;
 }
-.desktop-shell[data-answering="true"] .d-nav-item,
 .desktop-shell[data-rail="collapsed"] .d-nav-item {
   justify-content: center;
   padding: 0;
@@ -800,16 +794,11 @@ html, body {
   height: 40px;
   margin: 0 auto;
 }
-.desktop-shell[data-answering="true"] .d-goal-switcher,
 .desktop-shell[data-rail="collapsed"] .d-goal-switcher {
   justify-content: center;
   padding: 7px;
   width: 44px;
   margin: 0 auto;
-}
-.desktop-shell[data-rail="collapsed"] .d-goal-switcher-meta,
-.desktop-shell[data-rail="collapsed"] .d-goal-switcher-caret {
-  display: none;
 }
 
 /* Sidebar Goal Switcher Card */
@@ -2577,15 +2566,243 @@ html, body {
   scroll-margin-top: 16px;
 }
 .desktop-shell .d-set-group > h2 {
-  font-size: 15.5px;
+  font-size: 16.5px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+  margin: 0 0 6px;
+}
+/* Unified Settings Page Typography & Spacing Rhythm */
+.desktop-shell .d-settings-content .d-set-group {
+  padding: 20px 22px;
+  margin: 0 0 16px;
+}
+.desktop-shell .d-settings-content .d-set-group > h2 + p,
+.desktop-shell .d-settings-content .d-set-group > .hint,
+.desktop-shell .d-settings-content .d-set-group > .fine-print:first-of-type {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.58;
+  color: var(--text-secondary);
+}
+.desktop-shell .d-settings-content .d-set-group p {
+  line-height: 1.6;
+  margin: 0;
+}
+.desktop-shell .d-settings-content .d-set-group p + p {
+  margin-top: 8px;
+}
+.desktop-shell .d-settings-content .d-set-group h3 {
+  font-size: 14px;
   font-weight: 650;
   color: var(--text-primary);
-  margin: 0 0 4px;
+  margin: 18px 0 8px;
+}
+.desktop-shell .d-settings-content .d-set-group .d-card-head h3,
+.desktop-shell .d-settings-content .d-set-group .d-card-head h2 {
+  margin: 0;
+}
+.desktop-shell .d-settings-content .d-set-group .d-card {
+  padding: 14px 16px;
+  margin: 12px 0 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  box-shadow: none;
+}
+.desktop-shell .d-settings-content .d-set-group .d-card .d-card-head {
+  margin-bottom: 8px;
+}
+.desktop-shell .d-settings-content .d-set-group .d-card p + p {
+  margin-top: 6px;
+}
+.desktop-shell .d-settings-content .d-set-actions,
+.desktop-shell .d-settings-content .d-form-actions {
+  margin-top: 14px;
 }
 .desktop-shell .d-set-row {
   border-radius: var(--radius-md);
   background: var(--bg-canvas);
   border: 1px solid var(--border-subtle);
+  padding: 10px 13px;
+  margin: 10px 0;
+}
+.desktop-shell .d-set-group.is-single-connector > .d-card {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.desktop-shell .d-set-group.is-single-connector > .d-card > .d-card-head {
+  margin-bottom: 10px;
+}
+.desktop-shell .d-set-group.is-single-connector > .d-card > .d-card-head h2 {
+  margin: 0;
+  font-size: 16.5px;
+}
+
+/* Job Research: Distinct Collapsible Accordion Cards */
+.desktop-shell .d-job-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 16px;
+}
+.desktop-shell .d-job-list .job-card {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-xs);
+  overflow: hidden;
+  transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
+}
+.desktop-shell .d-job-list .job-card.is-selected {
+  border-color: var(--brand-border);
+  border-left: 3.5px solid var(--brand-primary);
+  box-shadow: 0 4px 14px -8px rgba(15, 92, 74, 0.2);
+}
+.desktop-shell .d-job-list .job-card:hover {
+  border-color: var(--brand-border);
+}
+.desktop-shell .d-job-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 15px 18px;
+  cursor: pointer;
+  background: var(--bg-surface);
+  transition: background 140ms var(--ease);
+}
+.desktop-shell .d-job-card-head:hover {
+  background: var(--bg-canvas);
+}
+.desktop-shell .d-job-card-summary {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.desktop-shell .d-job-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.desktop-shell .d-job-card-title-row h3 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+.desktop-shell .d-job-card-meta {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.desktop-shell .d-job-card-toggle {
+  flex-shrink: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--brand-primary);
+  background: var(--brand-soft);
+  border: 1px solid var(--brand-border);
+  border-radius: 9999px;
+  padding: 4px 11px;
+  white-space: nowrap;
+}
+.desktop-shell .d-job-card-body {
+  padding: 14px 18px 18px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.desktop-shell .d-job-card-body .job-match {
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-default);
+}
+
+/* Artifacts Full Page: Distinct Two-Card Split with Prominent Headings */
+.desktop-shell .d-artifacts-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.desktop-shell .d-artifacts-page .d-artifact-card {
+  margin: 0;
+  padding: 20px 22px;
+}
+.desktop-shell .d-artifacts-page .d-artifact-card > .d-card-head {
+  align-items: flex-start;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.desktop-shell .d-artifact-title {
+  margin: 0 !important;
+  font-size: 17.5px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+.desktop-shell .d-artifact-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.desktop-shell .d-artifact-page-foot {
+  display: flex;
+  justify-content: flex-start;
+  padding-top: 2px;
+}
+
+/* Question Bank / 面经与 Wiki: Pixel-Aligned Unified Collapsible Disclosures */
+.desktop-shell [data-testid="materials-experience"] > details {
+  display: block;
+  margin: 10px 0 0 !important;
+  padding: 13px 16px !important;
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: var(--radius-md) !important;
+  background: var(--bg-surface) !important;
+  box-shadow: var(--shadow-xs) !important;
+}
+.desktop-shell [data-testid="materials-experience"] > details > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 !important;
+  padding: 0 !important;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+  list-style: none;
+}
+.desktop-shell [data-testid="materials-experience"] > details > summary::-webkit-details-marker {
+  display: none;
+}
+.desktop-shell [data-testid="materials-experience"] > details > summary::before {
+  content: none !important;
+  display: none !important;
+}
+.desktop-shell [data-testid="materials-experience"] > details > summary::after {
+  content: "▸";
+  color: var(--text-tertiary);
+  font-size: 13px;
+  flex-shrink: 0;
+}
+.desktop-shell [data-testid="materials-experience"] > details[open] > summary::after {
+  content: "▾";
+}
+.desktop-shell [data-testid="materials-experience"] > details[open] > summary {
+  margin-bottom: 12px !important;
+  padding-bottom: 10px !important;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 /* Updated Theme Preview Miniatures (Editorial Pine & Warm Obsidian) */
@@ -2878,9 +3095,8 @@ html, body {
   margin-top: 0;
 }
 
-/* Collapsed / Tablet icon rail: convert long text badges into crisp dot indicators */
-.desktop-shell[data-rail="collapsed"] .d-nav-item .d-nav-badge,
-.desktop-shell[data-answering="true"] .d-nav-item .d-nav-badge {
+/* Collapsed icon rail: hide text badges */
+.desktop-shell[data-rail="collapsed"] .d-nav-item .d-nav-badge {
   display: none;
 }
 

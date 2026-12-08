@@ -284,8 +284,41 @@ export function AgentArtifacts({workflow,onOpenPane,onNewGoal,compact=false}:{
  // A first-run page should say what is missing and what to do, not render four rows of "0".
  const nothingYet=Boolean(workflow)&&!workflow!.selected_job
   &&!workflow!.materials.source_count&&!workflow!.interviews.length&&!workflow!.written_tests.length;
+ if(!compact){
+  return <div className="d-artifacts-page">
+   <section className="card d-card d-artifact-card" aria-label="运行结果">
+    <div className="d-card-head">
+     <div>
+      <h2 className="d-artifact-title">运行结果</h2>
+      <p className="d-artifact-sub">Agent 与当前目标已经产出的岗位、材料、面试与笔试结果，点任意一行直达详情。</p>
+     </div>
+     <span className="tag brand">{results.length} 项</span>
+    </div>
+    {nothingYet&&<p className="muted d-artifact-empty">还没有产物。在工作台让 Agent 跑一轮，或先去面试/笔试练一场。</p>}
+    <div className="d-quick">{results.map(row=><button key={row.pane} type="button"
+     className="d-quick-item d-agent-artifact" onClick={()=>onOpenPane(row.pane)}>
+     <span className="d-agent-artifact-label">{row.label}</span>
+     <span className="d-agent-artifact-value">{row.value}</span><span aria-hidden="true">→</span></button>)}</div>
+   </section>
+   <section className="card d-card d-artifact-card" aria-label="记录与配置">
+    <div className="d-card-head">
+     <div>
+      <h2 className="d-artifact-title">记录与配置</h2>
+      <p className="d-artifact-sub">这两项为本机维护的投递事件流与题库配置，不属于 Agent 生成产物。</p>
+     </div>
+     <span className="tag">{records.length} 项</span>
+    </div>
+    <div className="d-quick">{records.map(row=><button key={row.label} type="button"
+     className="d-quick-item d-agent-artifact" onClick={()=>onOpenPane(row.pane)}>
+     <span className="d-agent-artifact-label">{row.label}</span>
+     <span className="d-agent-artifact-value">{row.value}</span><span aria-hidden="true">→</span></button>)}</div>
+   </section>
+   <div className="d-artifact-page-foot">
+    <button type="button" className="secondary" onClick={onNewGoal}>+ 新建求职目标</button>
+   </div>
+  </div>;
+ }
  return <section className="card d-card">
-  {!compact&&<p className="fine-print">Agent 已经跑出来的东西，不是要你依次点开的任务；点一行进对应页面看详情。</p>}
   <div className="d-artifact-zone">
    <div className="d-artifact-zone-label">运行结果</div>
    {nothingYet&&<p className="muted d-artifact-empty">还没有产物。在工作台让 Agent 跑一轮，或先去面试/笔试练一场。</p>}
@@ -296,7 +329,6 @@ export function AgentArtifacts({workflow,onOpenPane,onNewGoal,compact=false}:{
   </div>
   <div className="d-artifact-zone">
    <div className="d-artifact-zone-label">记录与配置</div>
-   {!compact&&<p className="fine-print d-artifact-zone-note">这两项不是 Agent 产出，只是本机记录与配置。</p>}
    <div className="d-quick">{records.map(row=><button key={row.label} type="button"
     className="d-quick-item d-agent-artifact" onClick={()=>onOpenPane(row.pane)}>
     <span className="d-agent-artifact-label">{row.label}</span>
