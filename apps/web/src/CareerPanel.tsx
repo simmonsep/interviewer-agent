@@ -841,7 +841,7 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
     <span className="d-spacer"/>
    </header>
    <main className="desktop-body">
-    <div className="desktop-pane" hidden={pane!=='workbench'}>
+    <div className="desktop-pane d-workbench-pane" hidden={pane!=='workbench'}>
      {goal&&!goalRoutePending
       ?<header className="d-wb-header" aria-label="当前求职目标">
        <div className="d-wb-header-main">
@@ -911,6 +911,21 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
      {goal&&progress&&!careerHandoff&&shouldExplainOptionalStages(progress)&&
       <p className="fine-print d-progress-hint" data-testid="progress-optional-hint">{OPTIONAL_STAGE_HINT}</p>}
      {!goalRoutePending&&<div className="d-workbench">
+      <aside className="d-workbench-left" aria-label="运行详情与原始记录">
+       <details className="d-side-details d-coordinator-details" id="agent-rail" open>
+        <summary>运行详情与协调器</summary>
+        <AgentConsole goal={goal} onOpenPane={openAgentPane} onFocusInput={focusAgentInput}
+         trainingTask={Boolean(prepState&&['PENDING','RUNNING','WAITING_FOR_USER','SUCCEEDED'].includes(prepState.status))}
+         onOpenTraining={()=>{
+          const el=document.querySelector('[data-testid="workbench-next-action"]') as HTMLElement|null;
+          el?.scrollIntoView({block:'center',behavior:'smooth'});}}
+         onWorkflow={setAgentFlow} onChanged={()=>void refresh()}/>
+       </details>
+       {goal&&<details className="d-side-details" id="d-raw" open>
+        <summary>原始输入记录（{goal.steps.length}）</summary>
+        {goal.steps.map(step=><article className="career-message" key={step.id}><p style={{whiteSpace:'pre-wrap'}}>{step.message}</p><small>{phases[step.status]??step.status}</small></article>)}
+       </details>}
+      </aside>
       <div className="d-workbench-main">
        <AgentPipeline goal={goal} onOpenPane={next=>setPane(next)} commandsRef={pipelineCommands}
         hasJobDescription={hasSelectedJob||Boolean(goal?.jd_text.trim())}
@@ -935,21 +950,6 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
         </div>}
        </section>
        <AgentDock goal={goal} onLaunch={launchAgent}/>
-       <div className="d-wb-foot-details">
-        <details className="d-side-details d-coordinator-details" id="agent-rail">
-         <summary>运行详情与协调器</summary>
-         <AgentConsole goal={goal} onOpenPane={openAgentPane} onFocusInput={focusAgentInput}
-          trainingTask={Boolean(prepState&&['PENDING','RUNNING','WAITING_FOR_USER','SUCCEEDED'].includes(prepState.status))}
-          onOpenTraining={()=>{
-           const el=document.querySelector('[data-testid="workbench-next-action"]') as HTMLElement|null;
-           el?.scrollIntoView({block:'center',behavior:'smooth'});}}
-          onWorkflow={setAgentFlow} onChanged={()=>void refresh()}/>
-        </details>
-        {goal&&<details className="d-side-details" id="d-raw">
-         <summary>原始输入记录（{goal.steps.length}）</summary>
-         {goal.steps.map(step=><article className="career-message" key={step.id}><p style={{whiteSpace:'pre-wrap'}}>{step.message}</p><small>{phases[step.status]??step.status}</small></article>)}
-        </details>}
-       </div>
       </div>
       <aside className="d-workbench-side" aria-label="进行中与快捷入口">
        {ctx&&<section className="card d-card">

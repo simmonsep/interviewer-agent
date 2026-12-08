@@ -731,6 +731,9 @@ html, body {
 .desktop-shell .desktop-pane {
   max-width: 1120px;
 }
+.desktop-shell .desktop-pane.d-workbench-pane {
+  max-width: 1380px;
+}
 .desktop-shell .d-pane-head {
   margin-bottom: 18px;
 }
@@ -1051,38 +1054,111 @@ html, body {
   margin-top: 6px;
 }
 
-/* Collapsed Run Details & Raw Input Strip inside Left Main Stage */
-.desktop-shell .d-wb-foot-details {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 0;
-}
-.desktop-shell .d-wb-foot-details > details[open] {
-  grid-column: 1 / -1;
+/* Left Inspector Rail inside 3-Column Workbench (Run Details & Raw Input) */
+.desktop-shell .d-workbench-left {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
 }
 .desktop-shell .d-side-details {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  padding: 12px 16px;
+  padding: 13px 14px;
   box-shadow: var(--shadow-xs);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .desktop-shell .d-side-details > summary {
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   list-style: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
 }
 .desktop-shell .d-side-details > summary::-webkit-details-marker { display: none; }
 .desktop-shell .d-side-details > summary::before { content: none !important; display: none !important; }
-.desktop-shell .d-side-details > summary::after { content: "▸"; color: var(--text-tertiary); }
+.desktop-shell .d-side-details > summary::after { content: "▸"; color: var(--text-tertiary); font-size: 12px; }
 .desktop-shell .d-side-details[open] > summary::after { content: "▾"; }
-.desktop-shell .d-side-details[open] > summary { margin-bottom: 10px; }
+.desktop-shell .d-side-details[open] > summary {
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.desktop-shell .d-workbench-left .card,
+.desktop-shell .d-workbench-left .d-card,
+.desktop-shell .d-workbench-left .d-console,
+.desktop-shell .d-workbench-left .d-console-section,
+.desktop-shell .d-workbench-left .d-console-card {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.desktop-shell .d-workbench-left .d-card-head,
+.desktop-shell .d-workbench-left header {
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.desktop-shell .d-workbench-left h2,
+.desktop-shell .d-workbench-left h3,
+.desktop-shell .d-workbench-left h4 {
+  font-size: 13px;
+  line-height: 1.35;
+  margin: 0 0 4px;
+}
+.desktop-shell .d-workbench-left p {
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 4px 0;
+}
+.desktop-shell .d-workbench-left .d-agent-proposal {
+  padding: 10px 11px;
+  border-radius: var(--radius-md);
+  margin: 8px 0;
+}
+.desktop-shell .d-workbench-left .d-agent-proposal button,
+.desktop-shell .d-workbench-left .secondary,
+.desktop-shell .d-workbench-left .primary {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+.desktop-shell .d-workbench-left .d-console-steps,
+.desktop-shell .d-workbench-left ul,
+.desktop-shell .d-workbench-left ol {
+  margin: 6px 0;
+  padding-left: 14px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.desktop-shell .d-workbench-left .career-message {
+  margin: 0;
+  padding: 9px 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+.desktop-shell .d-workbench-left .career-message + .career-message {
+  margin-top: 8px;
+}
+.desktop-shell .d-workbench-left .career-message p {
+  margin: 0 0 6px;
+}
+.desktop-shell .d-workbench-left .career-message small {
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+}
 
 .desktop-shell .d-sample-chips {
   display: flex;
@@ -1169,11 +1245,18 @@ html, body {
   color: var(--text-inverse);
 }
 
-/* Workbench Two-Column Rhythm (balanced heights, no double margins) */
+/* Workbench Three-Column Rhythm: Left Inspector | Center Main Stage | Right Companion */
 .desktop-shell .d-workbench {
-  grid-template-columns: minmax(0, 1fr) 332px;
-  gap: 18px;
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr) 288px;
+  gap: 16px;
   align-items: start;
+}
+@media (max-width: 1439px) and (min-width: 1280px) {
+  .desktop-shell .d-workbench {
+    grid-template-columns: 244px minmax(0, 1fr) 264px;
+    gap: 14px;
+  }
 }
 .desktop-shell .d-workbench-main {
   display: flex;
@@ -1198,7 +1281,7 @@ html, body {
   margin: 0;
 }
 .desktop-shell .d-workbench-side .card {
-  padding: 16px 18px;
+  padding: 15px 16px;
 }
 .desktop-shell .d-side-stats {
   display: grid;
@@ -2219,7 +2302,15 @@ html, body {
     border: 1.5px solid var(--bg-canvas);
   }
   .desktop-shell .d-workbench {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 286px;
+    gap: 16px;
+  }
+  .desktop-shell .d-workbench-left {
+    grid-column: 1 / -1;
+    order: 3;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
   }
   .desktop-shell .d-mode-pill,
   .desktop-shell .d-omni-kbd {
@@ -2306,6 +2397,17 @@ html, body {
   .desktop-shell .d-brand-mark {
     display: none;
   }
+  .desktop-shell .d-workbench {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .desktop-shell .d-workbench-main { order: 1; }
+  .desktop-shell .d-workbench-side { order: 2; }
+  .desktop-shell .d-workbench-left {
+    grid-column: auto;
+    order: 3;
+    display: flex;
+    flex-direction: column;
+  }
 }
 
 /* 12. Mobile H5 Breakpoint (< 750px, 360px - 430px optimized) ---------------- */
@@ -2372,9 +2474,20 @@ html, body {
   .desktop-shell .d-agent-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .desktop-shell .d-wb-foot-details {
-    grid-template-columns: minmax(0, 1fr);
+  .desktop-shell .d-workbench {
+    grid-template-columns: minmax(0, 1fr) 286px;
+    gap: 16px;
   }
+  .desktop-shell .d-workbench-left {
+    grid-column: 1 / -1;
+    order: 3;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .desktop-shell .d-workbench-main { order: 1; }
+  .desktop-shell .d-workbench-side { order: 2; }
+  .desktop-shell .d-workbench-left { order: 3; }
   .desktop-shell .d-review .interview-report-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
