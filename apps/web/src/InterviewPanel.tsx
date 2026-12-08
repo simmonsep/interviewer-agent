@@ -689,7 +689,10 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
     <small>{item.policy.mode==='coaching'?'陪练':'实战'} · {historyStatus(item)} · {item.events.filter(e=>e.kind==='question').length} 题 / {item.events.filter(e=>e.kind==='answer').length} 答</small></button>)}
    <p className="fine-print">刷新后可从这里打开原场次；页面只保护当前交互内尚未提交的输入，不提供长期草稿。</p></div>;
 
- return <section className="card interview-workspace" id="interview-workspace" ref={sectionRef} aria-label="整场面试">
+ const activeExam=desktop&&Boolean(session)&&!terminal;
+ const explanations=session?.events.filter(e=>e.kind==='explanation')??[];
+
+ return <section className={activeExam?'interview-workspace is-exam-stage':'card interview-workspace'} id="interview-workspace" ref={sectionRef} aria-label="整场面试">
   {desktop&&(!session||terminal)
    ?<div className="section-heading d-workspace-head"><h2 className="d-card-title">{session?'本场复盘':'选择题库，开始整场面试'}</h2>
     {session&&<button className="text-button" disabled={busy} onClick={()=>void refresh().catch(()=>{})}>刷新状态</button>}</div>
@@ -698,7 +701,7 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
     {session&&!terminal&&<button className="text-button" data-testid="interview-stop" disabled={busy}
      onClick={()=>void stopSession()}>结束本场</button>}</div>
     <h1>两题整场练习</h1><p className="muted">选择一个已启用题库，按 AI 应用岗位、面试模式开一场两题练习。倒计时以服务端 deadline_at 为准。</p></>:null}
-  {desktop&&session&&!terminal&&<div className="d-exam-topbar" data-testid="exam-topbar">
+  {activeExam&&session&&<div className="d-exam-topbar" data-testid="exam-topbar">
    <div className="d-exam-progress">
     <span className={`tag ${shownMode==='coaching'?'coach':'brand'}`}>{shownMode==='coaching'?'陪练反馈 · 模式已锁定':'实战评估 · 模式已锁定'}</span>
     <span className="d-num" style={{fontSize:'13px',fontWeight:650}}>第 {Math.max(1,questionEvents)} / {session.policy.max_questions} 题</span>
@@ -726,9 +729,20 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
    <button type="button" className="secondary" data-testid="session-missing-back"
     onClick={()=>{setRouteMissing(false);reset();}}>返回面试</button>
   </div>}
-  {error&&<div className="d-error-block"><p className="error" role="alert">{error}</p>
-   <OperationErrorDetails detail={errorDetail}/></div>}
-  {notice&&<p className="notice interview-notice" role="status" data-testid="interview-notice">{notice}</p>}
+  {(error||notice||pendingVisible||conflict||(activeExam&&session&&(expired||session.status==='WAITING_CREDENTIALS'||session.status==='FAILED')))&&
+   <div className="d-exam-alerts">
+    {error&&<div className="d-error-block"><p className="error" role="alert">{error}</p>
+     <OperationErrorDetails detail={errorDetail}/></div>}
+    {notice&&<p className="notice interview-notice" role="status" data-testid="interview-notice">{notice}</p>}
+    {activeExam&&session&&expired&&<p className="error" data-testid="deadline-notice">本场已到服务端 deadline，已停止作答与答题重放（输入仍保留）；正在回读终态，结束原因以服务端返回为准。</p>}
+    {activeExam&&session?.status==='WAITING_CREDENTIALS'&&<p className="error">{runErrorLabel[session.run?.error_code??'']??'后台处理已暂停，请检查本机 Worker 配置。'}</p>}
+    {activeExam&&session?.status==='FAILED'&&<p className="error">本场失败：{runErrorLabel[session.run?.error_code??'']??session.run?.error_code??'后台任务未完成'}。已保存的记录仍可回读。</p>}
+    {pendingVisible&&<div className="interview-retry" data-testid="unknown-retry">
+     <p className="muted">结果未确认：请先刷新状态核对，确未生效时用同一 URL、同一 body、同一幂等键手动重放。页面不会自动重发 POST。</p>
+     <button className="secondary" disabled={busy||replayBlocked} onClick={()=>void retry()}>用同一请求重试</button>
+     {replayBlocked&&<p className="error" data-testid="replay-blocked">{replayBlockedMessage(replayGate,replayTargetId)}</p>}</div>}
+    {conflict&&<p className="fine-print" data-testid="conflict-hint">这是已确认的状态变化：旧请求（含旧幂等键）已废弃，请按上方提示核对后用最新状态重新操作。</p>}
+   </div>}
   {!session&&<div className="interview-setup">
    {jobKeyPoints&&<p className="fine-print d-job-points" data-testid="interview-job-points">
     已选岗位的原文重点：{jobKeyPoints.title}{jobKeyPoints.skills.length?` · ${jobKeyPoints.skills.join(' · ')}`:''}（按 JD 词面匹配，只作背景参考，不等于出题范围）</p>}
@@ -776,12 +790,81 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
    {goalSnapshot.status==='CANCELLED'&&<p className="error">当前求职目标已结束，请先新建或选择其他目标。</p>}
    {activeSessionId&&<button className="secondary" disabled={busy} onClick={()=>void openSession(activeSessionId)}>打开进行中的原场次</button>}
   </div>}
-  {pendingVisible&&<div className="interview-retry" data-testid="unknown-retry">
-   <p className="muted">结果未确认：请先刷新状态核对，确未生效时用同一 URL、同一 body、同一幂等键手动重放。页面不会自动重发 POST。</p>
-   <button className="secondary" disabled={busy||replayBlocked} onClick={()=>void retry()}>用同一请求重试</button>
-   {replayBlocked&&<p className="error" data-testid="replay-blocked">{replayBlockedMessage(replayGate,replayTargetId)}</p>}</div>}
-  {conflict&&<p className="fine-print" data-testid="conflict-hint">这是已确认的状态变化：旧请求（含旧幂等键）已废弃，请按上方提示核对后用最新状态重新操作。</p>}
-  {session&&<div className="interview-session" data-session-id={session.id}>
+  {session&&activeExam&&<div className="interview-session d-exam-stage" data-session-id={session.id}>
+   <div className="d-exam-qa-card" aria-label="面试问答区">
+    <div className="d-question-scroll">
+     {isProcessing(session.status)&&<div className="d-skeleton-box" role="status">
+      <p className="notice interview-notice" style={{margin:0}}>正在出题或处理上一答，页面会自动回读状态；离开或结束后停止。</p>
+      <div className="d-skel-line" style={{width:'72%'}}/>
+      <div className="d-skel-line" style={{width:'92%'}}/>
+      <div className="d-skel-line" style={{width:'54%'}}/>
+     </div>}
+     {question&&<div className="d-question-surface">
+      <div className="d-question-meta">
+       <div className="d-question-badges">
+        <span className="eyebrow">当前题 · {session.events.filter(e=>e.kind==='question').length}/{session.policy.max_questions}</span>
+        {(question.payload as QuestionPayload).source==='answer_followup'&&
+         <span className="tag brand" data-testid="interview-adaptive-followup">依据上一答追问 · 无已核验参考答案</span>}
+        {(question.payload as QuestionPayload).source==='jd_generated'&&
+         <span className="tag brand" data-testid="interview-generated-source">{(question.payload as QuestionPayload).generated?.target_kind==='direction'
+          ?'岗位方向练习题':'按 JD 生成'} · 无已核验参考答案</span>}
+        {(question.payload as QuestionPayload).wiki&&
+         <span className="tag" data-testid="interview-wiki-source">面试 Wiki v{(question.payload as QuestionPayload).wiki?.version}</span>}
+       </div>
+      </div>
+      <h2 className="interview-question" data-testid="interview-question">{questionText(question)}</h2>
+      {clarification&&<p className="fine-print interview-clarification" data-testid="interview-clarification">
+        {String((clarification.payload as {text?:string}).text??'')}</p>}
+     </div>}
+     {!question&&isProcessing(session.status)&&<p className="muted">首题尚未生成，请稍候。</p>}
+    </div>
+    {session.status==='WAITING_FOR_USER'&&question&&<form className="interview-answer" onSubmit={e=>void submit(e)}>
+     <label htmlFor="interview-answer">你的整场面试回答</label>
+     <div className="d-exam-editor-box">
+      <textarea id="interview-answer" value={text} rows={8} maxLength={MAX_ANSWER_LENGTH} disabled={busy||expired}
+       placeholder="写下你的判断、依据，以及会怎样处理…（支持 Ctrl/⌘+Enter 提交，草稿自动本地保护）"
+       onKeyDown={e=>{if((e.metaKey||e.ctrlKey)&&e.key==='Enter'&&text.trim()&&!busy&&!expired&&!pendingVisible&&!savedAnswer){e.preventDefault();e.currentTarget.form?.requestSubmit();}}}
+       onChange={e=>{setText(e.target.value);writeDraft(userId,session.id,question.id,e.target.value);}}/>
+      <div className="answer-toolbar"><span className="muted tabular"><span className="d-draft-dot" aria-hidden="true"/>{text.length}/{MAX_ANSWER_LENGTH} · {text.trim()?'草稿已本地保存':'请输入回答'}</span>
+       <button className="text-button" type="button" data-testid="answer-clarify"
+        disabled={busy||expired||pendingVisible} onClick={()=>void clarifyQuestion()}>澄清题意</button>
+       <button className="secondary" type="button" data-testid="answer-skip"
+        disabled={busy||expired||pendingVisible} onClick={()=>void skipQuestion()}>跳过本题</button>
+       <button className="primary" type="submit" data-testid="answer-submit"
+        disabled={busy||!text.trim()||text.length>MAX_ANSWER_LENGTH||expired||pendingVisible||savedAnswer}>
+        {busy?getAsyncActionCopy('answer-submit','submitting').buttonLabel:'提交这一答 →'}</button></div>
+     </div>
+     {savedAnswer&&<p className="error" data-testid="saved-answer-hint">该题已有已保存回答，请刷新状态核对，不要再次提交。</p>}
+    </form>}
+   </div>
+   <aside className="d-exam-aside" aria-label="考场辅助与讲解">
+    {explanations.length>0&&<div className="d-exam-aside-section">
+     {explanations.map(event=>{
+      const payload=event.payload as ExplanationPayload;
+      return <article className="interview-explanation" key={event.id} data-testid="interview-explanation">
+       <span className="eyebrow">教练讲解 · {payload.origin==='real_model'?'模型输出，非标准答案':'脚本演示，不含讲解内容'}</span>
+       <p>{payload.text}</p>
+      </article>;
+     })}
+    </div>}
+    {remind&&<div className="d-exam-hint-panel" data-testid="answer-time-hint">
+     <strong>节奏提醒</strong>
+     <p>本题建议时间已到，整场仍按服务端截止时间接收答案；可继续补充、提交现有思路，或点「跳过本题」。</p>
+    </div>}
+    <details className="d-exam-meta-panel" open={explanations.length===0}>
+     <summary>本场题源与说明</summary>
+     <p className="fine-print" data-testid="interview-role-scope">
+      题库与题型目前支持两个方向（Java 后端 / AI 应用）；自定义岗位会用你选的题库与对应方向出题，
+      不提供该岗位的专用评分。</p>
+     {Boolean((session.policy as {bank_source?:unknown}).bank_source)&&
+     <p className="fine-print" data-testid="interview-bank-source">
+      本场可从「你的题库 {((session.policy as {bank_source?:{bank_items?:number}}).bank_source?.bank_items)??0} 题」和
+      「角色基础 {((session.policy as {bank_source?:{role_pack_items?:number}}).bank_source?.role_pack_items)??0} 题」里选题；
+      用哪一条由面试官判断，不会因为库里没有合适题而停止。</p>}
+    </details>
+   </aside>
+  </div>}
+  {session&&!activeExam&&<div className="interview-session" data-session-id={session.id}>
    {!desktop&&<div className="chips"><span className="tag">场次 {session.id.slice(0,8)}</span>
     <span className="tag" data-testid="interview-status">状态 · {statusLabel[session.status]??session.status}</span>
     {session.question_banks.map(bank=><span className="tag" key={`${bank.bank_id}|${bank.version}`}>{bank.name} · v{bank.version}</span>)}
@@ -795,7 +878,7 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
    </div>}
    {expired&&!terminal&&<p className="error" data-testid="deadline-notice">本场已到服务端 deadline，已停止作答与答题重放；正在回读终态，结束原因以服务端返回为准。</p>}
    {expired&&terminal&&<p className="notice" data-testid="deadline-end">服务端已结束本场：{statusLabel[session.status]??session.status} · {endReason}</p>}
-   {session.events.filter(e=>e.kind==='explanation').map(event=>{
+   {explanations.map(event=>{
     const payload=event.payload as ExplanationPayload;
     return <article className="interview-explanation" key={event.id} data-testid="interview-explanation">
      <span className="eyebrow">教练讲解 · {payload.origin==='real_model'?'模型输出，非标准答案':'脚本演示，不含讲解内容'}</span>
@@ -805,7 +888,7 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
    <p className="fine-print" data-testid="interview-role-scope">
     题库与题型目前支持两个方向（Java 后端 / AI 应用）；自定义岗位会用你选的题库与对应方向出题，
     不提供该岗位的专用评分。</p>
-   {session&&Boolean((session.policy as {bank_source?:unknown}).bank_source)&&
+   {Boolean((session.policy as {bank_source?:unknown}).bank_source)&&
    <p className="fine-print" data-testid="interview-bank-source">
     本场可从「你的题库 {((session.policy as {bank_source?:{bank_items?:number}}).bank_source?.bank_items)??0} 题」和
     「角色基础 {((session.policy as {bank_source?:{role_pack_items?:number}}).bank_source?.role_pack_items)??0} 题」里选题；

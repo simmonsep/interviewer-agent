@@ -1129,13 +1129,27 @@ html, body {
   padding: 14px 16px;
 }
 
-/* 7. Immersive Mock Interview Room ------------------------------------------- */
+/* 7. Immersive Mock Interview Room (Pure Q&A Stage + Companion Rail) --------- */
 .desktop-shell .interview-workspace {
-  max-width: 820px;
+  max-width: 860px;
   padding: 20px 24px 22px;
 }
-.desktop-shell[data-answering="true"] .interview-workspace {
-  max-width: 780px;
+.desktop-shell .interview-workspace.is-exam-stage {
+  max-width: 1120px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.desktop-shell[data-answering="true"] .interview-workspace.is-exam-stage {
+  max-width: 1120px;
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: visible;
 }
 .desktop-shell .d-exam-topbar {
   position: sticky;
@@ -1144,14 +1158,147 @@ html, body {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  padding: 10px 14px;
-  margin-bottom: 14px;
+  padding: 10px 16px;
+  margin-bottom: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
   box-shadow: var(--shadow-xs);
+  flex: 0 0 auto;
+}
+.desktop-shell .d-exam-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.desktop-shell .d-exam-alerts > p,
+.desktop-shell .d-exam-alerts > .interview-retry {
+  margin: 0;
+}
+/* 2-Column Exam Stage: Pure Q&A on left, Coach + Notes on right */
+.desktop-shell .d-exam-stage {
+  margin-top: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 18px;
+  align-items: start;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.desktop-shell[data-answering="true"] .d-exam-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+/* Pure Central Q&A Surface */
+.desktop-shell .d-exam-qa-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  padding: 22px 24px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  min-height: 0;
+}
+.desktop-shell[data-answering="true"] .d-exam-qa-card .d-question-scroll {
+  flex: 0 1 auto;
+  max-height: 46%;
+  overflow: auto;
+}
+.desktop-shell[data-answering="true"] .d-exam-qa-card .interview-answer {
+  border-top: 0;
+  padding-top: 0;
+  margin-top: 0;
+}
+.desktop-shell .d-exam-qa-card .interview-answer > label {
+  margin-top: 0;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+/* Right Companion Rail (Coach Explanation + Soft Hints + Collapsible Source Info) */
+.desktop-shell .d-exam-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.desktop-shell .d-exam-aside-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.desktop-shell .d-exam-aside .interview-explanation {
+  margin: 0;
+}
+.desktop-shell .d-exam-hint-panel {
+  background: var(--status-warn-bg);
+  border: 1px solid var(--status-warn-border);
+  border-left: 3px solid var(--status-warn-fg);
+  border-radius: var(--radius-lg);
+  padding: 12px 14px;
+  font-size: 13px;
+  color: var(--status-warn-fg);
+}
+.desktop-shell .d-exam-hint-panel p {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+.desktop-shell .d-exam-meta-panel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 12px 15px;
+  box-shadow: var(--shadow-xs);
+}
+.desktop-shell .d-exam-meta-panel > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.desktop-shell .d-exam-meta-panel > summary::-webkit-details-marker {
+  display: none;
+}
+.desktop-shell .d-exam-meta-panel > summary::after {
+  content: "▾";
+  color: var(--text-tertiary);
+}
+.desktop-shell .d-exam-meta-panel:not([open]) > summary::after {
+  content: "▸";
+}
+.desktop-shell .d-exam-meta-panel .fine-print {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+@media (max-width: 1119px) {
+  .desktop-shell[data-answering="true"] .desktop-body {
+    overflow: auto;
+  }
+  .desktop-shell .d-exam-stage,
+  .desktop-shell[data-answering="true"] .d-exam-stage {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+  .desktop-shell[data-answering="true"] .d-exam-qa-card .d-question-scroll {
+    max-height: none;
+    overflow: visible;
+  }
 }
 .desktop-shell .d-exam-progress {
   display: flex;
