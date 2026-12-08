@@ -208,8 +208,9 @@ async def _delete_user(owner, user_id):
 async def _drain(worker, goal_ids, stream, expected_run_ids, workers, timings, *, max_seconds=180):
     """Consume only this arm's stream; return wall time, errors, stall and drain evidence."""
     if not expected_run_ids:
+        # Nothing was drained, so there is no queue sample to report (not "zero pending").
         return {'wall_seconds': 0.0, 'errors': [], 'stalled': False, 'backlog_runs': 0,
-                'queue_pending_after': 0, 'stream_length_after': 0}
+                'queue_pending_after': None, 'stream_length_after': None}
     from psycopg.rows import dict_row
     from psycopg_pool import AsyncConnectionPool
     from interview_agent.interviews.repository import InterviewRepository
@@ -296,6 +297,9 @@ async def _drain(worker, goal_ids, stream, expected_run_ids, workers, timings, *
         try:
             pending = await redis.xpending(stream, QueueTransport.group)
             queue_pending = int(pending.get('pending', 0)) if isinstance(pending, dict) else 0
+            # A drained stream keeps its entries (unread and history alike), so length is
+            # evidence only when it is read after the drain; the benchmark deletes this
+            # per-arm stream in ``finally`` and never treats a non-zero length as backlog.
             stream_length = int(await redis.xlen(stream))
         except Exception as error:  # noqa: BLE001 - drain evidence is reported, not fatal
             errors.append({'stage': 'drain', 'error': type(error).__name__, 'message': str(error)[:200]})
