@@ -2647,6 +2647,23 @@ html, body {
 .desktop-shell .d-meter-fill.is-warn { background: var(--status-warn-fg); }
 .desktop-shell .d-meter-fill.is-paused { background: var(--status-danger-fg); }
 
+/* Written Test Pane: align full width with Algorithm Practice & crisp 3-col setup row */
+.desktop-shell .d-written {
+  max-width: none !important;
+  width: 100%;
+}
+.desktop-shell .d-written > .card,
+.desktop-shell .d-written > .d-card {
+  max-width: none !important;
+  width: 100%;
+}
+.desktop-shell .d-written .career-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 140px;
+  gap: 12px;
+  align-items: end;
+}
+
 /* Segmented Jump Pills (Written + Algorithm & Interview Materials) */
 .desktop-shell .d-segmented-jump {
   display: inline-flex;
@@ -3055,6 +3072,9 @@ html, body {
   }
   .desktop-shell .d-plan-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .desktop-shell .d-written .career-fields {
+    grid-template-columns: minmax(0, 1fr);
   }
   .desktop-shell .d-agent-grid {
     grid-template-columns: minmax(0, 1fr);
