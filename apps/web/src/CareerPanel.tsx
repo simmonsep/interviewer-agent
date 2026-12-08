@@ -120,12 +120,22 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
   if(window.innerWidth<1280&&window.innerWidth>=750){setTabletDrawerOpen(open=>!open);return;}
   setRailOpen(open=>{const next=!open;try{localStorage.setItem('py-desktop-rail',next?'open':'collapsed');}catch{}return next;});
  }
+ const openAgentBot=()=>{
+  setMobileAiOpen(open=>{
+   const next=!open;
+   if(next)window.setTimeout(()=>mobileAiRef.current?.focus(),40);
+   return next;
+  });
+ };
  useEffect(()=>{
   const onKey=(event:KeyboardEvent)=>{
    if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'){
     event.preventDefault();
-    if(window.innerWidth<750){setMobileAiOpen(true);window.setTimeout(()=>mobileAiRef.current?.focus(),40);}
-    else{omniRef.current?.focus();omniRef.current?.select();}
+    setMobileAiOpen(open=>{
+     const next=!open;
+     if(next)window.setTimeout(()=>mobileAiRef.current?.focus(),40);
+     return next;
+    });
    }else if(event.key==='Escape'){
     setTabletDrawerOpen(false);setGoalSheetOpen(false);setMoreSheetOpen(false);setMobileAiOpen(false);
    }
@@ -133,6 +143,8 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
   window.addEventListener('keydown',onKey);
   return()=>window.removeEventListener('keydown',onKey);
  },[]);
+ const isMac=typeof navigator!=='undefined'&&/Mac|iPhone|iPad/i.test(navigator.platform||navigator.userAgent);
+ const shortcutLabel=isMac?'⌘K':'Ctrl K';
  const storageKey=`py-career:${userId}:command`;
  // Desktop shell only: reopen the goal the user was last working on. A native window
  // starts without ?goal, so without this the workbench would come back empty.
@@ -202,9 +214,6 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
  const [agentMode,setAgentMode]=useState<'interview'|'coaching'>('interview');
  const [resumeFocus,setResumeFocus]=useState(false);
  const formRef=useRef<HTMLTextAreaElement|null>(null);
- // B+ : the one-sentence Agent entry lives in the top bar (always available),
- // while the eight rail entries show real result counts instead of task names.
- const omniRef=useRef<HTMLInputElement|null>(null);
  const signals=useRailSignals(goal);
  const receiveContext=useCallback((value:InterviewContext)=>setCtx(value),[]);
  // F07Z-142: the preparation chain is derived from facts the panels already hold. Two cheap
@@ -534,8 +543,8 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
  // 题库 has no pane of its own: it is the 面试资料 settings surface with the bank section
  // focused, the same route the rail's 题库 shortcut takes. 'materials' stays 材料与简历.
  const openAgentPane=(next:AgentPane)=>next==='materials-banks'?openMaterials('banks'):setPane(next);
- const focusAgentInput=()=>{setPane('workbench');setFormOpen(true);
-  window.setTimeout(()=>{omniRef.current?.focus();omniRef.current?.scrollIntoView({block:'nearest'});},0);};
+ const focusAgentInput=()=>{setMobileAiOpen(true);
+  window.setTimeout(()=>{mobileAiRef.current?.focus();},40);};
  // Two fixed Agent interfaces. 面试 owns both modes and the setup card picks one; the
  // shell no longer pins a mode when you enter, so choosing 陪练 on the card does not have
  // to survive a detour through another panel.
@@ -714,15 +723,23 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
    {import.meta.env.DEV&&<span className="d-ui-variant" data-testid="ui-variant-b"
     title="与 5174 端口的版本 A 并行运行">版本 B · 求职软件 + 三 Agent</span>}
    <span className="d-topbar-gap"/>
-   <form className="d-topbar-omni" data-testid="agent-omnibox" onSubmit={event=>void submit(event)}
-    aria-label="一句话交给 Agent">
-    <span className="d-omni-spark" aria-hidden="true">✦</span>
-    <input ref={omniRef} aria-label="一句话交给 Agent" value={message} maxLength={2000}
-     onChange={event=>setMessage(event.target.value)} placeholder="一句话交给 Agent，例如：帮我把项目经历改成简历并练一场…"/>
-    <span className="d-omni-kbd" aria-hidden="true">⌘K</span>
-    <button type="submit" className="d-omni-send" data-testid="agent-omnibox-send" aria-label="发送这一句"
-     title="发送这一句给本机协调器" disabled={busy||(!message.trim()&&!jd.trim()&&!direction.trim())}>↵</button>
-   </form>
+   <button type="button" className={`d-agent-bot-trigger${mobileAiOpen?' is-open':''}`} data-testid="agent-bot-trigger"
+    aria-haspopup="dialog" aria-expanded={mobileAiOpen} aria-label="打开求职 Agent 会话助手"
+    title={`打开求职 Agent 会话助手（快捷键 ${shortcutLabel}）`} onClick={openAgentBot}>
+    <span className="d-bot-avatar" aria-hidden="true">
+     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M10 2.5v2.2"/>
+      <circle cx="10" cy="2" r="1" fill="currentColor" stroke="none"/>
+      <rect x="3.5" y="5" width="13" height="10.5" rx="3.4"/>
+      <circle cx="7.6" cy="9.8" r="1.15" fill="currentColor" stroke="none"/>
+      <circle cx="12.4" cy="9.8" r="1.15" fill="currentColor" stroke="none"/>
+      <path d="M7.6 12.8c.7.65 1.55.95 2.4.95s1.7-.3 2.4-.95"/>
+     </svg>
+    </span>
+    <span className="d-bot-trigger-label">问 Agent</span>
+    <span className="d-bot-online-dot" aria-hidden="true"/>
+    <kbd className="d-bot-kbd" aria-hidden="true">{shortcutLabel}</kbd>
+   </button>
    <div className="d-topbar-right">
     {activeSession&&<button type="button" className="d-session-capsule tabular" onClick={primaryAction} title="回到进行中的模拟面试">
      <span className="d-pulse-dot" aria-hidden="true"/>
@@ -734,8 +751,6 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
      <span className="d-mode-pill-dot" aria-hidden="true"/>
      <span>{assessmentMode==='live'?'真实模型 Live':'免费脚本演示'}</span>
     </button>
-    <button type="button" className="d-mobile-ai-btn" aria-label="一句话交给 Agent"
-     onClick={()=>{setMobileAiOpen(true);window.setTimeout(()=>mobileAiRef.current?.focus(),40);}}>✦</button>
     <div className="d-theme-quick" role="group" aria-label="外观快捷切换">
      {([['light','浅色','☀'],['dark','深色','☾'],['auto','跟随系统','◐']] as const).map(([key,label,icon])=>
       <button key={key} type="button" title={label} aria-label={label} aria-pressed={appearanceChoice===key}
@@ -1233,20 +1248,83 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
     </div>
    </div>
   </div>}
-  {mobileAiOpen&&<div className="d-sheet-backdrop" role="dialog" aria-modal="true" aria-label="一句话交给 Agent"
+  {mobileAiOpen&&<div className="d-bot-backdrop" role="dialog" aria-modal="true" aria-label="求职 Agent 会话助手"
    onClick={event=>{if(event.target===event.currentTarget)setMobileAiOpen(false);}}>
-   <div className="d-sheet-panel">
+   <div className="d-bot-dialog">
     <div className="d-sheet-handle" aria-hidden="true"/>
-    <div className="d-sheet-head">
-     <h2>一句话交给 Agent</h2>
-     <button type="button" className="text-button" onClick={()=>setMobileAiOpen(false)}>关闭</button>
+    <header className="d-bot-head">
+     <div className="d-bot-head-info">
+      <span className="d-bot-avatar is-lg" aria-hidden="true">
+       <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M10 2.5v2.2"/>
+        <circle cx="10" cy="2" r="1" fill="currentColor" stroke="none"/>
+        <rect x="3.5" y="5" width="13" height="10.5" rx="3.4"/>
+        <circle cx="7.6" cy="9.8" r="1.15" fill="currentColor" stroke="none"/>
+        <circle cx="12.4" cy="9.8" r="1.15" fill="currentColor" stroke="none"/>
+        <path d="M7.6 12.8c.7.65 1.55.95 2.4.95s1.7-.3 2.4-.95"/>
+       </svg>
+      </span>
+      <div>
+       <h2>求职 Agent 助手</h2>
+       <p><i className="d-bot-online-dot" aria-hidden="true"/>{assessmentMode==='live'?'真实模型 Live · 本机协调器在线':'免费脚本演示 · 本机协调器在线'}</p>
+      </div>
+     </div>
+     <button type="button" className="d-bot-close" aria-label="关闭会话助手" onClick={()=>setMobileAiOpen(false)}>✕</button>
+    </header>
+    <div className="d-bot-stream">
+     <div className="d-bot-msg is-bot">
+      <div className="d-bot-bubble">
+       {goal
+        ?<>当前目标：<strong>{goalView.title}</strong>。你可以直接补充求职条件、要求改写简历，或让我按 JD 安排模拟面试。</>
+        :<>你好！一句话告诉我你想找什么方向的岗位，我可以帮你查岗、改写简历初稿并安排模拟面试。</>}
+      </div>
+     </div>
+     {goal?.steps.map((step,index)=>{
+      const isLast=index===goal.steps.length-1;
+      const toolLabels=(step.tool_log??[]).map(t=>({read_goal:'读取目标',ask_user:'提出澄清',prepare_job_research:'准备岗位研究',prepare_training:'准备训练',prepare_materials:'准备材料',finish:'结束本轮'}[t.tool]??'校验动作'));
+      return <div key={step.id} className="d-bot-turn-group">
+       <div className="d-bot-msg is-user">
+        <div className="d-bot-bubble">{step.message}</div>
+       </div>
+       <div className="d-bot-msg is-bot">
+        <div className="d-bot-bubble">
+         <div className="d-bot-reply-meta">第 {step.goal_version} 轮 · {phases[step.status]??step.status}</div>
+         {isLast&&goal.action?.text
+          ?<p className="d-bot-reply-text">{goal.action.text}</p>
+          :<p className="d-bot-reply-text">已记录并交由协调器处理。</p>}
+         {toolLabels.length>0&&<div className="d-tool-pills">
+          {toolLabels.map((label,i)=><span key={`${label}-${i}`} className="d-tool-pill">✓ {label}</span>)}
+         </div>}
+        </div>
+       </div>
+      </div>;
+     })}
+     {busy&&<div className="d-bot-msg is-bot">
+      <div className="d-bot-bubble is-typing">正在交给本机协调器处理…</div>
+     </div>}
     </div>
-    <form onSubmit={event=>{setMobileAiOpen(false);void submit(event);}}>
-     <textarea ref={mobileAiRef} rows={4} maxLength={2000} value={message} onChange={e=>setMessage(e.target.value)}
-      placeholder="告诉本机协调器你想做什么，例如：按当前 JD 准备一场 45 分钟模拟面试…"/>
-     <div className="d-form-foot">
-      <span className="fine-print" style={{margin:0}}>由本机协调器处理，确认前不自动开场。</span>
-      <button type="submit" className="primary" disabled={busy||(!message.trim()&&!jd.trim()&&!direction.trim())}>发送给 Agent</button>
+    <div className="d-bot-prompts" aria-label="快捷指令">
+     {[
+      '按当前 JD 准备一场 45 分钟模拟面试',
+      '帮我把项目经历整理成简历初稿',
+      '帮我找上海 AI Agent 实习岗位',
+     ].map(prompt=><button key={prompt} type="button" className="d-bot-prompt-chip" disabled={busy}
+      onClick={()=>{setMessage(prompt);window.setTimeout(()=>mobileAiRef.current?.focus(),20);}}>{prompt}</button>)}
+    </div>
+    <form className="d-bot-composer" data-testid="agent-omnibox" onSubmit={event=>void submit(event)} aria-label="一句话交给 Agent">
+     <textarea ref={mobileAiRef} rows={2} maxLength={2000} value={message} aria-label="一句话交给 Agent"
+      onChange={e=>setMessage(e.target.value)}
+      onKeyDown={event=>{
+       if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){
+        event.preventDefault();
+        if(!busy&&(message.trim()||jd.trim()||direction.trim()))event.currentTarget.form?.requestSubmit();
+       }
+      }}
+      placeholder="输入你的想法，Enter 发送，Shift+Enter 换行…"/>
+     <div className="d-bot-composer-foot">
+      <span className="fine-print" style={{margin:0}}>本机协调 · 确认前不自动开场</span>
+      <button type="submit" className="primary d-bot-send" data-testid="agent-omnibox-send"
+       disabled={busy||(!message.trim()&&!jd.trim()&&!direction.trim())}>{busy?'发送中…':'发送 ↵'}</button>
      </div>
     </form>
    </div>
