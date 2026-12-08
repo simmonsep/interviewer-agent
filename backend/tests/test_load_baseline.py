@@ -420,12 +420,47 @@ def test_worker_history_length_is_not_pending_work():
     assert {wave['stream_length_after'] for wave in decision['queue']['waves']} == {4}
 
 
-def test_worker_pending_messages_are_not_drained():
+def test_worker_pending_messages_are_not_drained_and_fail_gate():
     report = _worker_report()
-    report['arms'][1]['waves'][0]['queue_pending_after'] = 2
+    report['arms'][0]['waves'][0]['queue_pending_after'] = 2
     decision = lb.worker_gate(report, snapshot=_snapshot(), exit_code=0)
+    assert decision['status'] == 'FAIL'
+    assert decision['checks']['queue_drained'] is False
     assert decision['queue']['status'] == 'not_drained'
     assert decision['queue']['reason'] == 'pending_messages'
+    assert 'queue_not_drained:pending_messages' in decision['reasons']
+
+
+def test_worker_stalled_wave_fails_gate():
+    report = _worker_report()
+    report['arms'][0]['waves'][0]['stalled'] = True
+    decision = lb.worker_gate(report, snapshot=_snapshot(), exit_code=0)
+    assert decision['status'] == 'FAIL'
+    assert decision['checks']['queue_drained'] is False
+    assert decision['queue']['status'] == 'not_drained'
+    assert decision['queue']['reason'] == 'wave_stalled'
+    assert 'queue_not_drained:wave_stalled' in decision['reasons']
+
+
+@pytest.mark.parametrize('mutator,expected_reason', [
+    (lambda r: r['arms'][0]['waves'][0].__setitem__('queue_pending_after', None),
+     'queue_pending_not_recorded'),
+    (lambda r: r['arms'][0]['waves'][0].pop('queue_pending_after'),
+     'queue_pending_not_recorded'),
+    (lambda r: r['arms'][1].__setitem__('waves', []),
+     'queue_waves_not_recorded'),
+    (lambda r: r['arms'][0].pop('waves'),
+     'queue_waves_not_recorded'),
+])
+def test_worker_missing_queue_sampling_fails_gate(mutator, expected_reason):
+    report = _worker_report()
+    mutator(report)
+    decision = lb.worker_gate(report, snapshot=_snapshot(), exit_code=0)
+    assert decision['status'] == 'FAIL'
+    assert decision['checks']['queue_drained'] is False
+    assert decision['queue']['status'] == 'unknown'
+    assert decision['queue']['reason'] == expected_reason
+    assert f'queue_sample_missing:{expected_reason}' in decision['reasons']
 
 
 def test_http_rounds_pass_but_queue_stays_unknown():
@@ -545,7 +580,8 @@ elif MODULE == 'interview_agent.evaluation.interview_http_concurrency':
 
 
 def _run_wrapper(tmp_path, *, worker_exit=0, http_exit=0, snapshot=None,
-                 worker_report=None, headroom_mib=None):
+                 worker_report=None, stub_worker=None, headroom_mib=None,
+                 required_queue_drain=False):
     """Run the real wrapper with a stub probe; returns (result, out dir)."""
     tmp_path = tmp_path.resolve()
     tmp_path.mkdir(parents=True, exist_ok=True)
@@ -570,11 +606,13 @@ def _run_wrapper(tmp_path, *, worker_exit=0, http_exit=0, snapshot=None,
            'WORKER_CONFIG': '/p/test-worker.json', 'LAUNCH_PROOF': '/p/proof.json',
            'OUT': str(out), 'SESSION': 'stub',
            'STUB_SNAPSHOT': (tmp_path / 'snapshot.json').read_text(),
-           'STUB_WORKER': json.dumps(_worker_report()),
+           'STUB_WORKER': json.dumps(_worker_report() if stub_worker is None else stub_worker),
            'STUB_HTTP': json.dumps(_replay_module().http_report(4)),
            'STUB_WORKER_EXIT': str(worker_exit), 'STUB_HTTP_EXIT': str(http_exit)}
     if headroom_mib is not None:
         env['LAUNCH_HEADROOM_MIB'] = str(headroom_mib)
+    if required_queue_drain:
+        env['REQUIRED_QUEUE_DRAIN'] = '1'
     result = subprocess.run(['bash', str(SCRIPT)], capture_output=True, text=True,
                             env=env, cwd=str(tmp_path), timeout=120)
     return result, out
@@ -702,3 +740,100 @@ def test_safety_brake_alone_is_not_overridden_by_a_report(tmp_path):
     assert decision['checks']['safety_min_available'] is False
     assert decision['status'] == 'FAIL'
     assert not (out / 'http-4').exists()
+
+
+def test_shell_stops_before_http_when_worker_has_positive_pending(tmp_path):
+    bad_worker = _worker_report()
+    bad_worker['arms'][0]['waves'][0]['queue_pending_after'] = 2
+    result, out = _run_wrapper(tmp_path / 'worker-pending', stub_worker=bad_worker)
+    decision = json.loads((out / 'worker-benchmark' / 'decision.json').read_text())
+    assert result.returncode == 1
+    assert decision['status'] == 'FAIL'
+    assert decision['checks']['queue_drained'] is False
+    assert decision['queue']['status'] == 'not_drained'
+    assert 'queue_not_drained:pending_messages' in decision['reasons']
+    assert not (out / 'http-4').exists()
+
+
+@pytest.mark.parametrize('case_name,mutator,reason_prefix', [
+    ('worker-stalled', lambda r: r['arms'][0]['waves'][0].__setitem__('stalled', True),
+     'queue_not_drained:wave_stalled'),
+    ('worker-missing-pending',
+     lambda r: r['arms'][0]['waves'][0].__setitem__('queue_pending_after', None),
+     'queue_sample_missing:queue_pending_not_recorded'),
+    ('worker-missing-waves', lambda r: r['arms'][1].__setitem__('waves', []),
+     'queue_sample_missing:queue_waves_not_recorded'),
+])
+def test_shell_stops_before_http_on_worker_stall_or_missing_queue_sample(
+        tmp_path, case_name, mutator, reason_prefix):
+    bad_worker = _worker_report()
+    mutator(bad_worker)
+    result, out = _run_wrapper(tmp_path / case_name, stub_worker=bad_worker)
+    decision = json.loads((out / 'worker-benchmark' / 'decision.json').read_text())
+    assert result.returncode == 1
+    assert decision['status'] == 'FAIL'
+    assert decision['checks']['queue_drained'] is False
+    assert reason_prefix in decision['reasons']
+    assert not (out / 'http-4').exists()
+
+
+def test_replay_blocks_worker_pending_and_missing_queue_sample(tmp_path):
+    result, out = _run_wrapper(tmp_path / 'source-worker')
+    assert result.returncode == 0
+    step = out / 'worker-benchmark'
+    report_path = step / 'report' / 'run-1' / 'report.json'
+
+    bad_pending = _worker_report()
+    bad_pending['arms'][0]['waves'][0]['queue_pending_after'] = 2
+    report_path.write_text(json.dumps(bad_pending), encoding='utf-8')
+    replayed = subprocess.run(['bash', str(SCRIPT)], capture_output=True, text=True,
+                              env=_replay_env(tmp_path, step), cwd=str(tmp_path), timeout=60)
+    decision = json.loads((step / 'replay-decision.json').read_text())
+    assert replayed.returncode == 1
+    assert decision['status'] == 'FAIL'
+    assert decision['queue']['status'] == 'not_drained'
+    assert 'queue_not_drained:pending_messages' in decision['reasons']
+
+    missing_sample = _worker_report()
+    missing_sample['arms'][0]['waves'][0]['queue_pending_after'] = None
+    report_path.write_text(json.dumps(missing_sample), encoding='utf-8')
+    replayed_missing = subprocess.run(
+        ['bash', str(SCRIPT)], capture_output=True, text=True,
+        env=_replay_env(tmp_path, step), cwd=str(tmp_path), timeout=60)
+    decision_missing = json.loads((step / 'replay-decision.json').read_text())
+    assert replayed_missing.returncode == 1
+    assert decision_missing['status'] == 'FAIL'
+    assert decision_missing['queue']['status'] == 'unknown'
+    assert 'queue_sample_missing:queue_pending_not_recorded' in decision_missing['reasons']
+
+
+def test_http_gate_cli_and_shell_respect_explicit_queue_drain_mode(tmp_path, capsys):
+    report_path = tmp_path / 'http4.json'
+    snap_path = tmp_path / 'snap.json'
+    report_path.write_text(json.dumps(_http_report(4)), encoding='utf-8')
+    snap_path.write_text(json.dumps(_snapshot()), encoding='utf-8')
+
+    default_code = lb.main(['gate', '--kind', 'http', '--report', str(report_path),
+                            '--snapshot', str(snap_path), '--sessions', '4',
+                            '--exit', '0', '--json'])
+    default_decision = json.loads(capsys.readouterr().out)
+    assert default_code == 0
+    assert default_decision['status'] == 'PASS'
+    assert default_decision['queue']['status'] == 'unknown'
+
+    strict_code = lb.main(['gate', '--kind', 'http', '--report', str(report_path),
+                           '--snapshot', str(snap_path), '--sessions', '4',
+                           '--exit', '0', '--require-queue-drain', '--json'])
+    strict_decision = json.loads(capsys.readouterr().out)
+    assert strict_code == 1
+    assert strict_decision['status'] == 'FAIL'
+    assert strict_decision['queue']['status'] == 'unknown'
+    assert strict_decision['reasons'][0].startswith('queue_drain_required:')
+
+    result, out = _run_wrapper(tmp_path / 'strict-http', required_queue_drain=True)
+    assert result.returncode == 1
+    assert json.loads((out / 'worker-benchmark' / 'decision.json').read_text())['status'] == 'PASS'
+    http4_decision = json.loads((out / 'http-4' / 'decision.json').read_text())
+    assert http4_decision['status'] == 'FAIL'
+    assert http4_decision['reasons'][0].startswith('queue_drain_required:')
+    assert not (out / 'http-8').exists()

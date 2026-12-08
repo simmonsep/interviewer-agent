@@ -288,14 +288,19 @@ def replay_step(step, *, kind=None, require_queue_drain=False, headroom_mib=None
         decision = tier_gate(report, snapshot=snapshot_data, sessions=sessions,
                              exit_code=exit_code, headroom_mib=headroom_mib)
         if require_queue_drain:
-            queue = decision.get('queue') or {}
-            if decision['status'] == 'PASS' and queue.get('status') != 'drained':
-                decision = {**decision, 'status': 'FAIL',
-                            'reasons': decision['reasons']
-                            + [f"queue_drain_required:queue drain is {queue.get('status')}"
-                               f" ({queue.get('reason')})"],
-                            'more_samples_needed': False}
+            decision = _enforce_queue_drain(decision)
     return _write_replay(decision, step, out)
+
+
+def _enforce_queue_drain(decision):
+    queue = decision.get('queue') or {}
+    if decision['status'] == 'PASS' and queue.get('status') != 'drained':
+        return {**decision, 'status': 'FAIL',
+                'reasons': decision['reasons']
+                + [f"queue_drain_required:queue drain is {queue.get('status')}"
+                   f" ({queue.get('reason')})"],
+                'more_samples_needed': False}
+    return decision
 
 
 def _write_replay(decision, step, out):
@@ -416,25 +421,33 @@ def _queue_drain(report):
     * HTTP rounds record business reconciliation only; they carry no queue sample, so drain
       stays ``unknown`` instead of being claimed from ``rounds[].passed``.
     """
+    arms = report.get('arms') or []
     waves = []
-    for arm in report.get('arms') or []:
-        for wave in arm.get('waves') or []:
+    missing_arm_waves = []
+    for arm in arms:
+        arm_waves = arm.get('waves') or []
+        if not arm_waves:
+            missing_arm_waves.append(arm.get('workers'))
+        for wave in arm_waves:
             waves.append({'arm': arm.get('workers'), 'wave': wave.get('name'),
                           'pending': wave.get('queue_pending_after'),
                           'stream_length_after': wave.get('stream_length_after'),
                           'stalled': wave.get('stalled')})
     rounds = report.get('rounds') or []
-    if waves:
-        pending_values = [item['pending'] for item in waves]
-        if any(value is None for value in pending_values):
-            status = 'unknown'
-            reason = 'queue_pending_not_recorded'
-        elif any(item.get('stalled') for item in waves):
+    if arms or waves:
+        pending_values = [_num(item['pending']) for item in waves]
+        if any(item.get('stalled') for item in waves):
             status = 'not_drained'
             reason = 'wave_stalled'
-        elif any(value > 0 for value in pending_values):
+        elif any(value is not None and value > 0 for value in pending_values):
             status = 'not_drained'
             reason = 'pending_messages'
+        elif not waves or missing_arm_waves:
+            status = 'unknown'
+            reason = 'queue_waves_not_recorded'
+        elif any(value is None or value < 0 for value in pending_values):
+            status = 'unknown'
+            reason = 'queue_pending_not_recorded'
         else:
             status = 'drained'
             reason = 'queue_pending_after_zero'
@@ -445,8 +458,6 @@ def _queue_drain(report):
                 'reason': 'http_report_has_business_reconciliation_only',
                 'waves': [], 'business_rounds_passed': all(item.get('passed') is True
                                                            for item in rounds)}
-    return {'evidence': 'none', 'status': 'unknown', 'reason': 'no_report',
-            'waves': [], 'business_rounds_passed': None}
     return {'evidence': 'none', 'status': 'unknown', 'reason': 'no_report',
             'waves': [], 'business_rounds_passed': None}
 
@@ -497,11 +508,18 @@ def worker_gate(report=None, *, snapshot=None, error=None, role_rss_mb=None,
                                and environment.get('worker_mode') == 'test'
                                and environment.get('database') == 'py_interview_test'
                                and environment.get('redis_db') == 1)
+    queue = _queue_drain(report or {})
+    if report is not None:
+        checks['queue_drained'] = queue['status'] == 'drained'
+        if queue['status'] == 'not_drained':
+            reasons.append(f"queue_not_drained:{queue['reason']}")
+        elif queue['status'] != 'drained':
+            reasons.append(f"queue_sample_missing:{queue['reason']}")
     resources = _resource_checks(snapshot, role_rss_mb=role_rss_mb, headroom_mib=headroom_mib)
     if resources is not None:
         checks.update(resources)
     decision = _decision('worker-benchmark', reasons, checks, snapshot)
-    decision['queue'] = _queue_drain(report or {})
+    decision['queue'] = queue
     return decision
 
 
@@ -758,15 +776,12 @@ def main(argv=None):
     if args.kind == 'worker':
         decision = worker_gate(report, snapshot=snapshot_data, error=args.error,
                                exit_code=args.exit_code, headroom_mib=args.headroom_mib)
-    elif args.require_queue_drain:
-        decision = next_tier_decision(
-            f'http-{args.sessions}', report=report, snapshot=snapshot_data,
-            error=args.error, sessions=args.sessions, exit_code=args.exit_code,
-            headroom_mib=args.headroom_mib, require_queue_drain=True)
     else:
         decision = tier_gate(report, snapshot=snapshot_data, error=args.error,
                              sessions=args.sessions, exit_code=args.exit_code,
                              headroom_mib=args.headroom_mib)
+        if args.require_queue_drain:
+            decision = _enforce_queue_drain(decision)
     return _emit(decision)
 
 
