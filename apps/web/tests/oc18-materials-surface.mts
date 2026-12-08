@@ -12,7 +12,7 @@ import {browserExecutable} from './browser.mts';
 
 const root = resolve(import.meta.dirname, '../../..');
 const base = process.env.OC18_BASE ?? 'http://127.0.0.1:5174';
-const out = resolve(process.env.OC18_OUTPUT ?? join(root, 'docs/records/opencode-sandbox/oc-18-shots'));
+const out = resolve(process.env.OC18_OUTPUT ?? join(root, 'test-results/oc18-materials-surface'));
 mkdirSync(out, {recursive: true});
 
 const browser = await chromium.launch({executablePath: browserExecutable(), headless: true});

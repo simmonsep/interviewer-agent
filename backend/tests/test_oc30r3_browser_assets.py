@@ -42,3 +42,10 @@ def test_materials_surface_waits_for_banks_and_covers_the_artifact_route():
     # The Agent artifacts 题库 row lands on 面试资料, never on 材料与简历.
     assert "await expect(page.getByTestId('materials-pane')).toBeHidden();" in source
     assert "'artifact_bank_route'" in source
+
+
+def test_materials_surface_defaults_to_gitignored_test_results_and_keeps_override():
+    source = SCRIPT.read_text(encoding='utf-8')
+    assert 'docs/records' not in source
+    assert 'opencode-sandbox' not in source
+    assert "process.env.OC18_OUTPUT ?? join(root, 'test-results/oc18-materials-surface')" in source
