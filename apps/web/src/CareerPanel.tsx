@@ -172,11 +172,39 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
  const navigatePane=(next:'workbench'|'artifacts'|'interview'|'written'|'research'|'materials'|'apps'|'settings')=>{
   setPane(next);setTabletDrawerOpen(false);setMoreSheetOpen(false);
  };
+ const scrollSpyLockUntil=useRef(0);
  const jumpSettingGroup=(group:'appearance'|'autonomy'|'model'|'local')=>{
+  scrollSpyLockUntil.current=Date.now()+600;
   setActiveSettingGroup(group);
   setSettingsTab('general');setPane('settings');setTabletDrawerOpen(false);setMoreSheetOpen(false);
   window.setTimeout(()=>{document.getElementById(`settings-${group}`)?.scrollIntoView({block:'start',behavior:'smooth'});},40);
  };
+ useEffect(()=>{
+  if(!desktop||pane!=='settings'||settingsTab!=='general')return;
+  const body=document.querySelector('.desktop-body') as HTMLElement|null;
+  if(!body)return;
+  const keys=['appearance','autonomy','model','local'] as const;
+  const sync=()=>{
+   if(Date.now()<scrollSpyLockUntil.current)return;
+   const bodyRect=body.getBoundingClientRect();
+   const nearBottom=body.scrollTop+body.clientHeight>=body.scrollHeight-28;
+   if(nearBottom){setActiveSettingGroup('local');return;}
+   let currentGroup:(typeof keys)[number]='appearance';
+   for(const key of keys){
+    const el=document.getElementById(`settings-${key}`);
+    if(!el)continue;
+    if(el.getBoundingClientRect().top-bodyRect.top<=130)currentGroup=key;
+   }
+   setActiveSettingGroup(currentGroup);
+  };
+  body.addEventListener('scroll',sync,{passive:true});
+  window.addEventListener('resize',sync,{passive:true});
+  sync();
+  return()=>{
+   body.removeEventListener('scroll',sync);
+   window.removeEventListener('resize',sync);
+  };
+ },[desktop,pane,settingsTab]);
  // F07Z-143: switching panes keeps the old scroll offset, so a long review could hand the user a
  // page that opens halfway down. Each pane opens at its own top (title + target name first).
  useEffect(()=>{

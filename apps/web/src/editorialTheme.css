@@ -2608,7 +2608,7 @@ html, body {
   gap: 20px;
 }
 
-/* Level-2 Sub-Module inside Master Card (clean hairline separation, no double outer box) */
+/* Level-2 Sub-Module inside Master Card: unmistakable divider ONLY between sibling headings */
 .desktop-shell .d-settings .d-set-group {
   background: transparent;
   border: 0;
@@ -2619,8 +2619,55 @@ html, body {
 }
 .desktop-shell .d-settings-master-body > .d-set-group + .d-set-group,
 .desktop-shell .d-settings-master-body > section + section {
-  padding-top: 20px;
-  border-top: 1px solid var(--border-subtle);
+  margin-top: 6px;
+  padding-top: 22px;
+  border-top: 1.5px solid var(--border-default);
+}
+/* Clean inner sub-box & rows: NEVER draw stray horizontal lines above footnotes */
+.desktop-shell .d-policy-grants {
+  margin-top: 14px;
+}
+.desktop-shell .d-policy-grant-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.desktop-shell .d-policy-grant {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle) !important;
+}
+.desktop-shell .d-policy-grant-name {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--text-primary);
+}
+.desktop-shell .d-policy-grant-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.desktop-shell .d-module-footnote {
+  margin-top: 10px !important;
+  color: var(--text-tertiary);
+}
+/* Strip stray trailing borders across all pages so footnotes never sit between two lines */
+.desktop-shell .history-item:last-child,
+.desktop-shell .d-bank:last-child,
+.desktop-shell .d-proposal:last-child,
+.desktop-shell .d-review-block:last-child {
+  border-bottom: 0 !important;
+}
+.desktop-shell .d-form-foot {
+  border-top: 0 !important;
+  padding-top: 4px !important;
+  margin-top: 12px !important;
 }
 .desktop-shell .d-settings .d-set-group > h2,
 .desktop-shell .d-settings .d-set-group > h3 {
@@ -2769,6 +2816,7 @@ html, body {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xl);
   padding: 22px 24px;
+  margin: 0 !important;
   box-shadow: var(--shadow-xs);
   scroll-margin-top: 16px;
 }

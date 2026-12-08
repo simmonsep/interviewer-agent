@@ -65,15 +65,23 @@ export function AgentPolicySection(){
       {policy.mode===mode.id&&<span className="d-policy-current">当前</span>}</span>
      <span className="fine-print">{mode.description}</span></button>)}
   </div>}
-  {policy&&<div className="d-policy-grants">
-   <div className="d-set-row"><span>已记住的授权</span><span className="val">{grants.length} 条</span></div>
+  {policy&&<div className="d-sub-box d-policy-grants">
+   <div className="d-card-head">
+    <h3>已记住的授权</h3>
+    <span className="tag">{grants.length} 条</span>
+   </div>
    {grants.length===0&&<p className="fine-print">还没有长期授权。提议卡上选「这类都自动」或「拒绝」后会记在这里。</p>}
-   {grants.map(([tool,grant])=><div className="d-policy-grant" key={tool}>
-    <span>{toolLabel[tool]??tool}</span><span className="tag">{grant==='always'?'自动执行':'不再执行'}</span>
-    <button type="button" className="text-button" disabled={busy} onClick={()=>void forget(tool)}>撤销</button>
-   </div>)}
+   {grants.length>0&&<div className="d-policy-grant-list">
+    {grants.map(([tool,grant])=><div className="d-policy-grant" key={tool}>
+     <span className="d-policy-grant-name">{toolLabel[tool]??tool}</span>
+     <span className="d-policy-grant-ops">
+      <span className="tag">{grant==='always'?'自动执行':'不再执行'}</span>
+      <button type="button" className="text-button" disabled={busy} onClick={()=>void forget(tool)}>撤销</button>
+     </span>
+    </div>)}
+   </div>}
   </div>}
-  {policy&&<p className="fine-print">{policy.note}</p>}
+  {policy&&<p className="fine-print d-module-footnote">{policy.note}</p>}
   {message&&<p className="notice" role="status">{message}</p>}
   {error&&<p className="error" role="alert">{error}</p>}
  </section>;
