@@ -1051,32 +1051,21 @@ html, body {
   margin-top: 6px;
 }
 
-/* Compact AgentDock & Collapsed Run Details inside Right Companion Rail */
-.desktop-shell .d-workbench-side .d-agent-dock {
-  padding: 15px 16px;
-  margin: 0;
+/* Collapsed Run Details & Bottom Utility Strip */
+.desktop-shell .d-wb-foot-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
 }
-.desktop-shell .d-workbench-side .d-dock-head {
-  margin-bottom: 10px;
-}
-.desktop-shell .d-workbench-side .d-agent-grid {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-}
-.desktop-shell .d-workbench-side .d-agent-card {
-  padding: 11px 12px;
-  gap: 6px;
-}
-.desktop-shell .d-workbench-side .d-agent-state {
-  min-height: 0;
-  margin: 4px 0 6px;
-  font-size: 12px;
+.desktop-shell .d-wb-foot-details > details[open] {
+  grid-column: 1 / -1;
 }
 .desktop-shell .d-side-details {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  padding: 12px 15px;
+  padding: 12px 16px;
   box-shadow: var(--shadow-xs);
 }
 .desktop-shell .d-side-details > summary {
@@ -1090,6 +1079,7 @@ html, body {
   justify-content: space-between;
 }
 .desktop-shell .d-side-details > summary::-webkit-details-marker { display: none; }
+.desktop-shell .d-side-details > summary::before { content: none !important; display: none !important; }
 .desktop-shell .d-side-details > summary::after { content: "▸"; color: var(--text-tertiary); }
 .desktop-shell .d-side-details[open] > summary::after { content: "▾"; }
 .desktop-shell .d-side-details[open] > summary { margin-bottom: 10px; }
@@ -1179,13 +1169,36 @@ html, body {
   color: var(--text-inverse);
 }
 
-/* Workbench Two-Column Rhythm */
+/* Workbench Two-Column Rhythm (balanced heights, no double margins) */
 .desktop-shell .d-workbench {
-  grid-template-columns: minmax(0, 1fr) 326px;
+  grid-template-columns: minmax(0, 1fr) 332px;
   gap: 18px;
+  align-items: start;
+}
+.desktop-shell .d-workbench-main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.desktop-shell .d-workbench-main > .card,
+.desktop-shell .d-workbench-main > .d-card,
+.desktop-shell .d-workbench-main > .d-agent-dock {
+  margin: 0;
 }
 .desktop-shell .d-workbench-side {
-  gap: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.desktop-shell .d-workbench-side > .card,
+.desktop-shell .d-workbench-side > .d-card,
+.desktop-shell .d-workbench-side > section {
+  margin: 0;
+}
+.desktop-shell .d-workbench-side .card {
+  padding: 16px 18px;
 }
 .desktop-shell .d-side-stats {
   display: grid;
@@ -1284,14 +1297,17 @@ html, body {
   margin-right: 5px;
 }
 
-/* Agent Quick Dock */
+/* Agent Quick Dock (compact 2-column horizontal strip in main stage) */
 .desktop-shell .d-agent-dock {
   border-radius: var(--radius-lg);
-  padding: 18px 20px;
+  padding: 16px 20px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
   box-shadow: var(--shadow-xs);
-  margin-bottom: 16px;
+  margin-bottom: 0;
+}
+.desktop-shell .d-agent-dock .d-dock-head {
+  margin-bottom: 10px;
 }
 .desktop-shell .d-agent-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1301,7 +1317,10 @@ html, body {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   background: var(--bg-canvas);
-  padding: 14px 16px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   transition: border-color 140ms var(--ease), transform 140ms var(--ease), box-shadow 140ms var(--ease);
 }
 .desktop-shell .d-agent-card:hover {
@@ -1321,6 +1340,9 @@ html, body {
 .desktop-shell .d-agent-state {
   background: transparent;
   border: 0;
+  min-height: 0;
+  margin: 0;
+  font-size: 12.5px;
 }
 
 /* Agent Proposal Amber Card */
@@ -2348,6 +2370,9 @@ html, body {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .desktop-shell .d-agent-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .desktop-shell .d-wb-foot-details {
     grid-template-columns: minmax(0, 1fr);
   }
   .desktop-shell .d-review .interview-report-grid {

@@ -934,6 +934,7 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
          </button>)}
         </div>}
        </section>
+       <AgentDock goal={goal} onLaunch={launchAgent}/>
       </div>
       <aside className="d-workbench-side" aria-label="进行中与快捷入口">
        {ctx&&<section className="card d-card">
@@ -949,7 +950,6 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
         <p className="muted" style={{margin:'4px 0 0'}}>场次 {activeSession.id.slice(0,8)} · 已出 {activeSession.questions} 题 / {activeSession.answers} 答</p>
         <button type="button" className="d-btn-soft d-side-action" onClick={primaryAction}>继续这场<span aria-hidden="true">→</span></button>
        </section>}
-       <AgentDock goal={goal} onLaunch={launchAgent}/>
        {goals.length>1&&<section className="card d-card">
         <div className="d-card-head"><h2>其他目标</h2><button type="button" className="text-button" disabled={busy} onClick={newGoal}>新建</button></div>
         <div className="d-goal-list">
@@ -961,20 +961,22 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
         </div>
        </section>}
        <AgentArtifacts workflow={agentFlow} onOpenPane={openAgentPane} onNewGoal={newGoal} compact/>
-       <details className="d-side-details d-coordinator-details" id="agent-rail">
-        <summary>运行详情与协调器</summary>
-        <AgentConsole goal={goal} onOpenPane={openAgentPane} onFocusInput={focusAgentInput}
-         trainingTask={Boolean(prepState&&['PENDING','RUNNING','WAITING_FOR_USER','SUCCEEDED'].includes(prepState.status))}
-         onOpenTraining={()=>{
-          const el=document.querySelector('[data-testid="workbench-next-action"]') as HTMLElement|null;
-          el?.scrollIntoView({block:'center',behavior:'smooth'});}}
-         onWorkflow={setAgentFlow} onChanged={()=>void refresh()}/>
-       </details>
-       {goal&&<details className="d-side-details" id="d-raw">
-        <summary>原始输入记录（{goal.steps.length}）</summary>
-        {goal.steps.map(step=><article className="career-message" key={step.id}><p style={{whiteSpace:'pre-wrap'}}>{step.message}</p><small>{phases[step.status]??step.status}</small></article>)}
-       </details>}
       </aside>
+     </div>}
+     {!goalRoutePending&&<div className="d-wb-foot-details">
+      <details className="d-side-details d-coordinator-details" id="agent-rail">
+       <summary>运行详情与协调器</summary>
+       <AgentConsole goal={goal} onOpenPane={openAgentPane} onFocusInput={focusAgentInput}
+        trainingTask={Boolean(prepState&&['PENDING','RUNNING','WAITING_FOR_USER','SUCCEEDED'].includes(prepState.status))}
+        onOpenTraining={()=>{
+         const el=document.querySelector('[data-testid="workbench-next-action"]') as HTMLElement|null;
+         el?.scrollIntoView({block:'center',behavior:'smooth'});}}
+        onWorkflow={setAgentFlow} onChanged={()=>void refresh()}/>
+      </details>
+      {goal&&<details className="d-side-details" id="d-raw">
+       <summary>原始输入记录（{goal.steps.length}）</summary>
+       {goal.steps.map(step=><article className="career-message" key={step.id}><p style={{whiteSpace:'pre-wrap'}}>{step.message}</p><small>{phases[step.status]??step.status}</small></article>)}
+      </details>}
      </div>}
     </div>
     <div className="desktop-pane" hidden={pane!=='artifacts'} data-testid="artifacts-pane">
