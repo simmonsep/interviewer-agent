@@ -86,9 +86,16 @@ try{
   'eight_entries_not_restored');
  assert.equal(await pageB.locator('.d-agent-jump-item').count(),0,'agent_entry_block_removed');
  assert.equal(await pageB.locator('.d-agent-card').count(),3,'three_cards_missing');
+ // The one-sentence input is a clickable Agent chatbot: the trigger is always in the bar, the
+ // composer mounts when it is opened.
+ assert.equal(await pageB.locator('[data-testid="agent-bot-trigger"]').count(),1,'agent_bot_trigger_missing');
+ await pageB.locator('[data-testid="agent-bot-trigger"]').click();
+ await pageB.locator('[data-testid="agent-omnibox"]').waitFor({timeout:5000});
  assert.equal(await pageB.locator('[data-testid="agent-omnibox"]').count(),1,'omnibox_missing');
+ await pageB.keyboard.press('Escape');
  assert.equal(await pageB.locator('[data-testid="agent-pipeline"]').count(),1,'pipeline_missing');
  assert.equal(await pageB.locator('.d-pipeline-steps li').count(),3,'pipeline_phases_missing');
+ assert.equal(await pageA.locator('[data-testid="agent-bot-trigger"]').count(),0,'version_A_changed');
  assert.equal(await pageA.locator('[data-testid="agent-omnibox"]').count(),0,'version_A_changed');
  mark('B+ 保留 8 入口与 3 个 Agent 接口，新增顶栏一句话与三步流水线；A 版 3 项侧栏与代码保持不动',
   {version_A_primary_entries:navA,version_B_primary_entries:titles,agent_jumps:3,pipeline_phases:3});
@@ -100,7 +107,8 @@ try{
  pageB.on('request',request=>{
   if(request.method()==='POST'&&new URL(request.url()).pathname==='/api/career-goals/')created.push(request.url());
  });
- await pageB.locator('[data-testid="agent-omnibox"] input').fill('研二，想在上海找 AI 应用实习；帮我把项目经历改成简历再练一场。');
+ await pageB.locator('[data-testid="agent-bot-trigger"]').click();
+ await pageB.locator('[data-testid="agent-omnibox"] textarea').fill('研二，想在上海找 AI 应用实习；帮我把项目经历改成简历再练一场。');
  await pageB.locator('[data-testid="agent-omnibox-send"]').click();
  await waitGoalReady(pageB);
  const goalId=await pageB.evaluate(()=>new URLSearchParams(location.search).get('goal'));

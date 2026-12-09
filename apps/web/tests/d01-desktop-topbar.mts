@@ -85,20 +85,21 @@ const railState=await page.evaluate(()=>{
 });
 assert.equal(railState?.open,true,'the jump must open the collapsed section');
 
-// 4. The freed width went to the input, and the bar still fits.
+// 4. The bar still fits at every width; the one-sentence input is the clickable Agent chatbot
+//    trigger (opens a dialog), so it must stay visible and tappable instead of being a wide input.
 for(const [w,h] of [[1280,900],[900,700],[760,600]] as [number,number][]){
  const {ctx:c,page:p}=await open(w,h);
  const m=await p.evaluate(()=>{
   const bar=document.querySelector('.desktop-topbar') as HTMLElement;
-  const input=bar.querySelector('.d-topbar-omni input') as HTMLInputElement|null;
-  return {input:input?Math.round(input.getBoundingClientRect().width):0,
+  const trigger=bar.querySelector('[data-testid="agent-bot-trigger"]') as HTMLElement|null;
+  const box=trigger?trigger.getBoundingClientRect():null;
+  return {input:box?Math.round(box.width):0,
+   triggerVisible:!!box&&box.width>0&&box.height>0&&box.right<=window.innerWidth,
    overflow:document.documentElement.scrollWidth>window.innerWidth,
    barHeight:Math.round(bar.getBoundingClientRect().height)};
  });
  assert.equal(m.overflow,false,`${w}px: horizontal overflow`);
- // Before this node the input was 188px wide at every width under 1180px, and 260px at 1280.
- const floor=w>=1200?300:w>=880?260:200;
- assert.ok(m.input>=floor,`${w}px: input only ${m.input}px (floor ${floor})`);
+ assert.ok(m.triggerVisible,`${w}px: agent bot trigger is not visible inside the bar`);
  report[`${w}x${h}`]=m;
  await c.close();
 }

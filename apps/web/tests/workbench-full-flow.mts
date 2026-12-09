@@ -50,14 +50,18 @@ try {
   await step('clarify_search_select', async () => {
     await api('/api/auth/sign-in/email',{email,password});
     await page.goto(base+'/?shell=desktop');
+    // The one-sentence input is now the clickable Agent chatbot (dialog), opened from the top bar.
+    await page.getByTestId('agent-bot-trigger').click();
     await omni.fill('我想找开发实习，岗位方向还没确定。');
     await page.getByTestId('agent-omnibox-send').click();
+    await page.keyboard.press('Escape');
     await expect(next).toHaveText('补充求职条件',{timeout:20_000});
     await next.click();
     await expect(omni).toBeFocused();
     await page.getByRole('textbox',{name:'确认方向（可选）',exact:true}).fill(direction);
     await omni.fill(`方向确定为${direction}，先帮我看看公开岗位。`);
     await page.getByTestId('agent-omnibox-send').click();
+    await page.keyboard.press('Escape');
     await expect(next).toHaveText('查找岗位',{timeout:20_000});
     const goal = new URL(page.url()).searchParams.get('goal');
     assert.ok(goal);
