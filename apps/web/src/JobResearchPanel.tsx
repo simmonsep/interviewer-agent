@@ -368,10 +368,11 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
        {!isSelected&&<button type="button" className="primary" disabled={busy||cancelled||Boolean(view?.selected)||match.outcome==='excluded'||(match.outcome==='needs_verification'&&!ack[item.snapshot_id])} onClick={()=>void select(item)}>选择该岗位</button>}
       </div>
       <p className="fine-print">个人信息来自本目标版本的确认字段；自述技能不等于独立能力验证。{runOf?.mode==='agent'&&(match.agent_reviewed?'研究Agent已打开该详情。':'本条由规则对照，研究Agent未单独打开详情。')}</p>
-      <div className="match-scroll"><table><thead><tr><th>条件</th><th>结论</th><th>你的声明</th><th>岗位证据</th></tr></thead><tbody>{match.checks.map((c,index)=><tr key={index}>
-       <td>{{cities:'城市',recruitment:'招聘类型',graduation_year:'毕业年份',days_per_week:'每周天数',duration_months:'实习月数',skills:'技能',availability:'在招状态'}[c.field]??c.field}{c.hard?'':'（偏好/参考）'}</td>
-       <td>{{pass:'符合声明',conflict:'冲突',unknown:'缺证/待核验',not_requested:'未设置'}[c.status]??c.status}</td>
-       <td>{claimValue(c.field,c.user_ref.value)}</td><td>{c.source_quote??'原文未提供可确认依据'}<small>{c.note}</small></td>
+      <div className="match-scroll"><table className="d-match-table"><thead><tr><th>条件</th><th>结论</th><th>你的声明</th><th>岗位证据</th></tr></thead><tbody>{match.checks.map((c,index)=><tr key={index}>
+       <td className="d-match-col-field">{{cities:'城市',recruitment:'招聘类型',graduation_year:'毕业年份',days_per_week:'每周天数',duration_months:'实习月数',skills:'技能',availability:'在招状态'}[c.field]??c.field}{c.hard?'':'（偏好/参考）'}</td>
+       <td className="d-match-col-status"><span className={`tag ${c.status==='pass'?'done':c.status==='conflict'?'bad':c.status==='unknown'?'warn':''}`}>{{pass:'符合声明',conflict:'冲突',unknown:'缺证/待核验',not_requested:'未设置'}[c.status]??c.status}</span></td>
+       <td className="d-match-col-claim">{claimValue(c.field,c.user_ref.value)}</td>
+       <td className="d-match-col-evidence"><div>{c.source_quote??'原文未提供可确认依据'}</div>{c.note&&<small>{c.note}</small>}</td>
       </tr>)}</tbody></table></div>
       {match.outcome!=='excluded'&&!view?.selected&&<label className="check-label"><input type="checkbox" checked={ack[item.snapshot_id]??false} onChange={e=>setAck({...ack,[item.snapshot_id]:e.target.checked})}/>我知悉仍有待核验项，选岗仅用于后续准备</label>}
      </div>}
