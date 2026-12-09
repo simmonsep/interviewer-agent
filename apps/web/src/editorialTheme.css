@@ -2888,27 +2888,261 @@ html, body {
   border-top: 0;
 }
 
-/* Job Research: Distinct Collapsible Accordion Cards */
-.desktop-shell .d-job-list {
+/* Job Research Page: 3 Master Cards (Brief / Fetch & Import / Candidate List) + Edit JD Modal */
+.desktop-shell .d-research-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.desktop-shell .d-research-master {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xl);
+  padding: 22px 24px;
+  box-shadow: var(--shadow-xs);
+}
+.desktop-shell .d-research-master.is-brief-master {
+  border-color: var(--brand-border);
+  box-shadow: 0 8px 22px -14px rgba(15, 92, 74, 0.16), var(--shadow-xs);
+}
+.desktop-shell .d-research-master-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.desktop-shell .d-research-master-head h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.desktop-shell .d-research-master-head h2::before {
+  content: "";
+  width: 3.5px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--brand-primary);
+  flex-shrink: 0;
+}
+.desktop-shell .d-research-master-head p {
+  margin: 5px 0 0 12.5px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.desktop-shell .d-research-master-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.desktop-shell .d-brief-cta-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Position Brief inside Master Card 1 */
+.desktop-shell .d-research-master .d-brief {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  margin-top: 16px;
+}
+.desktop-shell .d-brief-target-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 15px;
+  border-radius: var(--radius-md);
+  background: var(--brand-soft);
+  border: 1px solid var(--brand-border);
+}
+.desktop-shell .d-brief-target-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.desktop-shell .d-brief-target-title h3 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+.desktop-shell .d-brief-target-bar .d-brief-facts {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12.5px;
+}
+.desktop-shell .d-brief-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.desktop-shell .d-brief-side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.desktop-shell .d-research-page .d-sub-box {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+}
+.desktop-shell .d-research-page .d-brief-section {
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border-subtle);
+}
+.desktop-shell .d-research-page .d-brief-section h4 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+.desktop-shell .d-research-page .d-brief-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+.desktop-shell .d-brief-orig-col {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+.desktop-shell .d-brief-orig-col p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-primary);
+}
+.desktop-shell .d-research-page .d-brief-raw {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+.desktop-shell .d-research-page .d-brief-raw > summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+/* Fetch & Import Sub-Boxes inside Master Card 2 */
+.desktop-shell .d-research-fetch-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.desktop-shell .d-research-fetch-grid .d-sub-box .d-card-head {
+  margin-bottom: 10px;
+}
+.desktop-shell .d-research-fetch-grid .d-sub-box h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+.desktop-shell .d-research-row-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+.desktop-shell .d-research-id-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 10px;
+  align-items: end;
+}
+.desktop-shell .d-research-row-fields label,
+.desktop-shell .d-research-id-row label {
+  margin: 0;
+}
+.desktop-shell .d-research-fetch-grid .d-manual-job {
+  margin: 0;
+}
+.desktop-shell .d-research-fetch-grid .d-manual-job > summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.desktop-shell .d-research-fetch-grid .d-manual-job > summary::-webkit-details-marker { display: none; }
+.desktop-shell .d-research-fetch-grid .d-manual-job > summary::before { content: none !important; display: none !important; }
+.desktop-shell .d-research-fetch-grid .d-manual-job > summary::after { content: "▸"; color: var(--text-tertiary); }
+.desktop-shell .d-research-fetch-grid .d-manual-job[open] > summary::after { content: "▾"; }
+.desktop-shell .d-research-fetch-grid .d-manual-job[open] > summary {
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+/* Run Status Strip inside Master Card 3 */
+.desktop-shell .d-research-master .research-status {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+}
+.desktop-shell .d-research-run-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+/* Job Research: Distinct Collapsible Accordion Sub-Cards inside Master Card 3 */
+.desktop-shell .d-job-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 0;
 }
 .desktop-shell .d-job-list .job-card {
   margin: 0;
   padding: 0;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-xs);
+  background: var(--bg-canvas);
+  box-shadow: none;
   overflow: hidden;
   transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
 }
 .desktop-shell .d-job-list .job-card.is-selected {
   border-color: var(--brand-border);
   border-left: 3.5px solid var(--brand-primary);
-  box-shadow: 0 4px 14px -8px rgba(15, 92, 74, 0.2);
 }
 .desktop-shell .d-job-list .job-card:hover {
   border-color: var(--brand-border);
@@ -2918,12 +3152,125 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 15px 18px;
+  padding: 14px 16px;
   cursor: pointer;
-  background: var(--bg-surface);
+  background: var(--bg-canvas);
   transition: background 140ms var(--ease);
 }
 .desktop-shell .d-job-card-head:hover {
+  background: var(--bg-subtle);
+}
+.desktop-shell .d-job-body-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.desktop-shell .d-job-body-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.desktop-shell .d-job-disclosures {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.desktop-shell .d-job-disclosure {
+  padding: 10px 13px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+.desktop-shell .d-job-disclosure > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.desktop-shell .d-job-disclosure > summary::-webkit-details-marker { display: none; }
+.desktop-shell .d-job-disclosure > summary::before { content: none !important; display: none !important; }
+.desktop-shell .d-job-disclosure > summary::after { content: "▸"; color: var(--text-tertiary); font-size: 12px; }
+.desktop-shell .d-job-disclosure[open] > summary::after { content: "▾"; }
+.desktop-shell .d-job-disclosure[open] > summary {
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.desktop-shell .d-binding-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+/* Edit JD Modal Dialog */
+.desktop-shell .d-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(20, 22, 20, 0.32);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 16px;
+}
+.desktop-shell .d-modal-dialog {
+  width: min(640px, 100%);
+  max-height: min(86dvh, 760px);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: 18px;
+  box-shadow: 0 24px 54px -18px rgba(12, 34, 28, 0.28), 0 4px 14px -4px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+  animation: dBotPop 160ms var(--ease);
+}
+.desktop-shell .d-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--brand-primary) 5%, var(--bg-surface)) 0%, var(--bg-surface) 100%);
+}
+.desktop-shell .d-modal-head h2 {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.desktop-shell .d-modal-head p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.desktop-shell .d-modal-body {
+  padding: 16px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.desktop-shell .d-modal-jd-field {
+  margin: 0;
+}
+.desktop-shell .d-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--border-subtle);
   background: var(--bg-canvas);
 }
 .desktop-shell .d-job-card-summary {
@@ -3535,7 +3882,11 @@ html, body {
   .desktop-shell .d-plan-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .desktop-shell .d-written .career-fields {
+  .desktop-shell .d-written .career-fields,
+  .desktop-shell .d-brief-grid,
+  .desktop-shell .d-research-page .d-brief-split,
+  .desktop-shell .d-research-row-fields,
+  .desktop-shell .d-research-id-row {
     grid-template-columns: minmax(0, 1fr);
   }
   .desktop-shell .d-agent-grid {
