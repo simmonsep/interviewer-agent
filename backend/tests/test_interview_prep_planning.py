@@ -184,7 +184,12 @@ def test_generation_prompt_asks_for_one_question_per_uncovered_requirement():
     assert 'must_cover=true' in GENERATION_PROMPT
     assert '同一 target_requirement_id 最多一题' in GENERATION_PROMPT
     assert '实现类要求' in GENERATION_PROMPT and '与评测类同等优先' in GENERATION_PROMPT
-    assert '纯软技能' in GENERATION_PROMPT and '应填写对应的 target_requirement_id' in GENERATION_PROMPT
+    assert '纯软技能' in GENERATION_PROMPT and '必须填写对应的 target_requirement_id' in GENERATION_PROMPT
+    assert 'target_requirement_id 是要求 ID，不是题目 ID' in GENERATION_PROMPT
+    # F07Z-276: one question per requirement; the prompt no longer allows packing 3-4 sub-questions.
+    assert '一题只考一个核心要求' in GENERATION_PROMPT
+    assert '并列三个以上子问题' in GENERATION_PROMPT
+    assert '子项不超过两个' in GENERATION_PROMPT
 
 
 COMPLETION_USAGE = {"prompt_tokens": 40, "completion_tokens": 20, "total_tokens": 60,
@@ -199,7 +204,8 @@ def completion(policy, text):
 
 
 def run_mock_plan(settings, owner, client, goal, tmp_path, text, *, requests=None,
-                  reference_lookup=None, lookup_topic=None, experience_lookup=None, **creation):
+                  reference_lookup=None, lookup_topic=None, experience_lookup=None, frozen_evidence_id=None,
+                  request_sizes=None, **creation):
     """The real worker path with a mock provider: no network, no money, real SQL."""
     from pathlib import Path
 
@@ -215,8 +221,12 @@ def run_mock_plan(settings, owner, client, goal, tmp_path, text, *, requests=Non
     calls = [('read_preparation_scope', {})]
     if lookup_topic is not None:
         calls.append(('lookup_official_reference', {'topic_id': lookup_topic}))
+    if frozen_evidence_id is not None:
+        calls.append(('read_frozen_evidence', {'evidence_id': frozen_evidence_id}))
 
     def handler(request):
+        if request_sizes is not None:
+            request_sizes.append(len(request.content))
         if requests is not None:
             requests.append(json.loads(request.content))
             if len(requests) <= len(calls):
@@ -238,7 +248,8 @@ def run_mock_plan(settings, owner, client, goal, tmp_path, text, *, requests=Non
                                 planner_factory=lambda claim: LivePlanner(
                                     old.pool, repo, claim, policy, identity, key,
                                     inner_factory=lambda: httpx.MockTransport(handler),
-                                    reference_lookup=reference_lookup, experience_lookup=experience_lookup))
+                                    reference_lookup=reference_lookup, experience_lookup=experience_lookup,
+                                    mcp_frozen_evidence=frozen_evidence_id is not None))
             return await worker.once()
 
     try:
@@ -338,6 +349,30 @@ def test_empty_account_jd_questions_reach_the_frozen_session_and_report(
     assert "claimed-reference" not in json.dumps(session)
 
 
+def test_a_jd_plan_with_no_accepted_question_is_frozen_as_degraded_not_as_success(
+        context, worker_settings, pg_settings, tmp_path):
+    """F07Z-268: "the job was readable but no new question survived" must stay visible."""
+    from test_interview_prep_repository import post
+
+    client, _, _uid = context
+    jd = "岗位职责\n负责多轮 Agent 的会话恢复；工具执行；离线评测。"
+    goal = post(client, "/api/career-goals/", {
+        "message": "按 JD 练习完整面试", "jd_text": jd, "conditions": {"direction": "Agent 开发"}}).json()
+    prep = run_mock_plan(worker_settings, pg_settings[1], client, goal, tmp_path,
+                         json.dumps({"rationale": "按岗位选择已有题目。", "generated_questions": []},
+                                    ensure_ascii=False),
+                         role="ai-application", profile="full", use_resume=False)
+    assert prep["status"] == "WAITING_FOR_USER", prep["error_code"]
+    plan = prep["plan"]
+    assert plan["generated_question_count"] == 0
+    assert plan["generation_status"] == "degraded"
+    assert plan["generation_diagnostics"]["field_present"] is True
+    assert plan["generation_diagnostics"]["empty_array"] is True
+    assert plan["generation_diagnostics"]["must_cover"] >= 1
+    assert "没有补充出新题" in plan["rationale"]
+    assert "generated_questions" not in plan
+
+
 @pytest.mark.parametrize('reply', ['了解，我在测试环境部署过。', '不太了解，也没用过。', None])
 def test_bonus_familiarity_routes_before_deep_question(context, worker_settings, pg_settings, tmp_path, reply):
     from test_interview_prep_repository import post
@@ -395,8 +430,8 @@ def test_selected_job_truncation_is_reported_without_changing_the_stored_jd(cont
 
     client, goal, _uid = context
     tail = '负责数据治理端到端验证。'
-    jd = '岗位职责：负责 Java 接口超时与重试。' * 130 + tail
-    assert len(jd) > 2500
+    jd = '岗位职责：负责 Java 接口超时与重试。' * 160 + tail
+    assert len(jd) > 2800
     selected = manual(client, goal, jd=jd)
     assert selected.status_code == 201, selected.text
     job = selected.json()
@@ -409,7 +444,7 @@ def test_selected_job_truncation_is_reported_without_changing_the_stored_jd(cont
     assert prep.status_code == 202, prep.text
     assert arun(once(worker_settings))
     plan = view(client, goal, prep.json()['id'])['plan']
-    assert plan['jd_input_scope'] == {'prepared_chars': 2500, 'char_limit': 2500, 'truncated': True}
+    assert plan['jd_input_scope'] == {'prepared_chars': 2800, 'char_limit': 2800, 'truncated': True}
     assert all(tail not in row['quote'] for row in plan['jd_coverage'])
     snapshot = query(pg_settings[1], 'SELECT payload FROM app.career_job_snapshots WHERE id=%s',
                      (job['snapshot_id'],))[0]['payload']
@@ -621,10 +656,12 @@ def test_plan_object_ignores_prose_but_rejects_garbage():
     assert _plan_object("[1, 2]") is None
 
 
-def test_the_last_permitted_request_can_only_answer(project_root):
+@pytest.mark.parametrize('emits_late_tool', [False, True])
+def test_the_last_permitted_request_can_only_answer(project_root, emits_late_tool):
     """S03c3: the ledger refuses a fourth call for one preparation, so the last request the
     budget allows must be spent answering, not on one more read. Tools are removed there."""
     import httpx
+    from interview_agent.billing.ledger import BillingUnavailable
     from interview_agent.interview_prep.billing import MAX_PREPARATION_REQUESTS
     from interview_agent.interview_prep.planning import PlanningGuard, build_planner
     from interview_agent.runtime.deepseek import BudgetedTransport, DeepSeekProvider
@@ -650,7 +687,7 @@ def test_the_last_permitted_request_can_only_answer(project_root):
 
     def handler(request):
         bodies.append(json.loads(request.content))
-        if len(bodies) < MAX_PREPARATION_REQUESTS:
+        if len(bodies) < MAX_PREPARATION_REQUESTS or emits_late_tool:
             message = {"role": "assistant", "content": "", "tool_calls": [call]}
             finish = "tool_calls"
         else:
@@ -669,7 +706,11 @@ def test_the_last_permitted_request_can_only_answer(project_root):
             guard = PlanningGuard(max_model_calls=MAX_PREPARATION_REQUESTS)
             agent, guard = build_planner(provider.model, scope(), structured=False,
                                          middleware=guard)
-            await agent.ainvoke({"messages": [{"role": "user", "content": "plan"}]})
+            if emits_late_tool:
+                with pytest.raises(BillingUnavailable, match='model_budget_exhausted'):
+                    await agent.ainvoke({"messages": [{"role": "user", "content": "plan"}]})
+            else:
+                await agent.ainvoke({"messages": [{"role": "user", "content": "plan"}]})
             return guard
         finally:
             await provider.aclose()
@@ -679,6 +720,8 @@ def test_the_last_permitted_request_can_only_answer(project_root):
     assert all(body.get("tools") for body in bodies[:-1])
     assert "tools" not in bodies[-1]  # the answer round cannot call a tool
     assert guard.final_round is True
+    assert guard.rejections == ([{'tool': 'read_preparation_scope', 'code': 'final_round_answer_only'}]
+                                if emits_late_tool else [])
 
 
 async def _settle_history(pool, identity, count):

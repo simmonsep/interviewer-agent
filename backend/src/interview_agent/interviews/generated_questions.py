@@ -14,6 +14,7 @@ EXTENDED_GENERATED_QUESTIONS = 12
 EXTENDED_GENERATED_PROBES = 8
 GENERATED_SOURCE = 'jd_generated'
 WIKI_SOURCE = 'wiki_reused'
+QUOTE_LIMIT = 120
 
 
 class GeneratedQuestion(Contract):
@@ -22,7 +23,7 @@ class GeneratedQuestion(Contract):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
     probe: Annotated[str, StringConstraints(strip_whitespace=True, max_length=400)] = ''
-    target_quote: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    target_quote: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=QUOTE_LIMIT)]
     target_requirement_id: str = Field(default='', max_length=32)
     kind: Literal['knowledge', 'scenario'] = 'scenario'
     difficulty: Literal['foundation', 'intermediate', 'advanced'] = 'intermediate'
@@ -45,12 +46,49 @@ def generation_probe_limit(max_questions):
     return EXTENDED_GENERATED_PROBES if max_questions > FULL_MAX_QUESTIONS else MAX_GENERATED_PROBES
 
 
-def accepted_questions(values, basis, *, limit=MAX_GENERATED_QUESTIONS, probe_limit=None):
-    """Retain bounded, distinct questions anchored in the target shown to the planner."""
+def _bounded_quote(value, target_text):
+    """Shorten a verbatim but over-long target quote instead of discarding the question.
+
+    F07Z-271: on English job descriptions the planner often quotes the whole requirement line
+    (121-233 characters). The span is still verbatim, so trimming it to the storage bound keeps
+    both the question and its anchor. Only spans already present in the target are shortened;
+    a fabricated long quote is left to fail validation as before.
+    """
+    if not isinstance(value, str) or not target_text:
+        return value, False
+    quote = value.strip()
+    if len(quote) <= QUOTE_LIMIT or quote not in target_text:
+        return value, False
+    window = quote[:QUOTE_LIMIT]
+    cut = window.rfind(' ')
+    if cut >= QUOTE_LIMIT // 2:
+        window = window[:cut]
+    window = window.rstrip()
+    if not window:
+        return value, False
+    return window, True
+
+
+def accepted_questions(values, basis, *, limit=MAX_GENERATED_QUESTIONS, probe_limit=None,
+                       diagnostics=None):
+    """Retain bounded, distinct questions anchored in the target shown to the planner.
+
+    `diagnostics` is an optional dict filled with counters and stable codes only (no question
+    text, no job text). F07Z-268: without it, "the model proposed nothing" and "everything it
+    proposed was rejected" both froze as a valid zero-question plan.
+    """
+    def count(code):
+        if diagnostics is not None:
+            diagnostics[code] = diagnostics.get(code, 0) + 1
+
     if not basis or not isinstance(values, list):
         return []
     seen = {_question_key(text) for text in basis.get('known_questions', basis.get('existing_questions', []))}
     accepted = []
+    if diagnostics is not None:
+        diagnostics['proposed'] = len(values)
+        if len(values) > limit:
+            diagnostics['over_limit'] = len(values) - limit
     for value in values[:limit]:
         if isinstance(value, dict):
             # A malformed optional citation must not discard a valid question.
@@ -58,13 +96,28 @@ def accepted_questions(values, basis, *, limit=MAX_GENERATED_QUESTIONS, probe_li
                       'target_requirement_id': 32}
             value = {key: entry for key, entry in value.items()
                      if key not in limits or (isinstance(entry, str) and len(entry) <= limits[key])}
+            quote, shortened = _bounded_quote(value.get('target_quote'), basis.get('text') or '')
+            if shortened:
+                value = {**value, 'target_quote': quote}
+                count('quote_trimmed')
         try:
             item = GeneratedQuestion.model_validate(value)
         except ValidationError:
+            count('shape_invalid')
             continue
         anchor = _question_key(item.target_quote)
         key = _question_key(item.question)
-        if not anchor or item.target_quote not in basis['text'] or not key or key in seen:
+        if not anchor:
+            count('empty_anchor')
+            continue
+        if item.target_quote not in basis['text']:
+            count('anchor_not_in_target')
+            continue
+        if not key:
+            count('empty_question')
+            continue
+        if key in seen:
+            count('duplicate')
             continue
         seen.add(key)
         probe_key = _question_key(item.probe)
@@ -82,6 +135,9 @@ def accepted_questions(values, basis, *, limit=MAX_GENERATED_QUESTIONS, probe_li
                 kept += 1
             else:
                 accepted[index] = item.model_copy(update={'probe': ''})
+                count('probe_over_limit')
+    if diagnostics is not None:
+        diagnostics['accepted'] = len(accepted)
     return accepted
 
 

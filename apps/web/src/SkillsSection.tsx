@@ -110,13 +110,19 @@ export function SkillsSection(){
 
  return <section className="d-set-group" data-testid="skills-section">
   <h2>技能（Skill）</h2>
-  <p className="hint">技能是面试官的文本指引（例如怎么选题、怎么追问），只影响提问方式。
-   只接受 SKILL.md 与 references/ 里的 .md/.txt，不接受脚本、命令或网络操作；安装不会授予任何工具权限。</p>
-  <div className="d-set-actions">
-   <button type="button" className="secondary" disabled={busy}
-    onClick={()=>input.current?.click()} data-testid="skills-choose">选择技能文件夹</button>
-   <input ref={input} type="file" multiple hidden onChange={event=>void choose(event)}
-    data-testid="skills-input" aria-hidden="true"/>
+  <p className="hint">技能是面试官的文本指引（例如怎么选题、怎么追问），只影响提问方式；安装不会授予任何工具权限。</p>
+  <div className="d-sub-box d-sub-import">
+   <div className="d-card-head">
+    <h3>导入自定义技能</h3>
+    <span className="tag">仅 .md / .txt</span>
+   </div>
+   <p className="fine-print">只接受包含 SKILL.md 与 references/ 的文本目录，不接受脚本或可执行文件。</p>
+   <div className="d-set-actions">
+    <button type="button" className="secondary" disabled={busy}
+     onClick={()=>input.current?.click()} data-testid="skills-choose">选择技能文件夹</button>
+    <input ref={input} type="file" multiple hidden onChange={event=>void choose(event)}
+     data-testid="skills-input" aria-hidden="true"/>
+   </div>
   </div>
 
   {preview&&<div className="d-card" data-testid="skills-preview">

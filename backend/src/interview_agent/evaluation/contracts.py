@@ -17,7 +17,7 @@ class ApplicationSetup(Contract):
 class PublicInput(Contract):
     message:Annotated[str,Field(min_length=1,max_length=2000)]
     conditions:Conditions=Field(default_factory=Conditions)
-    jd_text:Annotated[str,Field(max_length=2500)]=''
+    jd_text:Annotated[str,Field(max_length=2800)]=''
     application:ApplicationSetup|None=None
 
 class Task(Contract):

@@ -250,6 +250,81 @@ def test_paid_reclaim_without_candidate_is_not_automatically_rebilled(context,wo
     finally:cleanup(pg_settings[1],identity)
 
 
+@pytest.mark.parametrize('checkpointed,known', [(True, True), (False, True), (True, False)])
+def test_answered_decision_reclaim(context, worker_settings, pg_settings, project_root, checkpointed, known):
+    from interview_agent.interview_prep import checkpointer
+
+    c, g = context
+    session = first(c, g, worker_settings)
+    assert answer(c, g, session, '原答在 Worker 更换后仍须保留。').status_code == 202
+    note = notification(pg_settings[1], session['id'])
+    policy = InterviewPolicy.load(project_root / 'configs/ja05-deepseek-flash.json')
+    identity = 'test-' + uuid4().hex
+    arun(authorize(pg_settings[1], policy, identity))
+    arun(checkpointer.initialize(pg_settings[1], worker_settings.database.user))
+
+    def saver_factory():
+        return checkpointer.saver(worker_settings.database)
+
+    async def abandon_before_commit():
+        async with resources(worker_settings) as (old, queue):
+            repo = InterviewRepository(old.pool)
+            claim = await repo.claim(note)
+            scope = await repo.context(claim)
+            ledger = InterviewLedger(old.pool, policy, identity)
+            call = await ledger.reserve(claim, scope, 'a' * 64, 100)
+
+            class InterruptedRepository(InterviewRepository):
+                async def save(self, claim, value, origin):
+                    # The Worker exited after the independent saver committed, before its SQL write.
+                    return False
+
+            if checkpointed:
+                worker = worker_for(InterruptedRepository(old.pool), queue,
+                                    provider='scripted', saver_factory=saver_factory)
+                await worker.prepare(claim, asyncio.Event())
+                assert await repo.cached(claim) is None
+            await ledger.settle(call, usage=USAGE if known else None, http_status=200)
+            async with old.pool.connection() as conn:
+                await conn.execute("UPDATE app.career_interview_runs SET lease_until=clock_timestamp()-interval '1 second' WHERE id=%s",
+                                   (note.operation_id,))
+            return f'interview:{note.operation_id}:{claim.session_version}'
+
+    async def reclaim():
+        async with resources(worker_settings) as (old, queue):
+            repo = InterviewRepository(old.pool)
+            await queue.publish(note)
+            # With the model disabled, only the stored candidate can advance the session.
+            worker = worker_for(repo, queue, provider='disabled', saver_factory=saver_factory)
+            assert await worker.once()
+            await queue.publish(note)
+            assert await worker.once()
+
+    async def clear_checkpoint(thread_id):
+        async with saver_factory() as saver:
+            await saver.adelete_thread(thread_id)
+
+    thread_id = None
+    try:
+        thread_id = arun(abandon_before_commit())
+        arun(reclaim())
+        result = view(c, g, session)
+        assert sum(e['kind'] == 'answer' for e in result['events']) == 1
+        assert query(pg_settings[1], 'SELECT count(*) AS n FROM app.model_http_calls WHERE authorization_id=%s',
+                     (identity,))[0]['n'] == 1
+        if checkpointed and known:
+            assert result['status'] == 'WAITING_FOR_USER'
+            assert sum(e['kind'] == 'question' for e in result['events']) == 2
+        else:
+            assert result['status'] == 'WAITING_CREDENTIALS'
+            assert sum(e['kind'] == 'question' for e in result['events']) == 1
+            assert result['run']['error_code'] == ('interview_resume_requires_new_input' if known else 'model_usage_unknown')
+    finally:
+        if thread_id is not None:
+            arun(clear_checkpoint(thread_id))
+        cleanup(pg_settings[1], identity)
+
+
 def test_lifetime_training_budget_precedes_http_and_does_not_reset(context,worker_settings,pg_settings,project_root,tmp_path):
     c,g=context;s=create(c,g).json();query(pg_settings[1],'UPDATE app.career_goals SET model_requests=72,training_model_requests=80 WHERE id=%s RETURNING id',(g['id'],))
     policy=InterviewPolicy.load(project_root/'configs/ja05-deepseek-flash.json');identity='test-'+uuid4().hex;arun(authorize(pg_settings[1],policy,identity))

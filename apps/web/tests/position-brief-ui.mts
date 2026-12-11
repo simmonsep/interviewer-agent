@@ -69,6 +69,8 @@ try {
   // ---------------------------------------------------------------- the brief itself
   const brief = await page.evaluate(() => {
     const root = document.querySelector('[data-testid="position-brief"]') as HTMLElement;
+    // 来源与完整原文 is a collapsed disclosure by default; open it so innerText covers the metadata grid.
+    (root.querySelector('[data-testid="brief-sources"]') as HTMLDetailsElement).open = true;
     return {
       text: root.innerText,
       facts: (root.querySelector('.d-brief-facts') as HTMLElement).innerText,

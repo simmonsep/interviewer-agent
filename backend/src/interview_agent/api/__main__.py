@@ -26,6 +26,8 @@ def main() -> None:
     parser.add_argument("--coding-assistant-mode", choices=['scripted', 'live'], default='scripted', help='Frozen session capability; Worker and billing independently authorize calls')
     parser.add_argument("--assessment-mode", choices=["scripted", "live"], default="scripted",
                         help="UI capability label only; Worker and SQL authorization independently control execution")
+    parser.add_argument("--port", type=int, default=3100,
+                        help="Loopback listener port; the origin and cookie policy stay on 3100")
     args = parser.parse_args()
     settings = Settings.load(args.config).model_copy(update={"assessment_mode": args.assessment_mode}) if args.config else None
     if settings: settings = settings.model_copy(update={'coding_assistant_mode': args.coding_assistant_mode})
@@ -40,7 +42,7 @@ def main() -> None:
     uvicorn.run(
         create_app(settings, static_dir=args.static_dir, model_config_path=args.model_config),
         host="127.0.0.1",
-        port=3100,
+        port=args.port,
         loop="interview_agent.api.__main__:selector_loop",
         proxy_headers=False,
     )

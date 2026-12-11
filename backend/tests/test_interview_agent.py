@@ -3,7 +3,7 @@ from copy import deepcopy
 from uuid import uuid4
 import pytest
 from interview_agent.interviews.catalog import pack,topic
-from interview_agent.interviews.contracts import Decision,validate_decision,question_payload,CreateInterview
+from interview_agent.interviews.contracts import Decision,validate_decision,question_payload,CreateInterview,adaptive_fallback_reason
 from interview_agent.interviews.agent import interview,ScriptedInterviewer,InterviewFailure
 from interview_agent.interviews.followups import ADAPTIVE_VERSION,EXPERIMENTAL_ADAPTIVE_VERSION,LEGACY_ADAPTIVE_VERSION
 from interview_agent.interviews.generated_questions import question_topics
@@ -121,6 +121,38 @@ def test_adaptive_followup_anchors_to_latest_answer_or_uses_registered_fallback(
         assert result.adaptive_followup is None and result.question_id==fallback['question_id']
 
 
+def test_tool_trace_records_bounded_adaptive_fallback_reason():
+    s = scope(answer='我用两个线程同时读同一个旧值来复现问题。')
+    s['policy'].update(profile='full', adaptive_followup_version=ADAPTIVE_VERSION)
+    s['answer']['question_id'] = s['current_question']['id']
+
+    class Proposer:
+        n = 0
+
+        async def complete(self, messages, specs):
+            self.n += 1
+            choice = ScriptedInterviewer(s, None).decision.model_dump(exclude={'tool_log'})
+            if self.n == 1:
+                return AssistantResponse(tool_calls=[
+                    ToolCall(id='1', name='read_topics', arguments={'topic_ids': [choice['topic_id']]})
+                ])
+            choice['adaptive_followup'] = {
+                'answer_id': s['answer']['id'],
+                'answer_quote': '我的生产环境发生了严重故障',
+                'question': '你如何验证两个线程确实先读到同一个旧值？',
+            }
+            return AssistantResponse(tool_calls=[
+                ToolCall(id=str(self.n), name='submit_interview_action', arguments=choice)
+            ])
+
+    result = asyncio.run(interview(s, Proposer(), asyncio.Event(), prefill_scope=True))
+    entry = result.tool_log[-1]
+    assert entry['status'] == 'ok' and entry['adaptive_followup'] == 'fallback'
+    assert entry['adaptive_reason'] == 'quote_not_verbatim'
+    assert '两个线程' not in entry['adaptive_reason'] and '生产环境' not in entry['adaptive_reason']
+    assert result.adaptive_followup is None
+
+
 def test_followup_comparison_points_to_an_unasked_probe_and_preserves_legacy_view():
     from interview_agent.interviews.agent import system_prompt_for
     from interview_agent.interviews.context import current_topic_view
@@ -168,6 +200,40 @@ def test_experimental_followup_guidance_preserves_registered_and_adaptive_choice
     assert decision.question_id == registered['question_id']
     assert validate_decision(s, {**registered, 'observation': observation(s),
                                 'topic_id': 'sql-isolation', 'question_id': 'sql-isolation-base'}).topic_id == 'sql-isolation'
+
+
+def test_adaptive_fallback_reason_is_bounded_and_never_echoes_text():
+    s = scope(answer='我用两个线程同时读同一个旧值来复现问题。')
+    s['policy'].update(profile='full', adaptive_followup_version=ADAPTIVE_VERSION)
+    s['answer']['question_id'] = s['current_question']['id']
+    fallback = {'topic_id': 'sql-isolation', 'question_id': 'sql-isolation-base'}
+    base = {'action': 'ask_question', **fallback, 'observation': observation(s)}
+    valid = {'answer_id': s['answer']['id'], 'answer_quote': '同时读同一个旧值',
+             'question': '怎样保证测试里两个线程确实先读到同一个值？'}
+
+    accepted = validate_decision(s, {**base, 'adaptive_followup': valid})
+    assert accepted.adaptive_followup is not None
+    assert adaptive_fallback_reason(s, valid, accepted) is None
+
+    paraphrase = {**valid, 'answer_quote': '我的生产环境发生了严重故障'}
+    fallback_decision = validate_decision(s, {**base, 'adaptive_followup': paraphrase})
+    assert fallback_decision.adaptive_followup is None
+    reason = adaptive_fallback_reason(s, paraphrase, fallback_decision)
+    assert reason == 'quote_not_verbatim'
+    assert '两个线程' not in reason and '生产环境' not in reason
+
+    s['pack']['topics']['java-concurrency']['retest'] = '限流器只给计数加volatile为什么仍可能超限？'
+    registered = {**valid, 'question': s['pack']['topics']['java-concurrency']['retest']}
+    fallback_decision = validate_decision(s, {**base, 'adaptive_followup': registered})
+    assert adaptive_fallback_reason(s, registered, fallback_decision) == 'registered_duplicate'
+
+    malformed = {key: value for key, value in valid.items() if key != 'answer_id'}
+    fallback_decision = validate_decision(s, {**base, 'adaptive_followup': malformed})
+    assert adaptive_fallback_reason(s, malformed, fallback_decision) == 'schema_answer_id'
+
+    two_marks = {**valid, 'question': '旧值会先变吗？还是继续读旧值？'}
+    fallback_decision = validate_decision(s, {**base, 'adaptive_followup': two_marks})
+    assert adaptive_fallback_reason(s, two_marks, fallback_decision) == 'question_not_single'
 
 
 def test_project_comparison_only_lists_unused_directions_for_the_same_fact():

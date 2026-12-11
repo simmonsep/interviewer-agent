@@ -7,7 +7,8 @@ against the **same** `interviews.catalog.pack(role)` the preparation snapshot wa
 
 Trust boundary: the server is a child process on the same machine, but its answers are still
 untrusted data. The client only accepts the two known tools with the documented schemas, and
-only accepts catalog ids/version/digest that match the local frozen pack. A mismatch is a stable
+only accepts catalog ids/version/digest that match the local frozen pack. The optional passage
+tool must return exactly the host's bounded projection and version. A mismatch is a stable
 `McpCatalogError`, never a silently degraded catalog.
 
 Every failure is one of these stable codes (they reach the preparation row as
@@ -37,11 +38,13 @@ from mcp.client.stdio import stdio_client
 from mcp.shared.exceptions import McpError
 
 from interview_agent.interviews.catalog import ROLES, pack
+from .frozen_evidence import READ_TOOL, FrozenPassage
 
 SERVER_MODULE = "interview_agent.interview_prep.mcp_catalog"
 LIST_TOOL = "list_builtin_interview_topics"
 GET_TOOL = "get_builtin_interview_topic"
 EXPECTED_TOOLS = {LIST_TOOL: {"role"}, GET_TOOL: {"role", "topic_id"}}
+EVIDENCE_ARGS = {'role', 'evidence_id', 'passage'}
 DEFAULT_TIMEOUT_SECONDS = 10.0
 SOURCE_ROOT = Path(__file__).resolve().parents[2]
 
@@ -192,10 +195,11 @@ class McpCatalogClient:
             if not isinstance(properties, dict):
                 raise McpCatalogError("mcp_tool_schema_mismatch",
                                       {"tool": str(getattr(tool, "name", ""))[:80]})
-        if set(found) != set(EXPECTED_TOOLS):
+        expected = {**EXPECTED_TOOLS, **({READ_TOOL: EVIDENCE_ARGS} if READ_TOOL in found else {})}
+        if set(found) != set(expected):
             raise McpCatalogError("mcp_tool_schema_mismatch",
                                   {"declared": sorted(str(name)[:80] for name in found)})
-        for name, expected_properties in EXPECTED_TOOLS.items():
+        for name, expected_properties in expected.items():
             schema = found[name]
             properties = schema.get("properties") or {}
             required = schema.get("required") or []
@@ -207,9 +211,10 @@ class McpCatalogClient:
     async def _call(self, name, arguments):
         if self._session is None or self._closed:
             raise McpCatalogError("mcp_unavailable", {"reason": "session_closed"})
-        if name not in EXPECTED_TOOLS:
+        expected = EVIDENCE_ARGS if name == READ_TOOL else EXPECTED_TOOLS.get(name)
+        if expected is None:
             raise McpCatalogError("mcp_tool_schema_mismatch", {"tool": name})
-        if set(arguments) != EXPECTED_TOOLS[name] or arguments.get("role") != self.expected["role"]:
+        if set(arguments) != expected or arguments.get("role") != self.expected["role"]:
             # The role always comes from the frozen scope, never from the model.
             raise McpCatalogError("mcp_bad_response", {"reason": "unexpected_arguments"})
         try:
@@ -241,6 +246,14 @@ class McpCatalogClient:
     async def list_topics_json(self):
         """What the planning tool returns to the model: metadata only, compact JSON."""
         return json.dumps(await self.list_topics(), ensure_ascii=False)
+
+    async def read_evidence(self, source):
+        projection = {key: source[key] for key in FrozenPassage.model_fields}
+        value = await self._call(READ_TOOL, {'role': self.role, 'evidence_id': projection['id'],
+                                            'passage': projection})
+        if value != source:
+            raise McpCatalogError('mcp_bad_response', {'reason': 'frozen_evidence_mismatch'})
+        return value
 
     async def aclose(self):
         self._closed = True

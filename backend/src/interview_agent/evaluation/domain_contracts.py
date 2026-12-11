@@ -12,7 +12,7 @@ class DomainInput(Contract):
     workflow: Literal['research', 'materials', 'interview', 'coding', 'written']
     message: Annotated[str, Field(min_length=1, max_length=2000)]
     conditions: Conditions = Field(default_factory=Conditions)
-    jd_text: Annotated[str, Field(max_length=2500)] = ''
+    jd_text: Annotated[str, Field(max_length=2800)] = ''
     source_behavior: Literal['normal', 'partial', 'unavailable'] = 'normal'
     requirements: Annotated[str, Field(max_length=1000)] = '掌握Java与SQL。'
     source_text: Annotated[str, Field(max_length=4000)] = ''

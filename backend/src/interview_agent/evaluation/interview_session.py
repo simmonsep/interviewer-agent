@@ -62,7 +62,7 @@ class SessionCase(Contract):
     mode: Literal['interview', 'coaching']
     role: Literal['java-backend', 'ai-application']
     message: Annotated[str, Field(min_length=1, max_length=2000)]
-    jd_text: Annotated[str, Field(max_length=2500)] = ''
+    jd_text: Annotated[str, Field(max_length=2800)] = ''
     source_text: Annotated[str, Field(max_length=4000)] = ''
     confirm_count: Annotated[int, Field(ge=0, le=12)] = 0
     max_questions: Annotated[int, Field(ge=1, le=6)] = 2

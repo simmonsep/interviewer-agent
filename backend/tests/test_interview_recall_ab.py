@@ -158,8 +158,10 @@ def test_topic_retrieval_beats_plain_recency_and_never_leaks_a_retracted_row(
         measured.append({'case': case['case_id'], 'shape': case['shape'],
                          'sql': sql, 'store': before, 'store_after_reprojection': after})
         assert sql == case['expected_sql'], (case['case_id'], 'sql', sql)
-        assert before == case['expected_store'], (case['case_id'], 'store', before)
         expected_after = case.get('expected_store_after_reprojection', case['expected_store'])
+        # F07Z-240 makes the stale-hit path fall back immediately instead of
+        # requiring an operator to re-project before SQL can answer.
+        assert before == expected_after, (case['case_id'], 'store', before)
         assert after == expected_after, (case['case_id'], 'store_after', after)
 
     # The point of the A/B, stated as denominators rather than adjectives.

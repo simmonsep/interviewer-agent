@@ -10,8 +10,9 @@ from interview_agent.runtime.deepseek import PayloadTooLarge
 from interview_agent.runtime.types import Message,AssistantResponse,ToolCall
 from interview_agent.billing.ledger import BillingUnavailable
 from .catalog import topic
-from .contracts import Decision,Observation,validate_decision,question_coverage,first_practice_topic
-from .followups import EXPERIMENTAL_ADAPTIVE_VERSION, can_propose, compares_answer, is_adaptive
+from .contracts import Decision,Observation,validate_decision,question_coverage,first_practice_topic,adaptive_fallback_reason
+from .followups import can_propose, compares_answer, decision_choices, is_adaptive
+from .followup_prompts import INSTRUCTIONS
 from .familiarity import VERSION as FAMILIARITY_VERSION, is_familiarity
 from .context import (FULL_SCOPE_BUDGET_BYTES,compact_scope_message,compile_interview_context,current_topic_view,scope_view,
                       read_answer as read_answer_context)
@@ -49,7 +50,8 @@ LEGACY_SELECTION_RULES='''strategies是本场冻结的追问策略卡（只说�
 preferred_candidates是本场按JD/岗位方向匹配的候选（含id、标题和来源）：来源可能是已保存面经、已核验公开面经、有效Wiki、私有题库或纯原创。第一道常规技术题优先选同考点、同难度下有出处的候选；没有有出处候选时才选纯原创。alternatives是角色题源备选，用于比较。若改用其他候选（前提有误、考点重复、覆盖不符、难度不当或其他题明显更好），必须在同一决策里写 fallback_reason（具体理由）和 fallback_candidate_id（跳过的候选id），否则会被拒绝（private_candidate_preferred）；没有匹配候选时走原有题源。suggested_topics按JD排序，只作开场选题参考。项目题、错题优先、原题追问与复测各走已有规则。'''
 
 
-def system_prompt_for(scope, *, prefill_scope=False,max_rounds=DEFAULT_OPERATION_ATTEMPTS):
+def system_prompt_for(scope, *, prefill_scope=False,max_rounds=DEFAULT_OPERATION_ATTEMPTS,
+                      answer_prompt_version=None, answer_prompt_text=None):
     """Base prompt plus the frozen skill bodies, or the legacy rules for pre-skill sessions."""
     frozen=[]
     if isinstance(scope.get('skills'),list):
@@ -92,23 +94,9 @@ def system_prompt_for(scope, *, prefill_scope=False,max_rounds=DEFAULT_OPERATION
             '了解度问题的回答只作自述，observation 留空。没有开放 base 时，改问另一个考点。'
         )
     prompt = _COMMON_PROMPT.replace('{max_rounds}',str(max_rounds))
-    if scope['policy'].get('adaptive_followup_version') == EXPERIMENTAL_ADAPTIVE_VERSION and compares_answer(scope):
-        generated_rules += (
-            '\n答后选题先看 answer.text 中一个可验证的新线索，例如实现选择、异常现象、矛盾或关键未知。'
-            '对照 current_topic.followup_comparison 指向的登记题面或项目方向。'
-            '问同一个主题不等于承接原答。登记题若只问通用概念或罗列指标，不能当作已追问具体线索。'
-            '能用登记题核对该线索就沿用；否则用 adaptive_followup 问清一个与线索相关的实现、取舍或验证方法。'
-            '填本轮 answer_id、逐字 answer_quote 和一句问句，原字段仍选合法备选。'
-            '没有具体新线索时，可用登记题澄清必要前提或按覆盖换题。遵守题量、时间和覆盖约束，不提示答案。'
-        )
-    elif compares_answer(scope):
-        generated_rules += (
-            '\n答后先比较：current_topic.followup_comparison 指出本轮可用的登记追问 ID（题面在 current_topic.questions）'
-            '或同一项目未问的方向。能核对 answer.text 里的细节或关键缺口就沿用。'
-            '若登记题接不住回答新增的实现、取舍、验证或前提，才用 adaptive_followup 深挖。没有新增线索且不必澄清时，按覆盖换题。'
-            '填写本轮 answer_id、逐字 answer_quote 和一句问句。原字段仍选合法备选。'
-            '不把假设当经历，不提示答案；遵守覆盖、题量和时间。'
-        )
+    if compares_answer(scope):
+        generated_rules += (answer_prompt_text if answer_prompt_text is not None
+                            else INSTRUCTIONS[answer_prompt_version or scope['policy']['adaptive_followup_version']])
     elif can_propose(scope):
         generated_rules += (
             '\n临场追问例外：已登记追问能深挖当前回答时沿用。否则可在原 ask_question 上附 adaptive_followup。'
@@ -198,7 +186,8 @@ class State(TypedDict):
     response:object
 
 
-async def interview(scope,provider,cancel,*,tracer=None,prefill_scope=False,max_rounds=DEFAULT_OPERATION_ATTEMPTS):
+async def interview(scope,provider,cancel,*,tracer=None,prefill_scope=False,max_rounds=DEFAULT_OPERATION_ATTEMPTS,
+                    show_decision_choices=False):
     tracer=tracer if tracer is not None else observability.current()
     focus=scope.get('focus')
     if focus and not scope['question_history'] and not scope.get('answer'):
@@ -216,7 +205,8 @@ async def interview(scope,provider,cancel,*,tracer=None,prefill_scope=False,max_
 
     def scope_data():
         budget = FULL_SCOPE_BUDGET_BYTES if scope['policy'].get('profile') == 'full' else None
-        view = compile_interview_context(scope, budget_bytes=budget)
+        with tracer.span('interview.context_compile', stage='interview'):
+            view = compile_interview_context(scope, budget_bytes=budget)
         view.update(topics=[{'id': k, 'title': scope['pack']['topics'][k]['title']} for k in scope['pack']['topic_order']],
                     remaining_questions=scope['policy']['max_questions'] - len(scope['question_history']),
                     pack_version=scope['pack']['version'])
@@ -224,6 +214,8 @@ async def interview(scope,provider,cancel,*,tracer=None,prefill_scope=False,max_
             view['topics'].append({'id': 'project', 'title': '个人贡献深挖'})
         if scope['answer']:
             view['current_topic'] = current_topic_view(scope)
+            if show_decision_choices and (comparison := view['current_topic'].get('followup_comparison')):
+                comparison['choices'] = decision_choices(scope, comparison, view)
             read_topics.add(scope['current_question']['topic_id'])
         return view
 
@@ -312,7 +304,7 @@ async def interview(scope,provider,cancel,*,tracer=None,prefill_scope=False,max_
             except (ValueError,TypeError,KeyError) as error:
                 safe={'answer_citation_required','reference_citation_required','coaching_policy_violation','question_limit_finish_required','minimum_coverage_not_met','question_coverage_required','question_already_asked','followup_requires_same_topic_answer','read_topics_before_submission','scope_unread','read_scope_then_separate_submission','topic_not_in_pack','question_has_no_reference_for_assessment','bank_question_text_is_frozen','project_question_not_enabled',
                       'observation_required','answer_missing','invalid_finish','summary_only_at_finish','invalid_project_question','fact_not_in_scope','project_focus_already_asked','question_not_in_pack','retest_requires_prior_topic','explanation_not_allowed','new_question_required','invalid_topic_scope','interview_tool_not_allowed','practice_mistake_first','practice_mistake_needs_explanation','private_candidate_preferred','answer_not_in_session',
-                      'strategy_not_frozen','strategy_only_for_project_questions','strategy_requires_project_questions','strategy_requires_anchor','bank_declared_not_relevant_but_used','material_required_for_project','generated_question_preferred'}
+                      'strategy_not_frozen','strategy_only_for_project_questions','strategy_requires_project_questions','strategy_requires_anchor','bank_declared_not_relevant_but_used','material_required_for_project','generated_question_preferred','source_question_not_matched_to_jd'}
                 if isinstance(error,ValidationError):
                     fields=set()
                     for item in error.errors(include_input=False,include_context=False,include_url=False):
@@ -408,13 +400,16 @@ async def interview(scope,provider,cancel,*,tracer=None,prefill_scope=False,max_
                     observation['repair']={'probe_available':bool(scope.get('answer')),
                         'current_topic':(scope.get('current_question') or {}).get('topic_id'),
                         'resubmit':'只有先回答当前主题后才能问它的 probe；否则改选一道 base 题或另一个主题'}
-                if observation['error'] in {'question_already_asked','question_not_in_pack','retest_requires_prior_topic'}:
+                if observation['error'] in {'question_already_asked','question_not_in_pack','retest_requires_prior_topic',
+                                            'source_question_not_matched_to_jd'}:
                     # F07Z-167 matrix run: two rejected submissions used the whole round because the
                     # model had to guess which ids were still available. List the unasked authored
                     # ids for every read role-pack topic so one resubmission can repair it.
+                    from .candidates import unmatched_source_ids
+                    unmatched=unmatched_source_ids(scope)
                     options=[]
                     for identity in sorted(read_topics):
-                        if identity=='project':continue
+                        if identity=='project' or identity in unmatched:continue
                         try:prepared=topic(scope,identity)
                         except ValueError:continue
                         if prepared.get('bank_item'):continue
@@ -440,6 +435,8 @@ async def interview(scope,provider,cancel,*,tracer=None,prefill_scope=False,max_
                 entry['submission_hash']=submission_hash(args)
                 if ok and args.get('adaptive_followup') is not None:
                     entry['adaptive_followup']='accepted' if candidate.adaptive_followup else 'fallback'
+                    if candidate.adaptive_followup is None:
+                        entry['adaptive_reason']=adaptive_fallback_reason(scope,args.get('adaptive_followup'),candidate)
             if not ok:
                 entry['error_code']=observation['error']
                 if raw and raw!=observation['error']:entry['raw_error']=raw
@@ -461,7 +458,8 @@ async def interview(scope,provider,cancel,*,tracer=None,prefill_scope=False,max_
     initial = '按当前政策和证据决定本轮下一步。'
     if prefill_scope:
         initial = json.dumps(scope_data(), ensure_ascii=False)
-        tracer.record('interview.scope_prefilled', stage='interview', tool_count=len(tool_specs))
+        tracer.record('interview.scope_prefilled', stage='interview', tool_count=len(tool_specs),
+                      context_bytes=len(initial.encode('utf-8')))
     recursion_limit=max(16,2*max_rounds+2)
     task=asyncio.create_task(g.compile().ainvoke({'messages':[Message(role='user',text=initial)],'response':None},config={'recursion_limit':recursion_limit}));stopped=asyncio.create_task(cancel.wait())
     try:
@@ -557,7 +555,11 @@ class ScriptedInterviewer:
             uncovered=next_topics(s['jd_coverage'],past)
             preferred=[*preferred,*(identity for row in uncovered for identity in row['candidates'])]
         asked = {p['question_id'] for p in past}
+        from .candidates import unmatched_source_ids
+        unmatched = unmatched_source_ids(s)
         for k in dict.fromkeys([*preferred,*s['pack']['topic_order']]):
+            if k in unmatched:
+                continue
             candidate=next((q for q in topic(s,k)['questions'] if (is_familiarity(q) or q['kind']=='base') and q['id'] not in asked),None)
             if candidate:return Decision(action='ask_question',topic_id=k,question_id=candidate['id'],observation=o)
         return Decision(action='finish',observation=o,summary='已覆盖本岗位包的首轮主题，后续应另做复测。')

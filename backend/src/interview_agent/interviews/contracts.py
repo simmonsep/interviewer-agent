@@ -5,7 +5,7 @@ from interview_agent.contracts.common import Contract,PositiveInt
 from interview_agent.contracts.practice import UuidString
 from .catalog import topic
 from .familiarity import KIND as FAMILIARITY_KIND, is_familiarity
-from .followups import ADAPTIVE_SOURCE, AdaptiveFollowup, cite, is_adaptive, prompt_reference
+from .followups import ADAPTIVE_SOURCE, AdaptiveFollowup, cite, cite_with_reason, is_adaptive, prompt_reference
 from .simulation import EXTENDED_MAX_QUESTIONS, FULL_MAX_QUESTIONS, is_closing
 from interview_agent.question_banks.contracts import BankRef
 
@@ -350,6 +350,10 @@ def validate_decision(scope,value):
     if (item.get('bank_item') or item.get('generated') or item.get('saved_experience')) and d.question_text:
         raise ValueError('bank_question_text_is_frozen')
     if q is None or d.fact_id is not None:raise ValueError('question_not_in_pack')
+    if q['kind']=='base' and not (not past and first_practice_topic(scope)==d.topic_id):
+        from .candidates import unmatched_source_ids
+        if d.topic_id in unmatched_source_ids(scope):
+            raise ValueError('source_question_not_matched_to_jd')
     if is_familiarity(q) and (d.action!='ask_question' or d.question_text):
         raise ValueError('bank_question_text_is_frozen')
     continued_bonus = is_familiarity(current) and current['topic_id']==d.topic_id
@@ -385,6 +389,37 @@ def validate_decision(scope,value):
         raise ValueError('practice_mistake_needs_explanation')
     if d.question_text and (not d.question_text.strip() or any(d.question_text.strip()==p['text'].strip() for p in past)):raise ValueError('new_question_required')
     return d
+
+
+def adaptive_fallback_reason(scope, raw, candidate):
+    """Bounded diagnostic for an adaptive proposal that did not become the question.
+
+    Returns None when the proposal was accepted or absent. The code never includes
+    answer or question text, so it is safe to put in a tool trace.
+    """
+    if raw is None or candidate.adaptive_followup is not None:
+        return None
+    try:
+        proposal = AdaptiveFollowup.model_validate(raw)
+    except ValidationError as error:
+        errors = error.errors()
+        field = errors[0].get('loc', ('unknown',))[0] if errors else 'unknown'
+        return f'schema_{field}' if field in AdaptiveFollowup.model_fields else 'schema_invalid'
+    question_id, reason = cite_with_reason(scope, proposal)
+    if reason:
+        return reason
+    if question_id:
+        if candidate.action != 'ask_question':
+            return 'action_not_ask_question'
+        if candidate.explanation:
+            return 'explanation_present'
+        coverage = question_coverage(scope)
+        current = scope.get('current_question') or {}
+        current_kind = 'project' if current.get('topic_id') == 'project' else 'technical'
+        if (coverage and coverage['remaining_questions'] <= len(coverage['missing'])
+                and current_kind not in coverage['missing']):
+            return 'coverage_reserve'
+    return 'unknown'
 
 
 def question_payload(scope,d):

@@ -17,6 +17,11 @@ class WikiSourceView(Contract):
     quote: str
     content_sha256: str
     fetched_at: str
+    # Migration 054 keeps the catalog entry and the page actually read next to the
+    # original post. Older evidence predates them or stores empty strings.
+    catalog_id: str = ''
+    catalog_url: str = ''
+    read_url: str = ''
 
 
 class WikiDocumentView(Contract):

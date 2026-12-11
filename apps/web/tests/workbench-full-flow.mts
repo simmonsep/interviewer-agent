@@ -3,12 +3,12 @@ import {randomUUID} from 'node:crypto';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {chromium, expect} from '@playwright/test';
+import {browserExecutable} from './browser.mts';
 
 const base = 'http://127.0.0.1:5174';
 const {email,password,out,sourceLive=false,modelLive=false} = JSON.parse(process.env.SELECTED_JOB_FIXTURE ?? '{}');
 assert.ok(email && password && out);
-const browser = await chromium.launch({headless:true,
-  executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'});
+const browser = await chromium.launch({headless:true, executablePath: browserExecutable()});
 const page = await browser.newPage({viewport:{width:1440,height:1000}});
 const errors:string[] = [];
 const steps:{name:string;elapsedMs:number}[] = [];
@@ -46,18 +46,56 @@ const evidence:Record<string,unknown> = {};
 let positionTitle = '合成Java接口开发实习';
 let goalPath:string, snapshotId:string, draftId:string, sessionId:string, applicationId:string;
 let observationId:string, answerId:string, focusedQuestion:string;
+// Written as soon as a goal is created, so a later UI wait that times out still leaves the
+// ID on disk for the failure diagnostic. Null means "creation did not succeed / unknown".
+let createdGoal: string | null = null;
+const goalTrace = join(out, 'created-goal.json');
+async function recordCreatedGoal(value: unknown) {
+  const uuid = typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value) ? value : null;
+  createdGoal = createdGoal ?? uuid;
+  await writeFile(goalTrace, JSON.stringify({group:'workbench-full-flow',step:currentStep,goal:createdGoal},null,2));
+}
 try {
   await step('clarify_search_select', async () => {
     await api('/api/auth/sign-in/email',{email,password});
     await page.goto(base+'/?shell=desktop');
+    // The one-sentence input is now the clickable Agent chatbot (dialog), opened from the top bar.
+    await page.getByTestId('agent-bot-trigger').click();
+    // OC-34R3: the first send is what creates the goal (no current goal -> POST /api/career-goals/).
+    // Register the listener *before* the click so the 202 body is written to created-goal.json
+    // before the 「补充求职条件」 wait — the failure this test exists for — can time out.
+    const creation = page.waitForResponse(response =>
+      response.request().method()==='POST' && new URL(response.url()).pathname===goals);
     await omni.fill('我想找开发实习，岗位方向还没确定。');
     await page.getByTestId('agent-omnibox-send').click();
+    let createdId: string | undefined;
+    try {
+      const response = await creation;
+      const body = response.ok() ? await response.json().catch(() => null) as {id?: unknown} | null : null;
+      createdId = typeof body?.id === 'string' ? body.id : undefined;
+    } catch {
+      createdId = undefined; // no creation response arrived; the goal stays unknown
+    }
+    await recordCreatedGoal(createdId);
+    await page.keyboard.press('Escape');
     await expect(next).toHaveText('补充求职条件',{timeout:20_000});
+    // The direction field lives in the goal-edit form, which is closed after a goal is
+    // created (CareerPanel.tsx:406). The send includes its value as conditions
+    // (CareerPanel.tsx:386-404), so open the form and fill it before asking to research.
+    const directionField = page.getByRole('textbox',{name:'确认方向（可选）',exact:true});
+    if (!(await directionField.count())) await page.getByRole('button',{name:'调整条件'}).click();
+    await directionField.fill(direction);
+    // The clarify action opens the dialog and focuses the composer (CareerPanel
+    // focusAgentInput), so the step only asserts that state instead of clicking the
+    // top-bar trigger again (the backdrop would intercept it).
     await next.click();
+    await expect(page.getByRole('dialog',{name:'求职 Agent 会话助手'})).toBeVisible();
     await expect(omni).toBeFocused();
-    await page.getByRole('textbox',{name:'确认方向（可选）',exact:true}).fill(direction);
     await omni.fill(`方向确定为${direction}，先帮我看看公开岗位。`);
+    // The goal already exists, so this send goes to POST /api/career-goals/{id}/messages.
+    // No creation listener here: the goal is still the URL the page selects, not the response.
     await page.getByTestId('agent-omnibox-send').click();
+    await page.keyboard.press('Escape');
     await expect(next).toHaveText('查找岗位',{timeout:20_000});
     const goal = new URL(page.url()).searchParams.get('goal');
     assert.ok(goal);
@@ -91,9 +129,14 @@ try {
     await next.click();
     const card = research.locator('.job-card').filter({has:page.getByRole('heading',{name:positionTitle,exact:true})}).first();
     await expect(card).toBeVisible();
+    // The select button and the acknowledgement checkbox live in the card body, which is
+    // only rendered when the card is expanded (JobResearchPanel isJobExpanded: the first
+    // card is open by default, others are not). Expand the target card if needed.
+    const choose = card.getByRole('button',{name:'选择该岗位'});
+    if(!(await choose.count())) await card.locator('.d-job-card-head').click();
     const acknowledge = card.getByRole('checkbox',{name:/我知悉/});
     if(await acknowledge.count()) await acknowledge.check();
-    await card.getByRole('button',{name:'选择该岗位'}).click();
+    await choose.click();
     await expect(page.getByTestId('selected-job-next')).toBeVisible();
     snapshotId = (await jobs()).selected.snapshot_id;
     assert.ok(snapshotId);
@@ -118,7 +161,8 @@ try {
     evidence.firstPreparation={status:firstPreparation.status()};
     assert.equal(firstPreparation.status(),202,await firstPreparation.text());
     await expect(page.getByTestId('pipeline-role-choice')).toHaveCount(0);
-    await expect(next).toHaveText('开始这场',{timeout:workTimeout});
+    // The confirm-stage CTA renders as 确认计划并开始这场 → when the next action is start.
+    await expect(next).toHaveText(/开始这场/,{timeout:workTimeout});
     const prepared = await api(goalPath+'/interview-preparations/current');
     assert.equal(prepared.plan.selection.snapshot_id,snapshotId);
     assert.equal(prepared.plan.draft.id,draftId);
@@ -226,10 +270,10 @@ try {
     const directPath = goals+direct.id;
     await expect.poll(async () => (await api(directPath)).status,{timeout:20_000}).toBe('WAITING_FOR_TOOL');
     await page.goto(base+'/?shell=desktop&goal='+direct.id);
-    await page.getByText('自选训练重点（可选）',{exact:true}).click();
+    await page.getByText(/自选训练重点/).first().click();
     await page.getByRole('textbox',{name:'完整模拟优先练习'}).fill('FastAPI、React、Go');
     await page.getByTestId('pipeline-full-sim').click();
-    await expect(next).toHaveText('开始这场',{timeout:25_000});
+    await expect(next).toHaveText(/开始这场/,{timeout:25_000});
     await expect(page.getByTestId('pipeline-plan-focus')).toContainText('未匹配到 JD：Go');
     const preview = await api(directPath+'/interview-preparations/current');
     assert.deepEqual(preview.plan.preferred_topics,['FastAPI','React','Go']);
@@ -253,7 +297,7 @@ try {
     await expect(review).toBeVisible();
     const jdCoverage=page.getByTestId('review-jd-coverage');
     await jdCoverage.locator('summary').click();
-    await expect(jdCoverage.locator('summary')).toContainText(/岗位核心考点 · 问到 \d\/4 项/);
+    await expect(jdCoverage.locator('summary')).toContainText(/岗位考点 · 已问到 · 核心 \d\/4 项 · 全部 \d\/\d+ 项/);
     await expect(jdCoverage.getByText(/加分／可选 · 有 Kubernetes 经验优先/)).toBeVisible();
     await expect(page.getByTestId('review-to-applications')).toHaveText('选择岗位并记录投递');
   });
@@ -264,6 +308,7 @@ try {
   await writeFile(join(out,'result.json'), JSON.stringify({status,steps,
     failedStep:status==='failed'?currentStep:null,
     failedStepElapsedMs:status==='failed'?Math.round(performance.now()-startedAt):null,
+    goal:createdGoal,
     pageErrors:errors,sourceLive,modelLive,evidence},null,2));
   await browser.close();
 }

@@ -37,7 +37,7 @@ interface FilePreview{preview_id:string;filename:string;format:string;byte_lengt
  requires_import_confirmation:boolean;material_revision:number}
 
 const runStatus:Record<string,string>={PENDING:'等待处理',RUNNING:'正在整理',SUCCEEDED:'已完成',FAILED:'未完成',CANCELLED:'已停止',WAITING_CREDENTIALS:'已暂停'};
-const kinds:Record<string,string>={education:'教育经历',experience:'实习与经历',project:'项目',contribution:'个人贡献',result:'结果与验证',skill:'技能声明'};
+const kinds:Record<string,string>={education:'教育经历',experience:'实习与经历',project:'项目经历',contribution:'个人贡献',result:'结果与验证',metric:'量化指标',skill:'技能声明'};
 const failureText:Record<string,string>={model_not_enabled:'材料处理尚未启用',model_credentials_unavailable:'本机未配置模型凭证',model_budget_exhausted:'调用次数或额度已达上限，已停止新请求',model_usage_unknown:'上一次调用的用量未知，已暂停以免重复计费',model_authorization_unavailable:'当前授权不可用（策略或额度不匹配）',material_analysis_stale:'目标或材料已更新，请重新分析',coordination_in_progress:'目标正在协调中，稍后再试',invalid_fact_confirmation:'所选条目已失效',insufficient_sources:'请先添加一段材料'};
 // F07Z-115: every deterministic rejection the materials API can return, in the user's words.
 // The old code mapped only three file codes and collapsed everything else into one sentence,
@@ -295,16 +295,19 @@ export function MaterialsPanel({goalId,version,goalStatus,cancelled,resumeFocus=
  return <div className="d-materials">
   {/* F07Z-142 §16-17: state the completion criterion and the count in words, not a bare digit
       in a card header. */}
-  <header className="d-pane-head" data-testid="materials-head">
-   <h1>材料与简历</h1>
-   {goalTitle&&<p className="d-pane-goal" data-testid="materials-goal">{goalTitle}</p>}
-   {jobKeyPoints&&<p className="fine-print d-job-points" data-testid="materials-job-points">
-    岗位重点（来自岗位原文）：{jobKeyPoints.skills.length?jobKeyPoints.skills.join(' · '):'JD 中没有匹配到已知技能词'}</p>}
-   <p>{view.sources.length===0
-    ? '先把真实经历放进来。后续简历修改只会基于你确认过的内容。'
-    : `已保存 ${view.sources.length} 份材料。后续简历修改只会基于这些内容。`}</p>
+  <header className="d-pane-head d-mat-pane-head" data-testid="materials-head">
+   <div className="d-mat-head-title-row">
+    <h1>材料与简历</h1>
+    {goalTitle&&<span className="d-pane-goal d-mat-goal-pill" data-testid="materials-goal">{goalTitle}</span>}
+   </div>
+   <div className="d-mat-head-meta">
+    <p>{view.sources.length===0
+     ? '先把真实经历放进来。后续简历修改只会基于你确认过的内容。'
+     : `已保存 ${view.sources.length} 份材料。后续简历修改只会基于这些内容。`}</p>
+    {jobKeyPoints&&<p className="fine-print d-job-points" data-testid="materials-job-points">
+     岗位重点（来自岗位原文）：{jobKeyPoints.skills.length?jobKeyPoints.skills.join(' · '):'JD 中没有匹配到已知技能词'}</p>}
+   </div>
   </header>
-  <ResumeTimeline goalId={goalId}/>
   {resumeFocus&&<div className="d-agent-banner" data-testid="resume-agent-banner">
     <div className="d-agent-banner-head"><span className="d-agent-badge" aria-hidden="true">AI</span>
      <strong>简历修改 Agent</strong><span className="tag">按材料改写</span></div>
@@ -320,15 +323,21 @@ export function MaterialsPanel({goalId,version,goalStatus,cancelled,resumeFocus=
   {notice&&<p className="notice" role="status">{notice}</p>}
   {cancelled&&<p className="notice">当前目标已结束，材料只读。</p>}
 
-  <section className="card d-card" aria-label="材料来源">
-   <div className="d-card-head"><h2>材料来源</h2><span className="n d-num d-num-sm">{view.sources.length}</span></div>
-   <p className="muted">先把真实经历放进来。分析只从原文取句，不会替你编造经历。</p>
-   {view.sources.length===0?<p className="fine-print">还没有材料。粘贴一段项目或实习经历即可开始。</p>:
-    <div className="d-source-list">{view.sources.map(source=><div className="d-source" key={source.id}>
+  {/* L1 Master Card 1: 原材料与已确认事实依据 */}
+  <section className="card d-card d-mat-master" aria-label="材料来源">
+   <div className="d-mat-master-head">
+    <div className="d-mat-master-title">
+     <h2>材料来源</h2>
+     <p className="muted">先把真实经历放进来。分析只从原文取句，不会替你编造经历。</p>
+    </div>
+    <span className="d-mat-count-pill d-num d-num-sm">{view.sources.length} 份</span>
+   </div>
+   {view.sources.length===0?<p className="fine-print d-mat-empty-hint">还没有材料。上传 PDF / DOCX 或粘贴一段项目与实习经历即可开始。</p>:
+    <div className={`d-source-list${view.sources.length>=2?' is-multi':''}`}>{view.sources.map(source=><div className="d-source" key={source.id}>
      <div className="d-source-head"><strong>{source.name}</strong>
       <span className="tag">{source.format==='markdown'?'Markdown':'纯文本'}</span>
-      <span className="d-num d-num-sm">{source.text.length} 字</span>
-      {source.file_reference&&<span className="tag">文件导入</span>}</div>
+      {source.file_reference&&<span className="tag">文件导入</span>}
+      <span className="d-num d-num-sm">{source.text.length} 字</span></div>
      <p className="d-source-body">{source.text.slice(0,140)}{source.text.length>140?'…':''}</p>
     </div>)}</div>}
    {!cancelled&&<div className="d-file-import">
@@ -360,19 +369,71 @@ export function MaterialsPanel({goalId,version,goalStatus,cancelled,resumeFocus=
       ?getAsyncActionCopy('material-save','submitting').buttonLabel
       :getAsyncActionCopy('material-save','idle').buttonLabel}</button></div>
    </details>
+
+   {proposals.length>0&&<div className="d-mat-subblock" aria-label="分析建议">
+    <div className="d-mat-subhead">
+     <h3>待确认的条目</h3>
+     <span className="d-mat-count-pill d-num d-num-sm">已选 {picked.length}/{proposals.length}</span>
+    </div>
+    <p className="muted">这些是从原文原样取出的句子。勾选表示你确认它可以作为简历依据。</p>
+    <div className="d-proposals">{proposals.map((proposal,index)=><label className="d-proposal" key={`${proposal.source_id}-${index}`}>
+     <input type="checkbox" checked={picked.includes(index)} disabled={busy||cancelled}
+      onChange={e=>setPicked(e.target.checked?[...picked,index].sort((a,b)=>a-b):picked.filter(item=>item!==index))}/>
+     <span className="d-proposal-body"><span className="tag d-fact-kind" data-kind={proposal.kind}>{kinds[proposal.kind]??proposal.kind}</span>{proposal.quote}</span>
+    </label>)}</div>
+    <div className="d-form-foot"><span className="muted">确认后写入「已确认依据」，可被初稿引用。</span>
+     <button type="button" className="primary" disabled={busy||cancelled||picked.length===0} onClick={()=>void confirmPicked()}>确认所选</button></div>
+   </div>}
+
+   {view.facts.length>0&&<div className="d-mat-subblock" aria-label="已确认依据">
+    <div className="d-mat-subhead">
+     <h3>已确认依据</h3>
+     <span className="d-mat-count-pill d-num d-num-sm">{view.facts.length} 条</span>
+    </div>
+    <p className="muted">从材料原文中提取并经你确认的真实事实，供「生成初稿」直接引用，确保简历不编造经历。</p>
+    <ul className="d-facts">{view.facts.map(fact=><li key={fact.id}>
+     <span className="tag d-fact-kind" data-kind={fact.kind}>{kinds[fact.kind]??fact.kind}</span>
+     <span className="d-fact-quote">{fact.quote}</span>
+    </li>)}</ul>
+   </div>}
   </section>
 
-  <section className="card d-card" aria-label="材料处理">
-   <div className="d-card-head"><h2>分析与初稿</h2></div>
-   <p className="muted">{materialLive
-    ? '「按材料改写」会调用你配置的真实模型，按实际用量记账；初稿由模型生成，事实与措辞仍以原文为准。不需要先点「分析材料」。'
-    : '分析会从材料里挑出可引用的句子，你确认后才进入初稿；「按材料改写」直接读取已导入原文生成完整初稿，不需要先点「分析材料」。初稿由剧本流程生成，措辞不代表模型效果。'}</p>
-   <div className="d-run-actions">
-    <button type="button" className="secondary" disabled={busy||cancelled||active||view.sources.length===0} onClick={()=>void startRun('analyze')}>分析材料</button>
-    <button type="button" className="secondary" disabled={busy||cancelled||active||view.facts.length===0} onClick={()=>void startRun('draft')}>{generating
-     ?getAsyncActionCopy('resume-generate','submitting').buttonLabel
-     :'生成初稿'}</button>
-    <button type="button" className="secondary" disabled={busy||cancelled||active||view.sources.length===0} onClick={()=>void startRun('rewrite')}>按材料改写</button>
+  {/* L1 Master Card 2: 生成与导入简历（收口所有产出简历的方式） */}
+  <section className="card d-card d-mat-master" aria-label="材料处理">
+   <div className="d-mat-master-head">
+    <div className="d-mat-master-title">
+     <h2>生成与导入简历</h2>
+     <p className="muted">选择智能改写（推荐）或直接将原文导入为简历版本，所有产出均保留历史版本可回退。</p>
+    </div>
+   </div>
+   <div className={`d-mat-paths${view.sources.length>0?' is-two-col':''}`}>
+    <div className="d-mat-path is-primary">
+     <div className="d-mat-path-head">
+      <strong>智能整理与改写</strong>
+      <span className="tag">{materialLive?'真实模型':'剧本流程'}</span>
+     </div>
+     <p className="fine-print">{materialLive
+      ? '「按材料改写」直接读取已保存材料生成完整初稿（按实际用量记账），无需先点「分析材料」；也可先分析提取事实再生成初稿。'
+      : '「按材料改写」直接读取已导入原文生成完整初稿，无需先点「分析材料」；也可先分析材料挑句确认后再生成初稿。'}</p>
+     <div className="d-run-actions">
+      <button type="button" className="primary" disabled={busy||cancelled||active||view.sources.length===0} onClick={()=>void startRun('rewrite')}>按材料改写</button>
+      <button type="button" className="secondary" disabled={busy||cancelled||active||view.sources.length===0} onClick={()=>void startRun('analyze')}>分析材料</button>
+      <button type="button" className="secondary" disabled={busy||cancelled||active||view.facts.length===0} onClick={()=>void startRun('draft')}>{generating
+       ?getAsyncActionCopy('resume-generate','submitting').buttonLabel
+       :'生成初稿'}</button>
+     </div>
+    </div>
+    {view.sources.length>0&&<div className="d-mat-path">
+     <div className="d-mat-path-head">
+      <strong>原文直接导入</strong>
+      <span className="tag">0 模型调用</span>
+     </div>
+     <p className="fine-print">把已上传的原文直接作为一份简历版本；不调用模型，也不新增或改写任何事实。</p>
+     <div className="d-run-actions">
+      <button type="button" className="secondary" data-testid="resume-import" disabled={importing||busy||cancelled}
+       onClick={()=>void importResume()}>{importing?'正在导入…':'导入为简历（原文，0 调用）'}</button>
+     </div>
+    </div>}
    </div>
    {currentRun&&<p className="d-run-line" data-status={currentRun.status} role="status">
     <strong>{runStatus[currentRun.status]??currentRun.status}</strong>
@@ -382,54 +443,76 @@ export function MaterialsPanel({goalId,version,goalStatus,cancelled,resumeFocus=
    </p>}
   </section>
 
-  {proposals.length>0&&<section className="card d-card" aria-label="分析建议">
-   <div className="d-card-head"><h2>待确认的条目</h2><span className="n d-num d-num-sm">{picked.length}/{proposals.length}</span></div>
-   <p className="muted">这些是从原文原样取出的句子。勾选表示你确认它可以作为简历依据。</p>
-   <div className="d-proposals">{proposals.map((proposal,index)=><label className="d-proposal" key={`${proposal.source_id}-${index}`}>
-    <input type="checkbox" checked={picked.includes(index)} disabled={busy||cancelled}
-     onChange={e=>setPicked(e.target.checked?[...picked,index].sort((a,b)=>a-b):picked.filter(item=>item!==index))}/>
-    <span className="d-proposal-body"><span className="tag">{kinds[proposal.kind]??proposal.kind}</span>{proposal.quote}</span>
-   </label>)}</div>
-   <div className="d-form-foot"><span className="muted">确认后写入「已确认依据」，可被初稿引用。</span>
-    <button type="button" className="primary" disabled={busy||cancelled||picked.length===0} onClick={()=>void confirmPicked()}>确认所选</button></div>
-  </section>}
-
-  {view.facts.length>0&&<section className="card d-card" aria-label="已确认依据">
-   <div className="d-card-head"><h2>已确认依据</h2><span className="n d-num d-num-sm">{view.facts.length}</span></div>
-   <ul className="d-facts">{view.facts.map(fact=><li key={fact.id}><span className="tag">{kinds[fact.kind]??fact.kind}</span>{fact.quote}</li>)}</ul>
-  </section>}
-
-  {view&&view.sources.length>0&&<div className="d-set-actions">
-   <button type="button" className="secondary" data-testid="resume-import" disabled={importing||busy}
-    onClick={()=>void importResume()}>{importing?'正在导入…':'导入为简历（原文，0 调用）'}</button>
-   <span className="fine-print">把已上传的原文作为简历版本；不调用模型，也不新增事实。</span>
-  </div>}
-  {latestDraft&&<div className="d-draft-done" data-testid="draft-complete">
-   <div>
-    <strong>{latestDraft.payload.draft_style==='verbatim'?'已按原文导入为简历':'简历初稿已生成'}</strong>
-    <p className="fine-print">基于 {view.sources.length} 份已保存材料；没有添加未确认的经历。可以逐句审阅，或直接去练一场。</p>
-    {latestDraft.payload.draft_style==='verbatim'&&<p className="fine-print" data-testid="draft-verbatim-scope">
-      绑定到岗位后，面试只会带这份原文的前 6 条作为参考，仍标记为“你选用的简历”而不是已确认事实；
-      想让更多条目参与，先用 Agent 改写成可选条目的草稿。</p>}
+  {/* L1 Master Card 3: 当前简历草稿（合并完成提示条与草稿正文） */}
+  {latestDraft&&<section className="card d-card d-mat-master" aria-label="草稿">
+   <div className="d-mat-master-head">
+    <div className="d-mat-master-title">
+     <h2>{latestDraft.payload.draft_style==='verbatim'?'简历（原文导入）':'简历草稿'} · 第 {latestDraft.version} 版</h2>
+    </div>
+    <a className="secondary d-mat-export-link" href={`/api/career-goals/${goalId}/materials/drafts/${latestDraft.id}.md`} download={`draft-${latestDraft.version}.md`}>导出 Markdown</a>
    </div>
-   {onStartInterview&&!cancelled&&<button type="button" className="secondary" data-testid="draft-next-interview"
-    onClick={()=>onStartInterview(latestDraft.id)}>用这版简历准备面试</button>}
-  </div>}
 
-  {latestDraft&&<section className="card d-card" aria-label="草稿">
-   <div className="d-card-head"><h2>{latestDraft.payload.draft_style==='verbatim'?'简历（原文导入）':'草稿'} · 第 {latestDraft.version} 版</h2>
-    <a className="text-button" href={`/api/career-goals/${goalId}/materials/drafts/${latestDraft.id}.md`} download={`draft-${latestDraft.version}.md`}>导出 Markdown</a></div>
-   <details className="d-draft-history" data-testid="draft-history">
-    <summary>历史版本（{view.drafts.length}）</summary>
-    {(historyAll?view.drafts:view.drafts.slice(0,4)).map(draft=><p className="fine-print" key={draft.id} data-testid={`draft-version-${draft.version}`}>
-     v{draft.version} · {draft.origin==='uploaded'?'原文导入':draft.origin==='restore'?'恢复':'模型/人工'}
-     {draft.created_at?` · ${new Date(draft.created_at).toLocaleString()}`:''}
-     {draft.version!==latestDraft.version&&<button type="button" className="text-button" disabled={restoring}
-      data-testid={`restore-draft-${draft.version}`} onClick={()=>void restoreDraft(draft)}>恢复此版</button>}
-    </p>)}
-    {view.drafts.length>4&&<button type="button" className="text-button" data-testid="draft-history-more"
-     onClick={()=>setHistoryAll(!historyAll)}>{historyAll?'收起较早版本':`显示全部 ${view.drafts.length} 版`}</button>}
-   </details>
+   <div className="d-draft-done" data-testid="draft-complete">
+    <div className="d-draft-done-copy">
+     <strong>{latestDraft.payload.draft_style==='verbatim'?'已按原文导入为简历':'简历初稿已生成'}</strong>
+     <p className="fine-print">基于 {view.sources.length} 份已保存材料；没有添加未确认的经历。可以逐句审阅，或直接去练一场。</p>
+     {latestDraft.payload.draft_style==='verbatim'&&<p className="fine-print" data-testid="draft-verbatim-scope">
+       绑定到岗位后，面试只会带这份原文的前 6 条作为参考，仍标记为“你选用的简历”而不是已确认事实；
+       想让更多条目参与，先用 Agent 改写成可选条目的草稿。</p>}
+    </div>
+    {onStartInterview&&!cancelled&&<button type="button" className="primary" data-testid="draft-next-interview"
+     onClick={()=>onStartInterview(latestDraft.id)}>用这版简历准备面试 →</button>}
+   </div>
+
+   <div className="d-draft-meta-bar">
+    <details className="d-draft-history" data-testid="draft-history">
+     <summary>历史版本（{view.drafts.length}）</summary>
+     <div className="d-draft-history-list">
+      {(historyAll?view.drafts:view.drafts.slice(0,4)).map(draft=><p className="fine-print d-draft-history-row" key={draft.id} data-testid={`draft-version-${draft.version}`}>
+       <span><strong>v{draft.version}</strong> · {draft.origin==='uploaded'?'原文导入':draft.origin==='restore'?'恢复':'模型/人工'}
+       {draft.created_at?` · ${new Date(draft.created_at).toLocaleString()}`:''}</span>
+       {draft.version!==latestDraft.version&&<button type="button" className="text-button" disabled={restoring}
+        data-testid={`restore-draft-${draft.version}`} onClick={()=>void restoreDraft(draft)}>恢复此版</button>}
+      </p>)}
+      {view.drafts.length>4&&<button type="button" className="text-button" data-testid="draft-history-more"
+       onClick={()=>setHistoryAll(!historyAll)}>{historyAll?'收起较早版本':`显示全部 ${view.drafts.length} 版`}</button>}
+     </div>
+    </details>
+    {latestDraft.payload.coverage&&<div className="d-coverage" data-testid="draft-coverage"
+     data-unaccounted={latestDraft.payload.coverage.unaccounted}
+     data-unsupported={(latestDraft.payload.unsupported_omissions??[]).length}>
+     <span className="fine-print d-coverage-summary">原文叙述段 {latestDraft.payload.coverage.eligible} 段：
+      已写 {latestDraft.payload.coverage.covered} 段，明确不写 {latestDraft.payload.coverage.omitted} 段，
+      {latestDraft.payload.coverage.unaccounted>0?`未说明 ${latestDraft.payload.coverage.unaccounted} 段`:'全部有去处'}。</span>
+     {latestDraft.payload.coverage.unaccounted>0&&<p className="notice" role="status">
+      这份初稿不完整：下面这些原文内容既没有写进正文，也没有说明为什么不写。
+      {(latestDraft.payload.coverage.missing_segment_ids??[]).slice(0,5).map(id=>{
+       const segment=latestDraft.payload.segments?.find(entry=>entry.id===id);
+       return <span className="d-coverage-missing" key={id}>{segment?segment.text:`（段落 ${id}）`}</span>;
+      })}
+      {latestDraft.payload.coverage.unaccounted>5&&<span className="fine-print">等 {latestDraft.payload.coverage.unaccounted} 段</span>}
+     </p>}
+     {(latestDraft.payload.missing_sections??[]).length>0&&<p className="notice" data-testid="draft-missing-sections" role="status">
+      {(latestDraft.payload.missing_sections??[]).length===4
+       ?'你的材料没有任何分段标题（教育经历/工作经历/项目经历/技能）。缺段不等于没有经历——按段落标题补一段，我就能按同样的规则（只取原文、不编造）整理进去。'
+       :`你的材料里没有这些段落：${(latestDraft.payload.missing_sections??[]).map(key=>sectionLabel[key]??key).join('、')}。缺段不等于没有经历——如果有，补一段原文，我按同样的规则（只取原文、不编造）整理进去。`}
+      <button type="button" className="text-button" disabled={busy||cancelled} onClick={()=>{
+       if(addBox.current){addBox.current.open=true;addBox.current.scrollIntoView({block:'center'});}
+      }}>补一段材料</button>
+     </p>}
+     {(latestDraft.payload.unsupported_omissions??[]).length>0&&<p className="notice" role="status">
+      这些原文被标成「已合并到别处」，但在正文里找不到对应内容（重合度低于 50%）。
+      请把它们当作被丢弃的信息，而不是已写进简历：
+      {(latestDraft.payload.unsupported_omissions??[]).slice(0,5).map(id=>{
+       const segment=latestDraft.payload.segments?.find(entry=>entry.id===id);
+       const audit=(latestDraft.payload.omission_audit??[]).find(entry=>entry.segment_id===id);
+       const overlap=audit&&audit.overlap!==null?` · 重合度 ${Math.round((audit.overlap??0)*100)}%`:'';
+       return <span className="d-coverage-missing" key={id}>{(segment?segment.text:`（段落 ${id}）`)+overlap}</span>;
+      })}
+     </p>}
+    </div>}
+   </div>
+
    {latestDraft.stale&&<p className="notice">目标或材料已更新，这份草稿是旧版本，仅作参考。</p>}
    {(latestDraft.payload.truncated_segment_ids?.length??0)>0&&<p className="notice" data-testid="draft-truncated">
      材料过长：本次有 {latestDraft.payload.truncated_segment_ids!.length} 段未纳入这份草稿（已处理的部分正常生成）。如需完整覆盖，请按经历分几次上传。
@@ -438,39 +521,6 @@ export function MaterialsPanel({goalId,version,goalStatus,cancelled,resumeFocus=
      原文没有“工作经历 / 项目经历 / 教育经历 / 技能”这类小标题，所以这份草稿只按要点汇总，没有分栏。
      想要分栏版本：在材料里加上这几个小标题（或写成“教育经历：……”），再改写一次。
     </p>}
-    {latestDraft.payload.coverage&&<div className="d-coverage" data-testid="draft-coverage"
-     data-unaccounted={latestDraft.payload.coverage.unaccounted}
-     data-unsupported={(latestDraft.payload.unsupported_omissions??[]).length}>
-    <span className="fine-print">原文叙述段 {latestDraft.payload.coverage.eligible} 段：
-     已写 {latestDraft.payload.coverage.covered} 段，明确不写 {latestDraft.payload.coverage.omitted} 段，
-     {latestDraft.payload.coverage.unaccounted>0?`未说明 ${latestDraft.payload.coverage.unaccounted} 段`:'全部有去处'}。</span>
-    {latestDraft.payload.coverage.unaccounted>0&&<p className="notice" role="status">
-     这份初稿不完整：下面这些原文内容既没有写进正文，也没有说明为什么不写。
-     {(latestDraft.payload.coverage.missing_segment_ids??[]).slice(0,5).map(id=>{
-      const segment=latestDraft.payload.segments?.find(entry=>entry.id===id);
-      return <span className="d-coverage-missing" key={id}>{segment?segment.text:`（段落 ${id}）`}</span>;
-     })}
-     {latestDraft.payload.coverage.unaccounted>5&&<span className="fine-print">等 {latestDraft.payload.coverage.unaccounted} 段</span>}
-    </p>}
-    {(latestDraft.payload.missing_sections??[]).length>0&&<p className="notice" data-testid="draft-missing-sections" role="status">
-     {(latestDraft.payload.missing_sections??[]).length===4
-      ?'你的材料没有任何分段标题（教育经历/工作经历/项目经历/技能）。缺段不等于没有经历——按段落标题补一段，我就能按同样的规则（只取原文、不编造）整理进去。'
-      :`你的材料里没有这些段落：${(latestDraft.payload.missing_sections??[]).map(key=>sectionLabel[key]??key).join('、')}。缺段不等于没有经历——如果有，补一段原文，我按同样的规则（只取原文、不编造）整理进去。`}
-     <button type="button" className="text-button" disabled={busy||cancelled} onClick={()=>{
-      if(addBox.current){addBox.current.open=true;addBox.current.scrollIntoView({block:'center'});}
-     }}>补一段材料</button>
-    </p>}
-    {(latestDraft.payload.unsupported_omissions??[]).length>0&&<p className="notice" role="status">
-     这些原文被标成「已合并到别处」，但在正文里找不到对应内容（重合度低于 50%）。
-     请把它们当作被丢弃的信息，而不是已写进简历：
-     {(latestDraft.payload.unsupported_omissions??[]).slice(0,5).map(id=>{
-      const segment=latestDraft.payload.segments?.find(entry=>entry.id===id);
-      const audit=(latestDraft.payload.omission_audit??[]).find(entry=>entry.segment_id===id);
-      const overlap=audit&&audit.overlap!==null?` · 重合度 ${Math.round((audit.overlap??0)*100)}%`:'';
-      return <span className="d-coverage-missing" key={id}>{(segment?segment.text:`（段落 ${id}）`)+overlap}</span>;
-     })}
-    </p>}
-   </div>}
    {(latestDraft.payload.segments??[]).length>0&&<details className="d-segments" data-testid="draft-segments">
     <summary>原文去向（{(latestDraft.payload.segments??[]).filter(segment=>!segment.heading).length} 段）</summary>
     <p className="fine-print">每段原文最终去了哪里：写进正文、成为固定段落、被明确省略，或没有说明。</p>
@@ -529,5 +579,8 @@ export function MaterialsPanel({goalId,version,goalStatus,cancelled,resumeFocus=
      <button type="button" className="primary" disabled={busy||cancelled} onClick={()=>void saveDraft()}>保存为新版本</button></div>
    </>:<pre className="d-md">{latestDraft.markdown}</pre>}
   </section>}
+
+  {/* L1 Master Card 4: 简历与岗位时间线（追溯档案） */}
+  <ResumeTimeline goalId={goalId}/>
  </div>;
 }

@@ -20,6 +20,7 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from langgraph.store.base import SearchOp
 from langgraph.store.postgres.aio import AsyncPostgresStore
 from psycopg.conninfo import make_conninfo
 
@@ -116,17 +117,19 @@ async def project(value, items, *, stale=()):
 
 async def search(value, ns, *, topics=None, limit=6, offset=0):
     """Topic-filtered search inside one exact namespace. The caller re-validates every hit."""
-    hits = await value.asearch(ns, limit=max(limit * 3, limit), offset=offset)
-    wanted = set(topics or ())
-    selected = []
-    for hit in hits:
-        item = hit.value or {}
-        if wanted and item.get("topic_id") not in wanted:
-            continue
-        selected.append({"key": hit.key, **item})
-        if len(selected) >= limit:
-            break
-    return selected
+    wanted = tuple(dict.fromkeys(topics or ()))
+    if not wanted:
+        hits = await value.asearch(ns, limit=limit, offset=offset)
+        return [{**hit.value, 'key': hit.key} for hit in hits if hit.namespace == ns]
+
+    # The installed Postgres Store supports JSON equality filters, but no $in.
+    # Batch one bounded search per topic and merge before applying the global offset.
+    groups = await value.abatch([SearchOp(namespace_prefix=ns, filter={'topic_id': topic}, limit=limit + offset)
+                                 for topic in wanted])
+    items = {hit.key: {**hit.value, 'key': hit.key}
+             for group in groups for hit in group if hit.namespace == ns}
+    ordered = sorted(items.values(), key=lambda item: (item.get('observed_at') or '', item['key']), reverse=True)
+    return ordered[offset:offset + limit]
 
 
 async def initialize(owner, runtime_role):

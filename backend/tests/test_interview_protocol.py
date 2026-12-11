@@ -13,8 +13,12 @@ def test_project_blueprint_discloses_a_valid_submission_without_guessing_ids():
     s=mixed();t=topic(s,'project')
     q=t['questions'][0]
     args={**q['submission'], 'fact_id':t['references'][0]['id']}
-    assert validate_decision(s,args).question_id==q['id']=='project-contribution'
-    assert args['question_text']==args['explanation']=='' and args['observation'] is None
+    d=validate_decision(s,args)
+    assert d.question_id==q['id']=='project-contribution'
+    # F07Z-279: since 5b14c1c the blueprint omits empty model fields; the contract defaults them.
+    # Assert the normalised decision (not a mutated input dict) and that the blueprint stays slim.
+    assert d.question_text==d.explanation=='' and d.observation is None
+    assert {'question_text','explanation','observation'}.isdisjoint(args)
     for focus in t['project_focuses']:
         assert validate_decision(s,{**args,'project_focus':focus}).project_focus==focus
 

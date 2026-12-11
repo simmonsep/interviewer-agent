@@ -101,6 +101,21 @@ def test_a_generated_question_is_allowed_when_it_is_the_best_for_another_gap():
     validate_decision(s, ask('gen'))
 
 
+def test_jd_fallback_cannot_reintroduce_an_unmatched_private_base():
+    unrelated = topic('Echo service', 'How do you echo HTTP headers?')
+    unrelated['bank_item'] = {'origin': 'private'}
+    s = scope(extra={'unrelated': unrelated}, coverage=[
+        {'id': 'r1', 'quote': 'Audio echo cancellation', 'candidates': {}, 'adjacent': {}},
+    ])
+    s['pack']['topics'].pop('gen')
+    s['pack']['topic_order'].remove('gen')
+    s['pack']['topic_order'].insert(0, 'unrelated')
+    assert 'unrelated' not in opening_candidate_ids(s)
+    with pytest.raises(ValueError, match='source_question_not_matched_to_jd'):
+        validate_decision(s, ask('unrelated'))
+    validate_decision(s, ask('role'))
+
+
 def test_scripted_decision_publishes_the_sourced_candidate_before_the_original():
     from interview_agent.interviews.agent import ScriptedInterviewer
 
@@ -126,6 +141,20 @@ def test_wiki_inherits_source_rank_and_the_published_payload_keeps_provenance():
     assert payload['source'] == 'public_experience'
     assert payload['has_reference'] is False
     assert payload['experience_reference']['id'] == 'e1'
+
+
+def test_published_wiki_retains_its_identity_when_quick_view_also_shows_a_public_citation():
+    from interview_agent.interviews.context import compile_interview_context
+
+    stored = topic('LangGraph 断点恢复', '如何恢复已保存的节点状态？', generated=True, source='wiki')
+    stored['experience_reference'] = {'id': 'archive'}
+    s = scope(extra={'wiki': stored})
+    s['pack']['topic_order'].insert(0, 'wiki')
+    s['jd_coverage'][0]['candidates']['wiki'] = 'wiki'
+    view = compile_interview_context(s)
+    candidate = next(row for row in view['generated_candidates'] if row['id'] == 'wiki')
+    assert candidate['source'] == 'wiki'
+    assert candidate['has_wiki'] and candidate['has_experience_reference']
 
 
 def test_no_jd_keeps_the_old_private_bank_fallback():

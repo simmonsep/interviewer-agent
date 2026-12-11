@@ -95,14 +95,20 @@ export function StrategiesSection(){
 
  return <section className="d-set-group" data-testid="strategies-section">
   <h2>追问策略</h2>
-  <p className="hint">策略卡说明"怎么追问项目"，不是题目、没有答案。导入后由服务端在项目题前给出一条建议，
-   模型可以采纳或跳过；本场会冻结它用的版本。</p>
-  <div className="d-set-actions">
-   <label className="secondary" style={{cursor:'pointer'}}>
-    选择策略 JSON
-    <input type="file" accept="application/json,.json" hidden disabled={busy}
-      onChange={event=>void choose(event)} data-testid="strategies-input"/>
-   </label>
+  <p className="hint">策略卡说明“怎么追问项目”，不是题目也没有答案；开场时会冻结所使用的版本。</p>
+  <div className="d-sub-box d-sub-import">
+   <div className="d-card-head">
+    <h3>导入追问策略</h3>
+    <span className="tag">JSON 声明</span>
+   </div>
+   <p className="fine-print">选择符合 schema_version = 1 的策略 JSON 文件导入，确认后可按角色启用。</p>
+   <div className="d-set-actions">
+    <label className="secondary" style={{cursor:'pointer'}}>
+     选择策略 JSON
+     <input type="file" accept="application/json,.json" hidden disabled={busy}
+       onChange={event=>void choose(event)} data-testid="strategies-input"/>
+    </label>
+   </div>
   </div>
 
   {preview&&<div className="d-card" data-testid="strategies-preview">

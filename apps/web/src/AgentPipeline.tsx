@@ -25,6 +25,8 @@ interface PlanView{version:string;role:string;mode:string;profile?:'quick'|'full
  target:{kind:string;title?:string;direction?:string};draft:{id:string;version:number;fact_count:number}|null;
  selection:{snapshot_id:string;carried_from_version:number|null}|null;
  generated_question_count?:number;
+ /** F07Z-268: `degraded` means the JD was usable but no new question survived validation. */
+ generation_status?:'generated'|'degraded'|'not_needed'|'not_attempted';
  wiki_question_count?:number;
  wiki_draft_count?:number;
  experience_search_status?:string;
@@ -32,7 +34,7 @@ interface PlanView{version:string;role:string;mode:string;profile?:'quick'|'full
  experience_selection?:{label:string;selected_questions:number;total_questions:number;scope?:'prefer'|'only';banks:{bank_id:string;version:number}[]};
  saved_experience_candidates?:{id:string;title:string}[];
  selected_bank_count?:number;
- jd_coverage?:{planned_sources:string[]}[];
+ jd_coverage?:{planned_sources:string[];importance?:'core'|'standard'|'optional'}[];
  preferred_topics?:string[];
  unmatched_preferences?:string[];
  public_reference_count?:number;
@@ -129,13 +131,17 @@ function planText(plan:PlanView):string{
  }
  if(plan.wiki_question_count)sources.push(`复用 Wiki ${plan.wiki_question_count} 道题`);
  if(plan.generated_question_count)sources.push(`按岗位生成 ${plan.generated_question_count} 道题`);
+ // Honest surface: a job-description plan with zero new questions is not the same as "no JD".
+ if(!plan.generated_question_count&&plan.generation_status==='degraded')sources.push('本场未补充出新题，主要使用已有题源');
  if(plan.experience_question_count)sources.push(`${plan.experience_question_count} 道题参考公开面经`);
  if(plan.wiki_draft_count)sources.push(`已保存 ${plan.wiki_draft_count} 条待审 Wiki 草稿`);
  if(plan.experience_search_status==='missing_credentials')sources.push('未配置面经搜索 Key');
  if(!sources.length&&plan.generated_question_count===0)sources.push('使用已有题源');
  if(plan.jd_coverage?.length){
-  const matched=plan.jd_coverage.filter(item=>item.planned_sources.length).length;
-  sources.push(`已匹配 ${matched}/${plan.jd_coverage.length} 个岗位考点`);
+  const coverage=plan.jd_coverage;
+  const count=(rows:typeof coverage)=>rows.filter(item=>item.planned_sources.length>0).length;
+  const core=coverage.filter(item=>item.importance==='core');
+  sources.push(`有候选 · 核心 ${count(core)}/${core.length} 项 · 全部 ${count(coverage)}/${coverage.length} 项`);
  }
  const source=sources.length?` · ${sources.join(' · ')}`:'';
  const referenceCount=plan.public_reference_count??0;
@@ -513,84 +519,168 @@ export function AgentPipeline({goal,hasJobDescription,onOpenPane,next,nextDisabl
   </ol>;
  const unmatched=prep?.plan?.unmatched_preferences??[];
  const matched=(prep?.plan?.preferred_topics??[]).filter(topic=>!unmatched.includes(topic));
- return <section className="card d-card d-pipeline" data-testid="agent-pipeline" aria-label="一键准备简历与模拟面试">
+ const hasPendingPlan=Boolean(prep&&prep.plan);
+ return <section className={`card d-card d-pipeline is-hero${hasPendingPlan?' has-pending-plan':''}`} data-testid="agent-pipeline" aria-label="一键准备简历与模拟面试">
   <div className="d-card-head d-pipeline-head">
-   <div><h2>下一步</h2>
-    {requestedRole
-     ? <p className="d-pipeline-lede" id="pipeline-role-label">选择本场训练的题目方向</p>
-     : next&&goal
-     ? <p className="d-pipeline-lede">{next.label}</p>
-     : <p className="d-pipeline-lede">准备简历与模拟面试</p>}
+   <div>
+    <div className="d-hero-kicker">
+     <span className="d-hero-eyebrow">{hasPendingPlan?'本轮核心决策':'下一步核心行动'}</span>
+     {prep&&<span className="tag warn d-pulse-tag"><i className="d-pulse-dot" aria-hidden="true"/>待确认开场</span>}
+    </div>
+    <h2 className="d-hero-title">{requestedRole?'选择题目方向':next&&goal?next.label:'准备简历与模拟面试'}</h2>
     {!requestedRole&&next&&goal&&<p className="d-pipeline-why">{next.description}</p>}
-    <span className="eyebrow">一次准备 · 简历 + 面试 + 汇总</span></div>
+   </div>
    {requestedRole?<div className="d-pipeline-cta" role="group" aria-labelledby="pipeline-role-label" data-testid="pipeline-role-choice">
     {(Object.keys(ROLE_LABEL) as TrainingRole[]).map(role=><button key={role} type="button" className="secondary"
      disabled={busy||Boolean(prep)||hasActiveInterview}
      onClick={()=>void quickPrepare({...requestedRole.options,role})}>{ROLE_LABEL[role]}</button>)}
     <button type="button" className="text-button" onClick={()=>setRoleRequest(null)}>取消准备</button>
-   </div>:<div className="d-pipeline-cta">
+   </div>:!hasPendingPlan&&<div className="d-pipeline-cta">
     {next&&goal
      ? <button type="button" className="primary" data-testid="workbench-next-action" data-workbench-primary-action
         disabled={busy||nextDisabled} onClick={onNext}>{next.label}</button>
      : <button type="button" className="primary" data-testid="pipeline-run" data-workbench-primary-action={goal?true:undefined}
         disabled={!goal||busy} onClick={()=>void run()}>{busy?'正在推进…':'开始准备'}</button>}
-    {next&&goal&&<button type="button" className="text-button d-pipeline-run-alt" data-testid="pipeline-run"
-      disabled={busy||nextDisabled} onClick={()=>void run()}>{busy?'正在推进…':'一次做完：简历 + 面试'}</button>}
-    {goal&&<button type="button" className="secondary d-pipeline-quick" data-testid="pipeline-quick-prep"
+    {goal&&<>
+     <button type="button" className="secondary d-pipeline-quick" data-testid="pipeline-quick-prep"
       disabled={preparationDisabled}
-      onClick={()=>void quickPrepare()}>按当前 JD 直接准备{nextUseResume===false?'（不用简历）':''}</button>}
-    {goal&&<button type="button" className="secondary d-pipeline-full" data-testid="pipeline-full-sim"
+      onClick={()=>void quickPrepare()}>按当前 JD 直接准备{nextUseResume===false?'（不用简历）':''}</button>
+     <button type="button" className="secondary d-pipeline-full" data-testid="pipeline-full-sim"
       disabled={preparationDisabled}
-      onClick={()=>void quickPrepare({profile:'full'})}>{hasJobDescription?'按 JD 完整模拟':'完整模拟'}（约 45 分钟，10–12 题）</button>}
+      onClick={()=>void quickPrepare({profile:'full'})}>{hasJobDescription?'按 JD 完整模拟':'完整模拟'}（约 45 分钟，10–12 题）</button>
+     {next&&<button type="button" className="text-button d-pipeline-run-alt" data-testid="pipeline-run"
+       disabled={busy||nextDisabled} onClick={()=>void run()}>{busy?'正在推进…':'一次做完：简历 + 面试'}</button>}
+    </>}
    </div>}
   </div>
   {!goal&&<p className="muted">先创建求职目标，下面两步才会绑定到本机记录。</p>}
-  {goal&&hasJobDescription&&!preparationDisabled&&<details className="d-pipeline-more">
-   <summary>自选训练重点（可选）</summary>
-   <label className="d-pipeline-focus">完整模拟优先练习
-    <input value={focusText} maxLength={250} placeholder="如 FastAPI、React、数据库"
-     aria-describedby="pipeline-focus-hint" onChange={event=>setFocusInput({goalId:goal.id,text:event.target.value})}/>
-   </label>
-   <p className="fine-print" id="pipeline-focus-hint">最多 6 项，用逗号或顿号分隔。留空按 JD 综合出题。</p>
-  </details>}
   {error&&<p role="alert" className="error" data-testid="pipeline-error">{error}</p>}
-  {prep&&<div className="d-prep-plan" data-testid="pipeline-plan">
-   <h4>本次训练计划 · 待你确认</h4>
-   <p data-testid="pipeline-plan-text">{planText(prep.plan!)}</p>
-   {Boolean(matched.length||unmatched.length)&&<div className="fine-print" data-testid="pipeline-plan-focus">
-    {matched.length>0&&<p>本场重点：{matched.join('、')}</p>}
-    {unmatched.length>0&&<p>未匹配到 JD：{unmatched.join('、')}</p>}
-   </div>}
-   <p className="fine-print">确认后只创建一场面试；驳回或让它过期都不会创建面试。
-    计划的指纹 <code data-testid="pipeline-plan-sha">{prep.plan_sha256?.slice(0,12)}</code> 用来保证你确认的就是这一版。</p>
-   <p className="fine-print" data-testid="pipeline-memory">本次准备可用的跨场证据：{(prep.frozen_memory??[]).length} 条{(prep.frozen_memory??[]).length>0?`（${(prep.frozen_memory??[]).map(item=>item.topic_id).join("、")}）`:""}。</p>
-    <p className="fine-print" data-testid="pipeline-bank-source">
-     {prep.plan?.selected_bank_count
-      ?`题源包括角色默认题源和本次指定的 ${prep.plan.selected_bank_count} 个题库。`
-      :'角色默认题源可用于补充本场题目。'}
-    </p>
-    {prep.plan?.selection?.carried_from_version!=null&&<p className="fine-print" data-testid="pipeline-carried">
-     沿用上一版选岗与绑定简历（来自目标版本 {prep.plan.selection.carried_from_version}）。
-     <button type="button" className="text-button" data-testid="pipeline-reselect" disabled={busy}
-      onClick={()=>void reselect()}>重新选岗</button></p>}
-    {prep.use_resume===false&&<p className="fine-print" data-testid="pipeline-no-resume">本场按你的选择不使用简历。</p>}
-   <div className="d-pipeline-links">
-     {(!next||ownPlan)&&<button type="button" className={next?'secondary':'primary'} data-testid="pipeline-confirm" disabled={busy}
-      onClick={()=>void decide('approve')}>确认并开场</button>}
-    <button type="button" className="text-button" data-testid="pipeline-reject" disabled={busy}
-     onClick={()=>void decide('reject')}>这次不开场</button>
-   </div>
-  </div>}
+  {prep&&prep.plan&&(()=>{
+   const plan=prep.plan;
+   const cov=plan.jd_coverage??[];
+   const coreCov=cov.filter(item=>item.importance==='core');
+   const coreReady=coreCov.filter(item=>item.planned_sources.length>0).length;
+   const corePct=coreCov.length>0?Math.round((coreReady/coreCov.length)*100):100;
+   const jdCount=plan.generated_question_count??0;
+   const wikiCount=plan.wiki_question_count??0;
+   const expCount=(plan.experience_question_count??0)+(plan.experience_selection?.selected_questions??0);
+   const bankCount=Math.max(0,plan.max_questions-jdCount-wikiCount-expCount);
+   const compTotal=Math.max(1,jdCount+wikiCount+expCount+bankCount);
+   const focusTopics=matched.length>0?matched:(prep.preferred_topics??[]);
+   const memoryItems=prep.frozen_memory??[];
+   return <div className="d-prep-plan" data-testid="pipeline-plan">
+    <div className="d-confirm-banner">
+     <span>训练计划已冻结 · 确认前不会创建面试</span>
+     <code className="d-mono" data-testid="pipeline-plan-sha">#{prep.plan_sha256?.slice(0,12)}</code>
+    </div>
+    <div className="d-confirm-body">
+     <div className="d-plan-title-row">
+      <h4>{plan.profile==='full'?'完整模拟面试计划':'快速模拟面试计划'}</h4>
+      <span className={`tag ${prep.mode==='coaching'?'coach':'brand'}`}>{prep.mode==='coaching'?'陪练反馈':'实战评估'}</span>
+     </div>
+     <div className="d-plan-grid tabular">
+      <div className="d-plan-cell is-accent">
+       <div className="d-plan-cell-label">题目规模</div>
+       <div className="d-plan-metric"><strong>{plan.max_questions}</strong><span>题</span></div>
+       <div className="d-plan-cell-sub">预计 {Math.round(plan.duration_seconds/60)} 分钟</div>
+      </div>
+      <div className="d-plan-cell">
+       <div className="d-plan-cell-label">JD 核心考点</div>
+       <div className="d-plan-metric"><strong>{coreCov.length>0?`${coreReady}/${coreCov.length}`:'已匹配'}</strong>{coreCov.length>0&&<span>项</span>}</div>
+       {coreCov.length>0
+        ?<div className="d-mini-meter" aria-hidden="true"><span style={{width:`${corePct}%`}}/></div>
+        :<div className="d-plan-cell-sub">按角色题源覆盖</div>}
+      </div>
+      <div className="d-plan-cell">
+       <div className="d-plan-cell-label">简历与证据</div>
+       <div className="d-plan-metric"><strong>{plan.draft?`v${plan.draft.version}`:prep.use_resume===false?'无':'默认'}</strong><span>{plan.draft?'简历':'模式'}</span></div>
+       <div className="d-plan-cell-sub">{memoryItems.length} 条跨场追问依据</div>
+      </div>
+     </div>
+     {(focusTopics.length>0||memoryItems.length>0)&&<div className="d-focus-strip" aria-label="本场核心考点与薄弱追问">
+      <span className="d-focus-strip-label">本场重点考什么</span>
+      <div className="d-focus-chips">
+       {focusTopics.slice(0,4).map(topic=><span key={topic} className="d-focus-chip is-topic">✦ {topic}</span>)}
+       {memoryItems.slice(0,2).map(item=><span key={item.id} className="d-focus-chip is-memory" title={`${item.label}：${item.summary}`}>↺ {item.summary}</span>)}
+      </div>
+     </div>}
+     <div className="d-comp-block">
+      <div className="d-comp-bar" aria-label="题源透明构成">
+       {jdCount>0&&<div className="d-comp-seg-jd" style={{width:`${(jdCount/compTotal)*100}%`}} title={`按岗位生成 ${jdCount} 题`}/>}
+       {wikiCount>0&&<div className="d-comp-seg-wiki" style={{width:`${(wikiCount/compTotal)*100}%`}} title={`面试 Wiki ${wikiCount} 题`}/>}
+       {expCount>0&&<div className="d-comp-seg-exp" style={{width:`${(expCount/compTotal)*100}%`}} title={`公开面经 ${expCount} 题`}/>}
+       {bankCount>0&&<div className="d-comp-seg-bank" style={{width:`${(bankCount/compTotal)*100}%`}} title={`题库/基础题源 ${bankCount} 题`}/>}
+      </div>
+      <div className="d-comp-legend tabular">
+       {jdCount>0&&<span><i className="d-legend-dot d-comp-seg-jd"/>按岗位生成 {jdCount}</span>}
+       {wikiCount>0&&<span><i className="d-legend-dot d-comp-seg-wiki"/>面试 Wiki {wikiCount}</span>}
+       {expCount>0&&<span><i className="d-legend-dot d-comp-seg-exp"/>面经候选 {expCount}</span>}
+       {bankCount>0&&<span><i className="d-legend-dot d-comp-seg-bank"/>已有题源 {bankCount}</span>}
+      </div>
+     </div>
+     {plan.selection?.carried_from_version!=null&&<p className="fine-print" data-testid="pipeline-carried">
+      沿用上一版选岗与绑定简历（来自目标版本 {plan.selection.carried_from_version}）。
+      <button type="button" className="text-button" data-testid="pipeline-reselect" disabled={busy}
+       onClick={()=>void reselect()}>重新选岗</button></p>}
+     {prep.use_resume===false&&<p className="fine-print" data-testid="pipeline-no-resume">本场按你的选择不使用简历。</p>}
+     <div className="d-decision-bar">
+      <button type="button" className="secondary" data-testid="pipeline-reject" disabled={busy}
+       onClick={()=>void decide('reject')}>这次不开场</button>
+      <div className="d-decision-primary">
+       {next&&goal&&!ownPlan
+        ?<button type="button" className="primary d-hero-cta" data-testid="workbench-next-action" data-workbench-primary-action
+          disabled={busy||nextDisabled} onClick={onNext}>确认计划并{next.label}<span aria-hidden="true">→</span></button>
+        :<button type="button" className="primary d-hero-cta" data-testid="pipeline-confirm" disabled={busy}
+          onClick={()=>void decide('approve')}>确认并开场<span aria-hidden="true">→</span></button>}
+      </div>
+     </div>
+     <details className="d-plan-details">
+      <summary>查看计划明细与跨场证据</summary>
+      <p className="fine-print" data-testid="pipeline-plan-text">{planText(plan)}</p>
+      {Boolean(matched.length||unmatched.length)&&<div className="fine-print" data-testid="pipeline-plan-focus">
+       {matched.length>0&&<p>本场重点：{matched.join('、')}</p>}
+       {unmatched.length>0&&<p>未匹配到 JD：{unmatched.join('、')}</p>}
+      </div>}
+      <p className="fine-print" data-testid="pipeline-memory">本次准备可用的跨场证据：{memoryItems.length} 条{memoryItems.length>0?`（${memoryItems.map(item=>item.topic_id).join("、")}）`:""}。</p>
+      <p className="fine-print" data-testid="pipeline-bank-source">
+       {plan.selected_bank_count
+        ?`题源包括角色默认题源和本次指定的 ${plan.selected_bank_count} 个题库。`
+        :'角色默认题源可用于补充本场题目。'}
+      </p>
+     </details>
+    </div>
+   </div>;
+  })()}
   {resumableSessionId&&<div className="d-pipeline-noresume" data-testid="pipeline-recovered-session">
    <p className="fine-print">本目标的训练计划已经确认，面试场次 {resumableSessionId.slice(0,8)} 已创建；
     直接打开会回到那一场，不会重复开场。</p>
    {onOpenSession&&<button type="button" className="secondary" data-testid="pipeline-open-recovered"
     onClick={()=>onOpenSession(resumableSessionId)}>打开这场面试</button>}
   </div>}
-  {next&&goal
-   ?<details className="d-pipeline-more" data-testid="pipeline-more">
-     <summary>一次做完会做什么：简历初稿 + 模拟面试</summary>{steps}</details>
-   :steps}
+  {goal&&!requestedRole&&(prep||(hasJobDescription&&!preparationDisabled))&&<details className="d-pipeline-more" data-testid="pipeline-more">
+   <summary>{prep?'切换其他开场方式与流程说明':'自选训练重点与流程说明'}</summary>
+   {prep&&<div className="d-pipeline-cta" style={{marginBottom:'10px'}}>
+    {next&&<button type="button" className="text-button d-pipeline-run-alt" data-testid="pipeline-run"
+      disabled={busy||nextDisabled} onClick={()=>void run()}>{busy?'正在推进…':'一次做完：简历 + 面试'}</button>}
+    <button type="button" className="secondary d-pipeline-quick" data-testid="pipeline-quick-prep"
+     disabled={preparationDisabled}
+     onClick={()=>void quickPrepare()}>按当前 JD 直接准备{nextUseResume===false?'（不用简历）':''}</button>
+    <button type="button" className="secondary d-pipeline-full" data-testid="pipeline-full-sim"
+     disabled={preparationDisabled}
+     onClick={()=>void quickPrepare({profile:'full'})}>{hasJobDescription?'按 JD 完整模拟':'完整模拟'}（约 45 分钟，10–12 题）</button>
+   </div>}
+   {hasJobDescription&&!preparationDisabled&&<div style={{marginBottom:'10px'}}>
+    <label className="d-pipeline-focus">完整模拟优先练习
+     <input value={focusText} maxLength={250} placeholder="如 FastAPI、React、数据库"
+      aria-describedby="pipeline-focus-hint" onChange={event=>setFocusInput({goalId:goal.id,text:event.target.value})}/>
+    </label>
+    <p className="fine-print" id="pipeline-focus-hint">最多 6 项，用逗号或顿号分隔。留空按 JD 综合出题。</p>
+   </div>}
+   {steps}
+  </details>}
+  {!prep&&next&&goal&&!(hasJobDescription&&!preparationDisabled)&&<details className="d-pipeline-more" data-testid="pipeline-more">
+   <summary>一次做完会做什么：简历初稿 + 模拟面试</summary>{steps}</details>}
+  {(!next||!goal)&&steps}
   {offerNoResume&&phase.interview!=='done'&&<div className="d-pipeline-noresume" data-testid="pipeline-no-resume">
    <p className="fine-print">这次没有生成可确认的计划。要不要不带简历直接开一场？这一步由你决定，不会自动开场。</p>
    <button type="button" className="text-button" data-testid="pipeline-open-no-resume" disabled={busy}

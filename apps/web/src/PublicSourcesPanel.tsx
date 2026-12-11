@@ -9,6 +9,9 @@ interface PublicSource {
   topic_key: string;
   fetched_at: string;
   withdrawn: boolean;
+  catalog_id?: string;
+  catalog_url?: string;
+  read_url?: string;
 }
 
 interface WikiDraft {id: string; version: number; status: string}
@@ -89,6 +92,11 @@ export function PublicSourcesPanel({onAuthLost}: {onAuthLost: () => void}) {
     <ul>{items.map(source => <li key={source.id} style={{marginBottom: 12}}>
       <div><strong>{source.title || source.url}</strong></div>
       <div className="muted" style={{wordBreak: 'break-all'}}>{source.url}</div>
+      {source.catalog_url&&<div className="fine-print" style={{wordBreak: 'break-all'}}>
+        面栈目录 · <a href={source.catalog_url} target="_blank" rel="noopener noreferrer">聚合页</a>
+        {source.read_url&&<> · <a href={source.read_url} target="_blank" rel="noopener noreferrer">读取的游客题块</a></>}
+        {' '}· 片段按候选人自述处理
+      </div>}
       <p style={{whiteSpace: 'pre-wrap'}}>{source.excerpt}</p>
       <button type="button" className="text-button" disabled={busy === source.id}
         onClick={() => void withdraw(source.id)}>撤回</button>

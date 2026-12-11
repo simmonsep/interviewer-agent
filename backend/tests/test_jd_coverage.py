@@ -14,10 +14,26 @@ def test_selected_job_projection_keeps_both_sections_and_original_quotes():
         'responsibilities': duties, 'requirements': qualifications,
     })
     clauses = requirements(text, {})
-    assert len(text) == JD_INPUT_CHAR_LIMIT and truncated
+    assert len(text) <= JD_INPUT_CHAR_LIMIT and len(text) >= JD_INPUT_CHAR_LIMIT - 20 and truncated
+    assert text.endswith('。')  # F07Z-276: never end inside a sentence
     assert clauses[0]['section'] == 'responsibility' and 'React' in clauses[0]['quote']
     assert any(item['section'] == 'required' and 'PostgreSQL' in item['quote'] for item in clauses)
     assert all(text[item['start']:item['end']] == item['quote'] for item in clauses)
+
+
+def test_duty_truncation_stops_at_a_complete_duty_line():
+    """F07Z-276: Crexi's r8 was cut to "...helps convert successful prototypes "."""
+    duties = '\n'.join(f'Duty {index} ships a complete capability.' for index in range(300))
+    requirements = 'Five years of production Python experience.'
+    text, truncated = job_description({'requirements': 'legacy'}, {
+        'responsibilities': duties, 'requirements': requirements,
+    })
+    assert truncated and len(text) <= JD_INPUT_CHAR_LIMIT
+    assert requirements in text
+    duty_block = text.split('\n任职要求\n')[0].split('\n', 1)[1]
+    duties_kept = duty_block.split('\n')
+    assert duties_kept and all(line.endswith('.') for line in duties_kept)
+    assert duties_kept[-1].startswith('Duty ') and duties_kept[-1].endswith('capability.')
 
 
 def test_multiple_preferences_reorder_equal_priority_without_replacing_core_topics():
@@ -108,6 +124,19 @@ def test_planning_preview_is_bounded_without_truncating_the_coverage_table():
     assert '数据核对' in planning_requirements(longer[:1])[0]['quote']
 
 
+def test_employer_expectations_and_bonus_headings_gate_planning():
+    jd = ('What you will do:\n- Develop MCP servers and clients.\n'
+          'What we expect from you:\n- Proficiency in Python.\n'
+          'Will be a plus:\n- Experience with AI evaluation and observability tools.')
+    rows = requirements(jd, {})
+    assert [(row['section'], row['importance']) for row in rows] == [
+        ('responsibility', 'core'), ('required', 'core'), ('preferred', 'optional'),
+    ]
+    planner = planning_requirements(rows)
+    assert [row['must_cover'] for row in planner] == [True, True, False]
+    assert all(jd[row['start']:row['end']] == row['quote'] for row in rows)
+
+
 def test_generated_questions_can_anchor_the_tool_and_framework_clauses():
     """F07Z-193 review: both reviews found these two JD directions completely uncovered."""
     text = ("What You'll Do\n"
@@ -193,3 +222,35 @@ def test_an_id_disambiguates_a_repeated_quote_only_when_the_frozen_row_supports_
     assert [row['id'] for row in include_generated(rows, matching, 'user_jd') if row['candidates']] == [rows[0]['id']]
     assert wrong[0]['target_requirement_id'] == ''
     assert not any(row['candidates'] for row in include_generated(rows, wrong, 'user_jd'))
+
+
+def test_a_list_lead_in_does_not_become_a_core_requirement():
+    """F07Z-276: "A typical day may include:" was r1/core and inflated must_cover."""
+    text = ('岗位职责\nA typical day may include:\n'
+            'Design and implement multi-step agentic workflows with LangGraph.\n'
+            '任职要求\nExperience with retrieval pipelines and embeddings.')
+    rows = requirements(text, {})
+    assert [row['quote'] for row in rows] == [
+        'Design and implement multi-step agentic workflows with LangGraph.',
+        'Experience with retrieval pipelines and embeddings.',
+    ]
+    assert [row['importance'] for row in rows] == ['core', 'core']
+    assert all(text[row['start']:row['end']] == row['quote'] for row in rows)
+
+
+def test_a_comma_inside_parentheses_keeps_one_requirement_together():
+    """F07Z-276: the parenthetical list was split into r16/r17 and lost "is a plus"."""
+    text = ('任职要求\nComfortable operating in ambiguity; experience designing LLM evaluation '
+            'pipelines (offline evals, production monitoring, human-in-the-loop annotation) is a plus.')
+    rows = requirements(text, {})
+    assert len(rows) == 2
+    assert rows[0]['quote'] == 'Comfortable operating in ambiguity'
+    assert rows[1]['quote'] == ('experience designing LLM evaluation pipelines (offline evals, '
+                                'production monitoring, human-in-the-loop annotation) is a plus.')
+    assert rows[1]['importance'] == 'optional'
+    assert all(text[row['start']:row['end']] == row['quote'] for row in rows)
+
+
+def test_a_colon_heading_with_content_on_the_same_line_is_still_split():
+    rows = requirements('任职要求：熟悉 SSE 与 Pydantic；了解 Terraform。', {})
+    assert [row['quote'] for row in rows] == ['熟悉 SSE 与 Pydantic', '了解 Terraform']

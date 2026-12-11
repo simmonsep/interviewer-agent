@@ -168,6 +168,46 @@ def test_a_legal_tool_call_runs_and_its_result_reaches_the_model():
     assert results and 'java-concurrency' in results[0].content
 
 
+def test_reference_revoked_after_exposure_is_rejected_and_hidden_next_round():
+    events, bindings, requests = [], [], []
+    enabled = {'value': True}
+
+    class Tracer:
+        def record(self, event, **fields):
+            events.append((event, fields))
+
+    class Model(RecordingModel):
+        def bind_tools(self, tools, **kwargs):
+            bindings.append({tool.name for tool in tools})
+            return self
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            enabled['value'] = False
+            return super()._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+
+    import httpx
+
+    def upstream(request):
+        requests.append(request)
+        raise AssertionError('revoked tool must not reach the connector')
+
+    model = Model(responses=[AIMessage(content='', tool_calls=[
+        {'name': 'lookup_official_reference', 'args': {'topic_id': 'langchain-structured-output'}, 'id': 'late'}]),
+        AIMessage(content='{"rationale":"finish"}')])
+    agent, guard = build_planner(
+        model, {**scope(), 'memory': [], 'question_basis': {'text': 'Backend services', 'existing_questions': []}},
+        reference_lookup=PreparationReference(lambda: enabled['value'], transport=httpx.MockTransport(upstream)),
+        middleware=PlanningGuard(tracer=Tracer()), structured=False,
+    )
+    asyncio.run(agent.ainvoke({'messages': [HumanMessage(content='plan')]}))
+    assert 'lookup_official_reference' in bindings[0] and 'lookup_official_reference' not in bindings[1]
+    assert 'read_relevant_memory' not in bindings[0]
+    assert requests == []
+    assert guard.rejections == [{'tool': 'lookup_official_reference', 'code': 'reference_disabled'}]
+    assert any(event == 'planner.tool_execution' and fields['tool_status'] == 'rejected'
+               for event, fields in events)
+
+
 def test_the_planner_is_built_with_the_typed_schema_and_our_guard():
     model = RecordingModel(responses=[AIMessage(content='计划完成。')])
     agent, guard = build_planner(model, scope())

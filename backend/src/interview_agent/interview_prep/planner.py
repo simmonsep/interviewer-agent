@@ -9,15 +9,16 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage
 
+from interview_agent import observability
 from interview_agent.billing.config import load_key
 from interview_agent.billing.ledger import BillingUnavailable
 from interview_agent.runtime.deepseek import BudgetedTransport, DeepSeekProvider
 
 from .billing import MAX_PREPARATION_REQUESTS, PreparationLedger
 from .planning import (PLANNER_VERSION, SYSTEM_PROMPT, PlanningGuard, build_planner,
-                       normalize_plan)
+                       normalize_plan, opening_message)
 
 
 class PlanningFailed(Exception):
@@ -53,11 +54,17 @@ def _plan_object(text):
 
 
 def _extract(state, guard):
-    """Prefer the framework's structured response; fall back to a JSON object in the last text."""
+    """Prefer the framework's structured response; fall back to a JSON object in the last reply.
+
+    Only assistant messages may carry the plan. Scanning every message let a JSON *tool result*
+    (the scope payload) pass as the plan when the final reply was prose (F07Z-268).
+    """
     value = state.get("structured_response")
     if value is not None:
         return value
     for message in reversed(state.get("messages") or []):
+        if not isinstance(message, AIMessage):
+            continue
         parsed = _plan_object(getattr(message, "content", None))
         if parsed is not None:
             return parsed
@@ -77,11 +84,13 @@ def _invalid_fields(error):
 
 class LivePlanner:
     def __init__(self, pool, repository, claim, policy, authorization, credentials,
-                 *, inner_factory=None, tracer=None, reference_lookup=None, experience_lookup=None):
+                 *, inner_factory=None, tracer=None, reference_lookup=None, experience_lookup=None,
+                 mcp_frozen_evidence=False):
         self.pool, self.repository, self.claim = pool, repository, claim
         self.policy, self.authorization, self.credentials = policy, authorization, credentials
         self.inner_factory, self.tracer = inner_factory, tracer
         self.reference_lookup = reference_lookup
+        self.mcp_frozen_evidence = mcp_frozen_evidence
         self.experience_lookup = experience_lookup
         self.provider = None
 
@@ -104,6 +113,7 @@ class LivePlanner:
 
         from .mcp_client import McpCatalogClient, McpCatalogError
 
+        tracer = self.tracer if self.tracer is not None else observability.current()
         key = self._key()
         ledger = PreparationLedger(self.pool, self.policy, self.authorization, self.repository)
         transport = BudgetedTransport(self.inner_factory() if self.inner_factory
@@ -117,15 +127,15 @@ class LivePlanner:
         experiences = None
         try:
             if catalog is not None:
-                try:
-                    await catalog.__aenter__()
-                    # Preflight: validate the catalog payload here, before the first paid
-                    # request. A wrong version, bad schema or broken response then costs
-                    # 0 model calls instead of burning the turn budget and failing after.
-                    await catalog.list_topics()
-                except McpCatalogError as error:
-                    raise PlanningFailed('mcp_catalog_unavailable',
-                                         {'mcp_code': error.code}) from None
+                with tracer.span('planner.mcp_preflight', stage='planning') as preflight:
+                    try:
+                        await catalog.__aenter__()
+                        # Verify the catalog before the first paid request.
+                        await catalog.list_topics()
+                    except McpCatalogError as error:
+                        preflight.fail(error.code)
+                        raise PlanningFailed('mcp_catalog_unavailable',
+                                             {'mcp_code': error.code}) from None
             # `structured=False`: this endpoint rejects the `response_format` field (HTTP 400).
             # `max_model_calls` is the same fuse the ledger enforces, so the last permitted
             # request is forced to answer instead of being refused (S03c3).
@@ -148,12 +158,25 @@ class LivePlanner:
                 return await experiences.lookup(scope, lambda: self.repository.admit_experience_search(self.claim),
                                                 max_chars=max_chars)
 
+            frozen_evidence = None
+            if (self.mcp_frozen_evidence and catalog is not None and stored
+                    and not frozen.get('experience_search_required') and len(experiences.sources) > 1):
+                from .frozen_evidence import FrozenEvidence
+
+                async def source_current(source):
+                    return await self.repository.frozen_public_source_current(self.claim, source)
+
+                candidate_reader = FrozenEvidence(catalog, experiences, source_current, self.tracer)
+                if candidate_reader.sources:
+                    frozen_evidence = candidate_reader
             agent, guard = build_planner(
                 self.provider.model, frozen, structured=False,
-                middleware=PlanningGuard(max_model_calls=MAX_PREPARATION_REQUESTS),
+                middleware=PlanningGuard(max_model_calls=MAX_PREPARATION_REQUESTS, tracer=self.tracer),
                 catalog=catalog, reference_lookup=references,
-                read_experiences=read_experiences if experiences is not None else None)
-            state = await agent.ainvoke({"messages": [HumanMessage(content="按当前准备范围给出计划。")]})
+                read_experiences=read_experiences if experiences is not None and frozen_evidence is None else None,
+                frozen_evidence=frozen_evidence)
+            state = await agent.ainvoke({"messages": [opening_message(
+                frozen, references, getattr(guard, 'reference_topic', None), frozen_evidence)]})
             if guard.catalog_failures:
                 # The tool reported a stable MCP code; do not turn a broken catalog into a plan
                 # that silently lacks topics.
@@ -220,9 +243,12 @@ def plan_from(planner_result, frozen):
 
     references = getattr(planner_result, '_reference_lookup', None)
     experiences = getattr(planner_result, '_experience_lookup', None)
+    first_pass = getattr(planner_result, '_generation_diagnostics', None)
     planner_result = normalize_plan(
         planner_result, frozen,
         preserve_frozen_probes=getattr(planner_result, '_preserve_frozen_probes', False))
+    diagnostics = first_pass if first_pass is not None else getattr(
+        planner_result, '_generation_diagnostics', None)
     base = build_plan(frozen)
     generated = []
     reference_decision = planner_result.official_reference_decision
@@ -288,5 +314,10 @@ def plan_from(planner_result, frozen):
                 'experience_search_required': bool(frozen.get('experience_search_required'))}
                if frozen.get('stored_public_sources') else {}),
             **({'wiki_suggestion': wiki_suggestion} if wiki_suggestion else {}),
-            **({'generated_questions': generated, 'generated_question_count': len(generated)}
-               if frozen.get('question_basis') else {})}
+            **({'generated_questions': generated, 'generated_question_count': len(generated),
+                'generation_status': ('generated' if generated else
+                                      'degraded' if (diagnostics or {}).get('must_cover') else
+                                      'not_needed')}
+               if frozen.get('question_basis') else {}),
+            **({'generation_diagnostics': diagnostics}
+               if frozen.get('question_basis') and diagnostics else {})}
