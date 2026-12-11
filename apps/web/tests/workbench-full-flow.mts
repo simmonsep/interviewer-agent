@@ -79,11 +79,18 @@ try {
     await recordCreatedGoal(createdId);
     await page.keyboard.press('Escape');
     await expect(next).toHaveText('补充求职条件',{timeout:20_000});
+    // The direction field lives in the goal-edit form, which is closed after a goal is
+    // created (CareerPanel.tsx:406). The send includes its value as conditions
+    // (CareerPanel.tsx:386-404), so open the form and fill it before asking to research.
+    const directionField = page.getByRole('textbox',{name:'确认方向（可选）',exact:true});
+    if (!(await directionField.count())) await page.getByRole('button',{name:'调整条件'}).click();
+    await directionField.fill(direction);
+    // The clarify action opens the dialog and focuses the composer (CareerPanel
+    // focusAgentInput), so the step only asserts that state instead of clicking the
+    // top-bar trigger again (the backdrop would intercept it).
     await next.click();
-    // The dialog closed on send/Escape; reopening it puts the caret back in the composer.
-    await page.getByTestId('agent-bot-trigger').click();
+    await expect(page.getByRole('dialog',{name:'求职 Agent 会话助手'})).toBeVisible();
     await expect(omni).toBeFocused();
-    await page.getByRole('textbox',{name:'确认方向（可选）',exact:true}).fill(direction);
     await omni.fill(`方向确定为${direction}，先帮我看看公开岗位。`);
     // The goal already exists, so this send goes to POST /api/career-goals/{id}/messages.
     // No creation listener here: the goal is still the URL the page selects, not the response.
@@ -122,9 +129,14 @@ try {
     await next.click();
     const card = research.locator('.job-card').filter({has:page.getByRole('heading',{name:positionTitle,exact:true})}).first();
     await expect(card).toBeVisible();
+    // The select button and the acknowledgement checkbox live in the card body, which is
+    // only rendered when the card is expanded (JobResearchPanel isJobExpanded: the first
+    // card is open by default, others are not). Expand the target card if needed.
+    const choose = card.getByRole('button',{name:'选择该岗位'});
+    if(!(await choose.count())) await card.locator('.d-job-card-head').click();
     const acknowledge = card.getByRole('checkbox',{name:/我知悉/});
     if(await acknowledge.count()) await acknowledge.check();
-    await card.getByRole('button',{name:'选择该岗位'}).click();
+    await choose.click();
     await expect(page.getByTestId('selected-job-next')).toBeVisible();
     snapshotId = (await jobs()).selected.snapshot_id;
     assert.ok(snapshotId);
@@ -149,7 +161,8 @@ try {
     evidence.firstPreparation={status:firstPreparation.status()};
     assert.equal(firstPreparation.status(),202,await firstPreparation.text());
     await expect(page.getByTestId('pipeline-role-choice')).toHaveCount(0);
-    await expect(next).toHaveText('开始这场',{timeout:workTimeout});
+    // The confirm-stage CTA renders as 确认计划并开始这场 → when the next action is start.
+    await expect(next).toHaveText(/开始这场/,{timeout:workTimeout});
     const prepared = await api(goalPath+'/interview-preparations/current');
     assert.equal(prepared.plan.selection.snapshot_id,snapshotId);
     assert.equal(prepared.plan.draft.id,draftId);
@@ -257,10 +270,10 @@ try {
     const directPath = goals+direct.id;
     await expect.poll(async () => (await api(directPath)).status,{timeout:20_000}).toBe('WAITING_FOR_TOOL');
     await page.goto(base+'/?shell=desktop&goal='+direct.id);
-    await page.getByText('自选训练重点（可选）',{exact:true}).click();
+    await page.getByText(/自选训练重点/).first().click();
     await page.getByRole('textbox',{name:'完整模拟优先练习'}).fill('FastAPI、React、Go');
     await page.getByTestId('pipeline-full-sim').click();
-    await expect(next).toHaveText('开始这场',{timeout:25_000});
+    await expect(next).toHaveText(/开始这场/,{timeout:25_000});
     await expect(page.getByTestId('pipeline-plan-focus')).toContainText('未匹配到 JD：Go');
     const preview = await api(directPath+'/interview-preparations/current');
     assert.deepEqual(preview.plan.preferred_topics,['FastAPI','React','Go']);
