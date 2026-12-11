@@ -13,7 +13,7 @@ Interview Workbench 是本地运行的求职与技术面试练习应用。你可
 
 ## Windows x64 桌面预览
 
-安装包、SHA-256 和第三方声明随 [GitHub Release](https://github.com/simmonsep/interviewer-agent/releases/tag/v0.6.0) 发布。安装程序为当前用户安装，依赖 WebView2 和本机 PostgreSQL／Redis，使用外置配置。默认脚本模式可以免费体验业务流程。
+安装包、SHA-256 和第三方声明随 [GitHub Release](https://github.com/simmonsep/interviewer-agent/releases) 发布（本次预览为 `0.6.1`）。安装程序为当前用户安装，依赖 WebView2 和本机 PostgreSQL／Redis，使用外置配置。默认脚本模式可以免费体验业务流程。
 
 首次使用可在对应版本的源码目录按下方步骤初始化环境。安装版使用测试数据库配置，先初始化测试库的迁移和 LangGraph checkpoint，再将配置文件放到应用启动页显示的目录。
 
@@ -24,6 +24,37 @@ $py = ".\.venv\Scripts\python.exe"
 ```
 
 将 `.private/postgres/test.json` 复制为该目录下的 `api.json`，将 `.private/redis/test-worker.json` 复制为 `worker.json`。默认设置目录为 `%LOCALAPPDATA%\dev.simmonsep.interview.probe\settings`。若已有配置，请先核对地址和版本。安装版会启动自己的本地 API 和 Worker，使用默认端口 3100。
+
+### 升级到 0.6.1：先升级数据库
+
+`0.6.1` 的准备流程会读取 `app.interview_public_sources` 的 `catalog_id`、`catalog_url`、`read_url`（迁移 `054_interview_public_source_provenance.sql`），并使用 LangGraph checkpoint。**安装包不自带迁移文件，宿主启动时也不会自动迁移**；连到落后的库时，准备流程会如实以 `planning_crashed` 停下。因此升级前先在源码目录执行与首次初始化相同的两条命令：
+
+```powershell
+$py = ".\.venv\Scripts\python.exe"
+& $py -m interview_agent.storage --config .private/postgres/test-migration.json --root .
+& $py -m interview_agent.interview_prep.checkpointer --owner-config .private/postgres/test-migration.json --runtime-role py_interview_app
+```
+
+第一条以配置里的 owner 身份执行，把库升到 `054_interview_public_source_provenance.sql`（已是最新时输出 `applied: []`，可安全重跑）。第二条创建或升级 `checkpoint` schema，并把运行角色 `py_interview_app` 加为授权对象（同样可安全重跑）。
+
+#### 旧库报 `42501 permission denied for schema pg_catalog`
+
+这表示 `checkpoint` schema 已存在，但它（或 `memory`）的属主不是配置里的 owner，常见于从旧测试库复制或恢复的数据。先只读核对，不要急着删除：
+
+```sql
+SELECT nspname, nspowner::regrole AS owner, nspacl FROM pg_namespace
+ WHERE nspname IN ('checkpoint', 'memory') ORDER BY 1;
+SELECT has_schema_privilege('py_interview_app', 'checkpoint', 'USAGE') AS checkpoint_usage,
+       has_schema_privilege('py_interview_app', 'memory', 'USAGE') AS memory_usage;
+```
+
+按结果二选一，两种做法都保留已有 schema 和业务数据：
+
+- **由合法属主补权限**：用 `checkpoint`／`memory` 的实际属主连接（作为 `--owner-config` 的用户）重跑第二条；或由该属主手动执行 `GRANT USAGE ON SCHEMA …` 与各表的 `SELECT, INSERT, UPDATE, DELETE`。
+- **迁到按正确配置新建的库**：适用于需要确认记忆能力的场景。在全新库上初始化（迁移 + checkpoint 初始化）是已验证的路径。
+
+注意：只补 `checkpoint` 权限**不能**证明记忆投影可用。`memory` 缺失或不可用时应用会静默降级（只记 `memory.projection_failed`，不向用户报错），需要按上面的第二个查询确认 `memory_usage = true`，并用一条真实记录做读写核对。
+
 
 ## Windows 源码启动
 
@@ -85,6 +116,6 @@ pnpm --dir apps/web build
 
 同机单 Worker 短突发基准参考（4C8G 单机回环测试 API、单 Worker、16 场、`scripted` 模型、无外网调用）：采用空闲退避后，提交回答到业务结果可见的 nearest-rank P95 正序由 `23.305 s` 降至 `11.559 s`，倒序由 `23.364 s` 降至 `14.774 s`，重复提交 202／409 业务结果唯一且 5 项实库恢复回归通过。该组数据仅用于同机短突发瓶颈验证，不作为云端真实模型延迟或长期稳态容量承诺。
 
-桌面安装包（`v0.6.0`）为未签名的本地预览，独立于本次源码同步。自动更新、多阶段面试演进、双机压测、生产托管以及跨平台安装各有独立的实现与验收计划。Windows 打包脚本使用开发机工具链路径，可按本机环境调整。[后续路线](docs/ROADMAP.md)
+桌面安装包（`v0.6.1`）为未签名的本地预览，独立于本次源码同步。自动更新、多阶段面试演进、双机压测、生产托管以及跨平台安装各有独立的实现与验收计划。Windows 打包脚本使用开发机工具链路径，可按本机环境调整。[后续路线](docs/ROADMAP.md)
 
 本项目原创部分使用 MIT 许可证。第三方依赖和资料适用各自条款。[许可证](LICENSE) · [第三方声明](docs/third-party/NOTICE.md)
