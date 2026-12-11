@@ -69,7 +69,7 @@ function ExperienceSearchSettings({config,disabled,onSave}:{
  </form>;
 }
 
-export function ConnectorsSection(){
+export function ConnectorsSection({only,exclude=[]}:{only?:string[];exclude?:string[]}={}){
  const [listing,setListing]=useState<Listing|null>(null);
  const [results,setResults]=useState<Record<string,CheckResult>>({});
  const [busy,setBusy]=useState<string>('');
@@ -108,11 +108,12 @@ export function ConnectorsSection(){
   finally{setBusy('');}
  }
 
- return <section className="d-set-group" data-testid="connectors-section">
-  <h2>连接器</h2>
-  {listing&&listing.connectors.map(connector=><div key={connector.id} className="d-card"
+ const singleOnly=only?.length===1;
+ return <section className={`d-set-group${singleOnly?' is-single-connector':''}`} data-testid="connectors-section">
+  {!singleOnly&&<h2>连接器</h2>}
+  {listing&&listing.connectors.filter(connector=>!exclude.includes(connector.id)&&(!only||only.includes(connector.id))).map(connector=><div key={connector.id} className="d-card"
     data-testid={`connector-${connector.id}`}>
-   <div className="d-card-head"><h3>{connector.label}</h3>
+   <div className="d-card-head">{singleOnly?<h2>{connector.label}</h2>:<h3>{connector.label}</h3>}
     <span className={`tag ${connector.enabled?'done':'bad'}`}>{connector.enabled?'已启用':'未启用'}</span></div>
    <p className="fine-print">{connector.description}</p>
    <p className="fine-print" data-testid="connector-data-scope">{connector.data_scope}</p>

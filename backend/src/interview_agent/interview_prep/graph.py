@@ -38,7 +38,8 @@ def build_plan(frozen):
         'steps': ['load_inputs', 'plan', 'review', 'start_interview'],
         'on_approve': 'opens exactly one interview session; approving twice returns the same session',
         'on_reject': 'nothing is created; the preparation ends as REJECTED',
-        **({'generated_question_count': 0} if frozen.get('question_basis') else {}),
+        **({'generated_question_count': 0, 'generation_status': 'not_attempted'}
+           if frozen.get('question_basis') else {}),
         **({'jd_input_scope': frozen['jd_input_scope']} if frozen.get('jd_input_scope') else {}),
         **({'preferred_topics': frozen['preferred_topics'],
             'unmatched_preferences': frozen['unmatched_preferences']} if frozen.get('preferred_topics') else {}),
@@ -71,7 +72,8 @@ def build(pool, repo, claim, tracer=None, planner=None):
 
     async def load_inputs(state):
         row = await repo.context(claim)
-        frozen = await repo.frozen_inputs(row)
+        with tracer.span('preparation.freeze_inputs', stage='preparation'):
+            frozen = await repo.frozen_inputs(row)
         await repo.freeze(claim, frozen)
         return {'frozen': frozen}
 

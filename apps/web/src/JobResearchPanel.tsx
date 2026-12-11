@@ -50,6 +50,15 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
  const storageKey=`py-career:${userId}:research:${goalId}:${version}`;
  const [view,setView]=useState<View|null>(null),[keyword,setKeyword]=useState(direction),[source,setSource]=useState('tme-campus'),[jobId,setJobId]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [ack,setAck]=useState<Record<string,boolean>>({});
+ const [expandedJobs,setExpandedJobs]=useState<Record<string,boolean>>({});
+ const isJobExpanded=(snapshotId:string,index:number,isSelected:boolean)=>{
+  if(snapshotId in expandedJobs)return expandedJobs[snapshotId];
+  if(view?.selected)return isSelected;
+  return index===0;
+ };
+ const toggleJobCard=(snapshotId:string,currentOpen:boolean)=>{
+  setExpandedJobs(prev=>({...prev,[snapshotId]:!currentOpen}));
+ };
  // Self-added job: the two built-in sources cannot reach most companies, so the
  // user can type one in. Nothing is fetched; every field is what they entered.
  const [company,setCompany]=useState(''),[title,setTitle]=useState(''),[manualCities,setManualCities]=useState(''),
@@ -181,132 +190,233 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
  const brief=briefItem?getPositionBrief({item:briefItem,match:briefMatch}):null;
  const selectedSnapshotId=view?.selected?.snapshot_id;
  const disabled=busy||active||cancelled||(automatic&&['PENDING','RUNNING'].includes(goalStatus))||(view?.runs.some(r=>!r.stale&&r.status==='WAITING_CREDENTIALS')??false);
- return <section className="card job-research" aria-label="岗位来源与列表">
-  <h2>岗位来源与列表</h2><p>先读取真实岗位，再比较要求。当前支持腾讯音乐关键词首屏最多5条，或按两来源的岗位ID读取详情；覆盖范围有限，在招状态待核验。</p>
-  {view?.selected&&<p className="notice" role="status">已选择岗位用于后续准备；这不是投递或资格认证。该目标版本的选择已保存，修改目标后可重新选择。</p>}
-  {brief&&<PositionBriefCard brief={brief}/>}
-  {selectedSnapshotId&&!applicationIntent&&!cancelled&&onPrepareSelected&&<div className="d-set-actions" data-testid="selected-job-next">
-   {onResumePreparation
-    ?<button type="button" className="primary" onClick={onResumePreparation}>继续本场准备或面试</button>
-    :<>
-     <button type="button" className="primary" data-testid="selected-job-prepare"
-      onClick={()=>onPrepareSelected(selectedSnapshotId,true)}>按此岗位准备面试</button>
-     <button type="button" className="text-button" data-testid="selected-job-prepare-no-resume"
-      onClick={()=>onPrepareSelected(selectedSnapshotId,false)}>不带简历准备</button>
-     {onOpenMaterials&&<button type="button" className="text-button" data-testid="selected-job-open-materials"
-      onClick={onOpenMaterials}>整理这个岗位的简历</button>}
-    </>}
-  </div>}
-  {view?.selected&&applicationIntent&&onOpenApplications&&<div className="notice d-position-next" role="status"
-   data-testid="position-to-application">
-   <strong>岗位已选定</strong>
-   <p>下一步可以记录真实投递。是否投递由你自己决定，这里不会自动跳转。</p>
-   <button type="button" className="secondary" data-testid="position-to-application-cta"
-    onClick={onOpenApplications}>记录一次投递</button>
-  </div>}
+ const includedItems=items.filter(x=>x.included);
+ useEffect(()=>{
+  if(!editing)return;
+  const onEsc=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!busy)setEditing(null);};
+  window.addEventListener('keydown',onEsc);
+  return()=>window.removeEventListener('keydown',onEsc);
+ },[editing,busy]);
+ return <div className="d-research-page" aria-label="岗位来源与列表">
   {error&&<p role="alert" className="error">{error}</p>}
-  {automatic&&['PENDING','RUNNING'].includes(goalStatus)&&<p className="fine-print">正在协调自动研究，完成前暂不重复发起手动查询。</p>}
-  <div className="career-fields"><label>岗位来源<select aria-label="岗位来源" value={source} onChange={e=>setSource(e.target.value)}><option value="tme-campus">腾讯音乐 · 校园门户</option><option value="xiaomi-intern">小米 · 实习详情</option></select></label>
-   <label>查询关键词<input aria-label="查询关键词" maxLength={80} value={keyword} onChange={e=>setKeyword(e.target.value)}/></label></div>
-  <p className="fine-print">{view?.sources.find(x=>x.source_id===source)?.coverage}</p>
-  <button className="secondary" disabled={disabled||source!=='tme-campus'||!keyword.trim()} onClick={()=>void submit('search')}>查询岗位</button>
-  <label>官网岗位ID<input aria-label="官网岗位ID" maxLength={24} value={jobId} onChange={e=>setJobId(e.target.value)} placeholder="从支持来源的详情地址取得数字ID"/></label>
-  <button className="secondary" disabled={disabled||!jobId.trim()} onClick={()=>void submit('detail')}>读取岗位详情</button>
-  <button className="text-button" disabled={disabled||!jdText.trim()} onClick={()=>void submit('import_jd')}>导入已保存的JD</button>
-  {/* Escape hatch: the two built-in sources cover two companies, so any other job has
-      to be entered by hand. It lands in the same list and goes through the same city
-      and recruitment checks - it is marked as user-provided, not as verified. */}
-  <details className="d-manual-job" data-testid="manual-job-form">
-   <summary>自建岗位（上面的来源没有这家公司时）</summary>
-   <div className="career-fields">
-    <label>公司<input aria-label="自建岗位公司" maxLength={80} value={company} onChange={e=>setCompany(e.target.value)}/></label>
-    <label>职位<input aria-label="自建岗位职位" maxLength={120} value={title} onChange={e=>setTitle(e.target.value)}/></label>
-    <label>工作城市<input aria-label="自建岗位城市" maxLength={80} placeholder="多个用逗号分隔" value={manualCities} onChange={e=>setManualCities(e.target.value)}/></label>
-    <label>官网链接<input aria-label="自建岗位链接" maxLength={500} placeholder="https://（可不填）" value={manualUrl} onChange={e=>setManualUrl(e.target.value)}/></label>
-   </div>
-   <label>JD 正文<textarea aria-label="自建岗位JD" rows={5} maxLength={20000} value={manualJd}
-    onChange={e=>setManualJd(e.target.value)} placeholder="把招聘页面上的职责与要求粘贴进来"/></label>
-   <button className="secondary" data-testid="manual-job-save"
-    disabled={disabled||!company.trim()||!title.trim()||!manualJd.trim()} onClick={()=>void saveManual()}>保存为岗位</button>
-   <p className="fine-print">保存后与抓取的岗位一样参与城市、招聘类型对照并可选岗；来源会标注为「用户提供，未官网核验」，不会被当作已核验的官网信息。</p>
-  </details>
-  <button className="text-button" disabled={busy} onClick={()=>void refresh()}>刷新岗位列表</button>
-  {currentRun&&<div className="research-status" data-status={currentRun.status} role="status"><strong>{status[currentRun.status]??currentRun.status}</strong>
-   <p>{currentRun.result?originLabels[currentRun.result.origin]:'请求已保存，等待后台处理'} · 目标版本 {currentRun.goal_version}</p>
-   {currentRun.mode==='agent'&&<p>岗位研究 Agent · {currentRun.agent_origin==='real_model'?'真实模型':currentRun.agent_origin==='scripted_protocol'?'脚本Agent演示':'等待执行'} · 工具读取 {currentRun.source_requests} 次</p>}
-   {executed&&<p>{executed.kind==='search'?`本次关键词：${executed.keyword}`:executed.kind==='detail'?`本次岗位ID：${executed.job_id}`:executed.kind==='manual'?`本次自建：${currentRun?.request?.company??''} · ${currentRun?.request?.title??''}`:'本次读取：目标中已保存的JD'}</p>}
-   {currentRun.result?.agent?.question&&<p className="notice">研究需要补充：{currentRun.result.agent.question} 请在上方补充目标；等待时不会继续调用模型。</p>}
-   {currentRun.result?.agent?.tool_log&&<p className="fine-print">研究动作：{currentRun.result.agent.tool_log.map(x=>({read_research_scope:'读取委派范围',search_jobs:'查询岗位',read_job:'查看详情',finish_research:'提交研究结果',ask_user:'请求补充'}[x.tool]??'拒绝未知工具')+(x.status==='error'?'（未通过校验）':'')).join(' → ')}</p>}
-   {currentRun.result?.agent?.query_observations?.map((x,index)=><p className="fine-print" key={index}>查询 {index+1}：{x.keyword} · 来源状态 {x.status} · 返回 {x.job_ids.length} 个ID</p>)}
-   {currentRun.result&&<><p>读取 {currentRun.result.readable} 条，保留 {currentRun.result.included} 条。{executed?.kind==='search'&&`本次仅查看首屏最多5条，来源报告总数：${currentRun.result.search?.total??'未知'}；不能据此判断其他页没有机会。`}</p>
-    {currentRun.result.failures.length>0&&<p>未完成项：{currentRun.result.failures.map(x=>`${x.job_id??'列表'}：${failureLabels[x.status]??x.status}`).join('；')}。可改用支持的详情ID或导入JD。</p>}
-    {executed&&currentRun.result.readable===0&&currentRun.status==='SUCCEEDED'&&<p>本次查询未返回可读取岗位，可调整关键词；不代表该城市没有岗位。</p>}</>}
-   {currentRun.error_code&&<p>本次没有提交岗位结果，可重新发起读取。原因：{failureLabels[currentRun.error_code]??currentRun.error_code}</p>}
-  </div>}
-  {items.filter(x=>x.included).map(item=>{const runOf=view?.runs.find(r=>r.id===item.run_id);const match=runOf?.result?.matches?.find(x=>x.snapshot_id===item.snapshot_id);return <article className="job-card" key={item.snapshot_id}>
-   <h3>{item.payload.title}</h3><p>{item.payload.company??'公司未核验'} · {item.payload.cities.join('、')||'工作城市未知'} · {item.payload.recruitment_label??'招聘类型未知'}</p>
-   <p>{originLabels[runOf?.result?.origin??'']} · {cityLabels[item.city_check]} · 在招状态待核验</p>
-   <p className="fine-print">观察：{new Date(item.observed_at).toLocaleString()}；来源发布日期：{item.payload.published_raw??'未知'}；内容版本 {item.content_sha256.slice(0,12)}</p>
-   {item.source_url&&<a href={item.source_url} target="_blank" rel="noreferrer">查看官网原页</a>}
-   {item.payload.content_warnings.length>0&&<p className="notice">原文含指令式内容，保留供核对；系统不将其作为操作指令。</p>}
-   <details><summary>查看岗位正文与要求</summary>{item.payload.responsibilities&&<><h4>职责</h4><p className="job-text">{item.payload.responsibilities}</p><h4>要求</h4><p className="job-text">{item.payload.requirements}</p></>}{item.payload.visible_text&&<p className="job-text">{item.payload.visible_text}</p>}</details>
-   {item.source_id==='user-jd'&&item.position_id&&
-    <button type="button" className="text-button" disabled={busy} onClick={()=>beginEdit(item)}>编辑 JD</button>}
-   {item.position_id&&<details className="d-job-binding" data-testid="job-binding"
-    onToggle={event=>{if((event.target as HTMLDetailsElement).open)void loadBinding(item);}}>
-    <summary>简历版本{binding?.position_id===item.position_id&&binding.active?` · v${binding.active.resume_version}`:''}</summary>
-    {binding?.position_id===item.position_id&&<div>
-     {binding.candidates.length===0
-      ?<p className="fine-print">这个目标还没有可用的简历版本；先在材料页生成或导入一版。</p>
-      :<>
-       <label>使用版本<select aria-label="岗位简历版本" data-testid="job-binding-select"
-        value={bindingDraft} onChange={e=>setBindingDraft(e.target.value)}>
-        {binding.candidates.map(candidate=><option key={candidate.draft_id} value={candidate.draft_id}>
-         v{candidate.version}{candidate.excerpt?` · ${candidate.excerpt}`:''}</option>)}
-       </select></label>
-       <button type="button" className="secondary" data-testid="job-binding-save"
-        disabled={bindingBusy||!bindingDraft} onClick={()=>void saveBinding(item)}>换绑</button>
-       <button type="button" className="text-button" data-testid="job-binding-refresh"
-        disabled={bindingBusy} onClick={()=>void loadBinding(item)}>刷新版本</button>
-      </>}
-     <p className="fine-print">{binding.active
-       ?`当前绑定 v${binding.active.resume_version}；之后生成的新简历不会自动替换它。换绑历史 ${binding.history.length} 条。`
-       :'还没有绑定简历；新开场默认不带简历。'}</p>
-      {bindingNotice&&<p className="fine-print" data-testid="job-binding-notice">{bindingNotice}</p>}
-    </div>}
-   </details>}
-   {editing?.snapshotId===item.snapshot_id&&<div className="d-manual-job" data-testid="job-edit-form">
-    <div className="career-fields">
-     <label>公司<input aria-label="编辑岗位公司" maxLength={80} value={editing.company}
-      onChange={e=>setEditing({...editing,company:e.target.value})}/></label>
-     <label>职位<input aria-label="编辑岗位职位" maxLength={120} value={editing.title}
-      onChange={e=>setEditing({...editing,title:e.target.value})}/></label>
-     <label>工作城市<input aria-label="编辑岗位城市" maxLength={80} value={editing.cities}
-      onChange={e=>setEditing({...editing,cities:e.target.value})}/></label>
-     <label>官网链接<input aria-label="编辑岗位链接" maxLength={500} value={editing.url}
-      onChange={e=>setEditing({...editing,url:e.target.value})}/></label>
-    </div>
-    <label>JD 正文<textarea aria-label="编辑岗位JD" rows={5} maxLength={20000} value={editing.jd}
-     onChange={e=>setEditing({...editing,jd:e.target.value})}/></label>
+
+  {/* Master Card 1: Selected Position Brief (L1 heading larger than job title) */}
+  {brief&&<section className="d-research-master is-brief-master" aria-labelledby="research-brief-title">
+   <header className="d-research-master-head">
     <div>
-     <button type="button" className="secondary" data-testid="job-edit-save"
-      disabled={busy||!editing.jd.trim()||!editing.company.trim()||!editing.title.trim()}
-      onClick={()=>void saveEdit()}>保存修改</button>
-     <button type="button" className="text-button" disabled={busy} onClick={()=>setEditing(null)}>取消</button>
+     <h2 id="research-brief-title">岗位简报</h2>
+     <p>已选定岗位用于后续面试准备与简历定向；在招状态请以官网为准</p>
     </div>
-    <p className="fine-print">修改会追加为该岗位的新版本；岗位本身不变，已绑定的简历不受影响。</p>
+    <div className="d-research-master-actions">
+     <span className="tag">来自岗位原文</span>
+     {selectedSnapshotId&&!applicationIntent&&!cancelled&&onPrepareSelected&&<div className="d-brief-cta-group" data-testid="selected-job-next">
+      {onResumePreparation
+       ?<button type="button" className="primary" onClick={onResumePreparation}>继续本场准备或面试</button>
+       :<>
+        <button type="button" className="primary" data-testid="selected-job-prepare"
+         onClick={()=>onPrepareSelected(selectedSnapshotId,true)}>按此岗位准备面试</button>
+        <button type="button" className="secondary" data-testid="selected-job-prepare-no-resume"
+         onClick={()=>onPrepareSelected(selectedSnapshotId,false)}>不带简历准备</button>
+        {onOpenMaterials&&<button type="button" className="text-button" data-testid="selected-job-open-materials"
+         onClick={onOpenMaterials}>整理简历</button>}
+       </>}
+     </div>}
+    </div>
+   </header>
+   <PositionBriefCard brief={brief}/>
+   {view?.selected&&applicationIntent&&onOpenApplications&&<div className="notice d-position-next" role="status"
+    data-testid="position-to-application">
+    <strong>岗位已选定</strong>
+    <p>下一步可以记录真实投递。是否投递由你自己决定，这里不会自动跳转。</p>
+    <button type="button" className="secondary" data-testid="position-to-application-cta"
+     onClick={onOpenApplications}>记录一次投递</button>
    </div>}
-   {match&&<div className="job-match"><h4>{match.outcome==='excluded'?'存在硬条件冲突':'可继续了解，仍有待核验信息'}</h4><p className="fine-print">个人信息来自本目标版本的确认字段；自述技能不等于独立能力验证。{runOf?.mode==='agent'&&(match.agent_reviewed?'研究Agent已打开该详情。':'本条由规则对照，研究Agent未单独打开详情。')}</p>
-    <div className="match-scroll"><table><thead><tr><th>条件</th><th>结论</th><th>你的声明</th><th>岗位证据</th></tr></thead><tbody>{match.checks.map((c,index)=><tr key={index}>
-     <td>{{cities:'城市',recruitment:'招聘类型',graduation_year:'毕业年份',days_per_week:'每周天数',duration_months:'实习月数',skills:'技能',availability:'在招状态'}[c.field]??c.field}{c.hard?'':'（偏好/参考）'}</td>
-     <td>{{pass:'符合声明',conflict:'冲突',unknown:'缺证/待核验',not_requested:'未设置'}[c.status]??c.status}</td>
-     <td>{claimValue(c.field,c.user_ref.value)}</td><td>{c.source_quote??'原文未提供可确认依据'}<small>{c.note}</small></td>
-    </tr>)}</tbody></table></div>
-    {match.outcome!=='excluded'&&!view?.selected&&<label className="check-label"><input type="checkbox" checked={ack[item.snapshot_id]??false} onChange={e=>setAck({...ack,[item.snapshot_id]:e.target.checked})}/>我知悉仍有待核验项，选岗仅用于后续准备</label>}
-    <button className="secondary" disabled={busy||cancelled||Boolean(view?.selected)||match.outcome==='excluded'||(match.outcome==='needs_verification'&&!ack[item.snapshot_id])} onClick={()=>void select(item)}>选择该岗位</button>
+  </section>}
+
+  {/* Master Card 2: Fetch & Import Jobs (3 clearly separated L2 sub-boxes) */}
+  <section className="d-research-master" aria-labelledby="research-fetch-title">
+   <header className="d-research-master-head">
+    <div>
+     <h2 id="research-fetch-title">获取与导入岗位</h2>
+     <p>支持公开校招关键词检索、按岗位 ID 精读，或手工录入任意目标公司的 JD</p>
+    </div>
+   </header>
+   {automatic&&['PENDING','RUNNING'].includes(goalStatus)&&<p className="notice">正在协调自动研究，完成前暂不重复发起手动查询。</p>}
+   <div className="d-research-fetch-grid">
+    <div className="d-sub-box">
+     <div className="d-card-head"><h3>公开校招检索</h3><span className="tag">首屏最多 5 条</span></div>
+     <div className="d-research-row-fields">
+      <label>岗位来源<select aria-label="岗位来源" value={source} onChange={e=>setSource(e.target.value)}>
+       <option value="tme-campus">腾讯音乐 · 校园门户</option>
+       <option value="xiaomi-intern">小米 · 实习详情</option>
+      </select></label>
+      <label>查询关键词<input aria-label="查询关键词" maxLength={80} value={keyword} onChange={e=>setKeyword(e.target.value)}/></label>
+      <button type="button" className="secondary" disabled={disabled||source!=='tme-campus'||!keyword.trim()} onClick={()=>void submit('search')}>查询岗位</button>
+     </div>
+     {view?.sources.find(x=>x.source_id===source)?.coverage&&<p className="fine-print">{view?.sources.find(x=>x.source_id===source)?.coverage}</p>}
+    </div>
+
+    <div className="d-sub-box">
+     <div className="d-card-head"><h3>按岗位 ID 或已保存 JD 导入</h3></div>
+     <div className="d-research-id-row">
+      <label>官网岗位 ID<input aria-label="官网岗位ID" maxLength={24} value={jobId} onChange={e=>setJobId(e.target.value)} placeholder="从支持来源详情页取得的纯数字 ID"/></label>
+      <button type="button" className="secondary" disabled={disabled||!jobId.trim()} onClick={()=>void submit('detail')}>读取岗位详情</button>
+      <button type="button" className="text-button" disabled={disabled||!jdText.trim()} onClick={()=>void submit('import_jd')}>导入目标 JD</button>
+     </div>
+    </div>
+
+    <details className="d-sub-box d-manual-job" data-testid="manual-job-form">
+     <summary>自建岗位（上面的来源没有这家公司时，可手工录入）</summary>
+     <div className="career-fields">
+      <label>公司<input aria-label="自建岗位公司" maxLength={80} value={company} onChange={e=>setCompany(e.target.value)}/></label>
+      <label>职位<input aria-label="自建岗位职位" maxLength={120} value={title} onChange={e=>setTitle(e.target.value)}/></label>
+      <label>工作城市<input aria-label="自建岗位城市" maxLength={80} placeholder="多个用逗号分隔" value={manualCities} onChange={e=>setManualCities(e.target.value)}/></label>
+      <label>官网链接<input aria-label="自建岗位链接" maxLength={500} placeholder="https://（可不填）" value={manualUrl} onChange={e=>setManualUrl(e.target.value)}/></label>
+     </div>
+     <label>JD 正文<textarea aria-label="自建岗位JD" rows={5} maxLength={20000} value={manualJd}
+      onChange={e=>setManualJd(e.target.value)} placeholder="把招聘页面上的职责与要求粘贴进来"/></label>
+     <div className="d-form-foot">
+      <span className="fine-print">来源将标注为「用户提供，未官网核验」，与抓取岗位同样参与条件对照。</span>
+      <button type="button" className="primary" data-testid="manual-job-save"
+       disabled={disabled||!company.trim()||!title.trim()||!manualJd.trim()} onClick={()=>void saveManual()}>保存为岗位</button>
+     </div>
+    </details>
+   </div>
+  </section>
+
+  {/* Master Card 3: Candidate Job List */}
+  <section className="d-research-master" aria-labelledby="research-list-title">
+   <header className="d-research-master-head">
+    <div>
+     <h2 id="research-list-title">候选岗位列表</h2>
+     <p>默认仅展开已选岗位，点击任意岗位卡片头部即可展开查看 JD 正文与条件对照表</p>
+    </div>
+    <div className="d-research-master-actions">
+     <span className="tag brand">{includedItems.length} 个岗位</span>
+     <button type="button" className="text-button" disabled={busy} onClick={()=>void refresh()}>刷新岗位列表</button>
+    </div>
+   </header>
+
+   {currentRun&&<div className="d-sub-box research-status" data-status={currentRun.status} role="status">
+    <div className="d-research-run-line">
+     <span className={`tag ${currentRun.status==='SUCCEEDED'?'done':currentRun.status==='FAILED'?'bad':'warn'}`}>{status[currentRun.status]??currentRun.status}</span>
+     <span>{currentRun.result?originLabels[currentRun.result.origin]:'请求已保存，等待后台处理'} · 目标版本 {currentRun.goal_version}</span>
+     {currentRun.result&&<span>· 读取 {currentRun.result.readable} 条，保留 {currentRun.result.included} 条</span>}
+     {executed&&<span>· {executed.kind==='search'?`关键词：${executed.keyword}`:executed.kind==='detail'?`岗位 ID：${executed.job_id}`:executed.kind==='manual'?`自建：${currentRun?.request?.company??''}`:'已保存 JD'}</span>}
+    </div>
+    {currentRun.mode==='agent'&&<p className="fine-print">岗位研究 Agent · {currentRun.agent_origin==='real_model'?'真实模型':currentRun.agent_origin==='scripted_protocol'?'脚本Agent演示':'等待执行'} · 工具读取 {currentRun.source_requests} 次</p>}
+    {currentRun.result?.agent?.question&&<p className="notice">研究需要补充：{currentRun.result.agent.question} 请在上方补充目标；等待时不会继续调用模型。</p>}
+    {currentRun.result?.agent?.tool_log&&<p className="fine-print">研究动作：{currentRun.result.agent.tool_log.map(x=>({read_research_scope:'读取委派范围',search_jobs:'查询岗位',read_job:'查看详情',finish_research:'提交研究结果',ask_user:'请求补充'}[x.tool]??'拒绝未知工具')+(x.status==='error'?'（未通过校验）':'')).join(' → ')}</p>}
+    {currentRun.result?.failures&&currentRun.result.failures.length>0&&<p className="fine-print">未完成项：{currentRun.result.failures.map(x=>`${x.job_id??'列表'}：${failureLabels[x.status]??x.status}`).join('；')}。</p>}
+    {currentRun.error_code&&<p className="error">本次没有提交岗位结果，原因：{failureLabels[currentRun.error_code]??currentRun.error_code}</p>}
    </div>}
-  </article>})}
-  {items.some(x=>!x.included)&&<details><summary>查看与硬性城市要求冲突的岗位</summary>{items.filter(x=>!x.included).map(x=><p key={x.snapshot_id}>{x.payload.title} · {x.payload.cities.join('、')} · 未纳入当前列表，原观察已保留。</p>)}</details>}
-  {(view?.runs.length??0)>1&&<details><summary>查询历史</summary>{view?.runs.map(r=><p key={r.id}>{new Date(r.created_at).toLocaleString()} · 版本{r.goal_version} · {status[r.status]}{r.stale?' · 旧目标版本，未作为当前结果展示':''}</p>)}</details>}
- </section>;
+
+   <div className="d-job-list" data-testid="job-list">
+   {includedItems.map((item,idx)=>{const runOf=view?.runs.find(r=>r.id===item.run_id);const match=runOf?.result?.matches?.find(x=>x.snapshot_id===item.snapshot_id);const isSelected=view?.selected?.snapshot_id===item.snapshot_id;const open=isJobExpanded(item.snapshot_id,idx,isSelected);return <article className={`job-card${isSelected?' is-selected':''}${open?' is-open':''}`} key={item.snapshot_id}>
+    <div className="d-job-card-head" role="button" tabIndex={0} aria-expanded={open}
+     onClick={()=>toggleJobCard(item.snapshot_id,open)}
+     onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggleJobCard(item.snapshot_id,open);}}}>
+     <div className="d-job-card-summary">
+      <div className="d-job-card-title-row">
+       <h3>{item.payload.title}</h3>
+       {isSelected&&<span className="tag brand">当前已选</span>}
+       {match&&<span className={`tag ${match.outcome==='excluded'?'bad':'done'}`}>{match.outcome==='excluded'?'条件冲突':'可继续了解'}</span>}
+      </div>
+      <p className="d-job-card-meta">{item.payload.company??'公司未核验'} · {item.payload.cities.join('、')||'工作城市未知'} · {item.payload.recruitment_label??'招聘类型未知'} · {cityLabels[item.city_check]}</p>
+     </div>
+     <span className="d-job-card-toggle" aria-hidden="true">{open?'收起 ▴':'展开详情 ▾'}</span>
+    </div>
+    {open&&<div className="d-job-card-body">
+     <div className="d-job-body-toolbar">
+      <p className="fine-print" style={{margin:0}}>{originLabels[runOf?.result?.origin??'']} · 观察：{new Date(item.observed_at).toLocaleString()} · 版本 {item.content_sha256.slice(0,12)}</p>
+      <div className="d-job-body-ops">
+       {item.source_id==='user-jd'&&item.position_id&&
+        <button type="button" className="secondary" disabled={busy} onClick={()=>beginEdit(item)}>编辑 JD</button>}
+       {item.source_url&&<a className="text-button" href={item.source_url} target="_blank" rel="noreferrer">查看官网原页 ↗</a>}
+      </div>
+     </div>
+     {item.payload.content_warnings.length>0&&<p className="notice">原文含指令式内容，保留供核对；系统不将其作为操作指令。</p>}
+     <div className="d-job-disclosures">
+      <details className="d-job-disclosure"><summary>查看岗位正文与要求</summary>{item.payload.responsibilities&&<><h4>职责</h4><p className="job-text">{item.payload.responsibilities}</p><h4>要求</h4><p className="job-text">{item.payload.requirements}</p></>}{item.payload.visible_text&&<p className="job-text">{item.payload.visible_text}</p>}</details>
+      {item.position_id&&<details className="d-job-disclosure d-job-binding" data-testid="job-binding"
+       onToggle={event=>{if((event.target as HTMLDetailsElement).open)void loadBinding(item);}}>
+       <summary>简历版本{binding?.position_id===item.position_id&&binding.active?` · v${binding.active.resume_version}`:''}</summary>
+       {binding?.position_id===item.position_id&&<div className="d-binding-inner">
+        {binding.candidates.length===0
+         ?<p className="fine-print">这个目标还没有可用的简历版本；先在材料页生成或导入一版。</p>
+         :<div className="d-binding-controls">
+          <label>使用版本<select aria-label="岗位简历版本" data-testid="job-binding-select"
+           value={bindingDraft} onChange={e=>setBindingDraft(e.target.value)}>
+           {binding.candidates.map(candidate=><option key={candidate.draft_id} value={candidate.draft_id}>
+            v{candidate.version}{candidate.excerpt?` · ${candidate.excerpt}`:''}</option>)}
+          </select></label>
+          <button type="button" className="secondary" data-testid="job-binding-save"
+           disabled={bindingBusy||!bindingDraft} onClick={()=>void saveBinding(item)}>换绑</button>
+          <button type="button" className="text-button" data-testid="job-binding-refresh"
+           disabled={bindingBusy} onClick={()=>void loadBinding(item)}>刷新版本</button>
+         </div>}
+        <p className="fine-print">{binding.active
+          ?`当前绑定 v${binding.active.resume_version}；之后生成的新简历不会自动替换它。换绑历史 ${binding.history.length} 条。`
+          :'还没有绑定简历；新开场默认不带简历。'}</p>
+         {bindingNotice&&<p className="fine-print" data-testid="job-binding-notice">{bindingNotice}</p>}
+       </div>}
+      </details>}
+     </div>
+     {match&&<div className="job-match">
+      <div className="d-card-head">
+       <h4>{match.outcome==='excluded'?'存在硬条件冲突':'条件对照 · 可继续了解'}</h4>
+       {!isSelected&&<button type="button" className="primary" disabled={busy||cancelled||Boolean(view?.selected)||match.outcome==='excluded'||(match.outcome==='needs_verification'&&!ack[item.snapshot_id])} onClick={()=>void select(item)}>选择该岗位</button>}
+      </div>
+      <p className="fine-print">个人信息来自本目标版本的确认字段；自述技能不等于独立能力验证。{runOf?.mode==='agent'&&(match.agent_reviewed?'研究Agent已打开该详情。':'本条由规则对照，研究Agent未单独打开详情。')}</p>
+      <div className="match-scroll"><table className="d-match-table"><thead><tr><th>条件</th><th>结论</th><th>你的声明</th><th>岗位证据</th></tr></thead><tbody>{match.checks.map((c,index)=><tr key={index}>
+       <td className="d-match-col-field">{{cities:'城市',recruitment:'招聘类型',graduation_year:'毕业年份',days_per_week:'每周天数',duration_months:'实习月数',skills:'技能',availability:'在招状态'}[c.field]??c.field}{c.hard?'':'（偏好/参考）'}</td>
+       <td className="d-match-col-status"><span className={`tag ${c.status==='pass'?'done':c.status==='conflict'?'bad':c.status==='unknown'?'warn':''}`}>{{pass:'符合声明',conflict:'冲突',unknown:'缺证/待核验',not_requested:'未设置'}[c.status]??c.status}</span></td>
+       <td className="d-match-col-claim">{claimValue(c.field,c.user_ref.value)}</td>
+       <td className="d-match-col-evidence"><div>{c.source_quote??'原文未提供可确认依据'}</div>{c.note&&<small>{c.note}</small>}</td>
+      </tr>)}</tbody></table></div>
+      {match.outcome!=='excluded'&&!view?.selected&&<label className="check-label"><input type="checkbox" checked={ack[item.snapshot_id]??false} onChange={e=>setAck({...ack,[item.snapshot_id]:e.target.checked})}/>我知悉仍有待核验项，选岗仅用于后续准备</label>}
+     </div>}
+    </div>}
+   </article>})}
+   </div>
+   {items.some(x=>!x.included)&&<details className="d-job-disclosure" style={{marginTop:'12px'}}><summary>查看与硬性城市要求冲突的岗位</summary>{items.filter(x=>!x.included).map(x=><p key={x.snapshot_id}>{x.payload.title} · {x.payload.cities.join('、')} · 未纳入当前列表，原观察已保留。</p>)}</details>}
+   {(view?.runs.length??0)>1&&<details className="d-job-disclosure" style={{marginTop:'10px'}}><summary>查询历史</summary>{view?.runs.map(r=><p key={r.id}>{new Date(r.created_at).toLocaleString()} · 版本{r.goal_version} · {status[r.status]}{r.stale?' · 旧目标版本，未作为当前结果展示':''}</p>)}</details>}
+  </section>
+
+  {/* Edit JD Modal Dialog (clean overlay, zero layout jump inside card) */}
+  {editing&&<div className="d-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="edit-jd-modal-title"
+   onClick={event=>{if(event.target===event.currentTarget&&!busy)setEditing(null);}}>
+   <div className="d-modal-dialog" data-testid="job-edit-form">
+    <header className="d-modal-head">
+     <div>
+      <h2 id="edit-jd-modal-title">编辑自建岗位 JD</h2>
+      <p>修改将追加为该岗位的新版本，已绑定的简历版本保持不变</p>
+     </div>
+     <button type="button" className="d-bot-close" aria-label="关闭编辑弹窗" disabled={busy} onClick={()=>setEditing(null)}>✕</button>
+    </header>
+    <div className="d-modal-body">
+     <div className="career-fields">
+      <label>公司<input aria-label="编辑岗位公司" maxLength={80} value={editing.company}
+       onChange={e=>setEditing({...editing,company:e.target.value})}/></label>
+      <label>职位<input aria-label="编辑岗位职位" maxLength={120} value={editing.title}
+       onChange={e=>setEditing({...editing,title:e.target.value})}/></label>
+      <label>工作城市<input aria-label="编辑岗位城市" maxLength={80} value={editing.cities}
+       onChange={e=>setEditing({...editing,cities:e.target.value})}/></label>
+      <label>官网链接<input aria-label="编辑岗位链接" maxLength={500} value={editing.url}
+       onChange={e=>setEditing({...editing,url:e.target.value})}/></label>
+     </div>
+     <label className="d-modal-jd-field">JD 正文
+      <textarea aria-label="编辑岗位JD" rows={8} maxLength={20000} value={editing.jd}
+       onChange={e=>setEditing({...editing,jd:e.target.value})}/>
+     </label>
+    </div>
+    <footer className="d-modal-foot">
+     <button type="button" className="secondary" disabled={busy} onClick={()=>setEditing(null)}>取消</button>
+     <button type="button" className="primary" data-testid="job-edit-save"
+      disabled={busy||!editing.jd.trim()||!editing.company.trim()||!editing.title.trim()}
+      onClick={()=>void saveEdit()}>{busy?'保存中…':'保存修改'}</button>
+    </footer>
+   </div>
+  </div>}
+ </div>;
 }

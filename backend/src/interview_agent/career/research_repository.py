@@ -221,17 +221,21 @@ class ResearchRepository:
                              'id':str(r['id']),'request':r['input_payload']['request'],'stale':r['goal_version']!=goal['version']} for r in rows],
                     'items':[{**dict(x),'snapshot_id':str(x['snapshot_id']),'run_id':str(x['run_id'])} for x in items]}
 
-    async def pending_dispatch(self,recovery_seconds=5):
+    async def pending_dispatch(self,recovery_seconds=5,goal_id=None):
         async with self.pool.connection() as conn,conn.transaction():
             # Mark superseded durable work terminal even if no Redis message ever existed.
+            # F07Z-279: the goal filter also bounds this write. A scoped dispatch must not
+            # cancel another goal's stale runs; the unfiltered call keeps sweeping everything.
             await conn.execute("""UPDATE app.career_research_runs r SET status='CANCELLED',lease_until=NULL,
                 fencing_token=fencing_token+1,revision=r.revision+1,error_code='goal_changed'
                 FROM app.career_goals g WHERE g.id=r.goal_id AND (g.version<>r.goal_version OR g.status='CANCELLED')
-                AND r.status IN ('PENDING','RUNNING','WAITING_CREDENTIALS')""")
+                AND r.status IN ('PENDING','RUNNING','WAITING_CREDENTIALS')
+                AND (%s::uuid IS NULL OR r.goal_id=%s::uuid)""",(goal_id,goal_id))
             return await (await conn.execute('''SELECT id AS outbox_id,id AS operation_id,job_id,goal_version AS resource_version
                 FROM app.career_research_runs WHERE (status='PENDING' OR (status='RUNNING' AND lease_until<=clock_timestamp()))
                 AND (dispatched_at IS NULL OR dispatched_at<=clock_timestamp()-(%s*interval '1 second'))
-                ORDER BY created_at LIMIT 100''',(recovery_seconds,))).fetchall()
+                AND (%s::uuid IS NULL OR goal_id=%s::uuid)
+                ORDER BY created_at LIMIT 100''',(recovery_seconds,goal_id,goal_id))).fetchall()
 
     async def mark_dispatched(self,identity):
         async with self.pool.connection() as conn:

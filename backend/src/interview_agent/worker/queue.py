@@ -60,9 +60,11 @@ class OutboxDispatcher:
     def __init__(self, repository, queue):
         self.repository, self.queue = repository, queue
 
-    async def dispatch(self, recovery_seconds=5):
+    async def dispatch(self, recovery_seconds=5, goal_id=None):
         count = 0
-        for row in await self.repository.pending_dispatch(recovery_seconds):
+        pending = (await self.repository.pending_dispatch(recovery_seconds) if goal_id is None
+                   else await self.repository.pending_dispatch(recovery_seconds, goal_id=goal_id))
+        for row in pending:
             message = QueueMessage(job_id=str(row["job_id"]), operation_id=str(row["operation_id"]), resource_version=row["resource_version"])
             await self.queue.publish(message)
             # Crash in this gap permits duplicate publication by design.
@@ -94,7 +96,9 @@ class TaskWorker:
             return True
         self.tracer.record('queue.notification', stage='queue', job_id=message.job_id,
                            operation_id=message.operation_id)
-        claim = await self.repository.claim(message, self.lease_seconds)
+        with self.tracer.span('queue.claim', stage='queue', job_id=message.job_id,
+                              operation_id=message.operation_id):
+            claim = await self.repository.claim(message, self.lease_seconds)
         if claim is None:
             # The repository already recorded the precise reason when it knows one.
             self.tracer.record('worker.claim_rejected', stage='worker', reason_code='claim_not_granted',
@@ -148,7 +152,9 @@ class TaskWorker:
             if ready and self.prepare:
                 await self.prepare(claim, lost)
             if ready and not lost.is_set():
-                committed = await self.repository.complete(claim)
+                with self.tracer.span('worker.complete', stage='worker') as completion:
+                    committed = await self.repository.complete(claim)
+                    completion.set(outcome='committed' if committed else 'not_committed')
                 if committed:
                     attempt.ok(outcome='committed')
                     self.tracer.record('worker.result_committed', stage='worker')

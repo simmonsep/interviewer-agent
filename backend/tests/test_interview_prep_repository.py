@@ -134,6 +134,40 @@ def test_confirm_replay_stale_plan_version_and_second_decision(context, worker_s
     assert wrong_version.status_code == 409 and wrong_version.json()['code'] == 'version_conflict'
 
 
+@pytest.mark.parametrize('new_proposal', [False, True])
+def test_opening_consumes_only_its_owned_training_proposal(context, worker_settings, pg_settings, new_proposal):
+    client, goal, _uid = context
+    owner = pg_settings[1]
+    goal_id = goal['id']
+    action = '{"type":"prepare_training","text":"确认面试计划","fields":{}}'
+    execute(owner, "UPDATE app.career_goals SET status='WAITING_FOR_TOOL',action=%s::jsonb WHERE id=%s",
+            (action, goal_id))
+    execute(owner, "UPDATE app.career_steps SET status='SUCCEEDED',candidate=%s::jsonb WHERE goal_id=%s",
+            (action, goal_id))
+    prep = wait_for_plan(client, goal, worker_settings)
+    key = uuid4().hex
+    approved = confirm(client, goal, prep, key=key).json()
+    assert approved['status'] == 'PENDING'
+    assert client.get(base(goal)).json()['action']['type'] == 'prepare_training'
+    if new_proposal:
+        execute(owner, """INSERT INTO app.career_steps
+            (goal_id,goal_version,cycle,status,request_id,request_hash,message,candidate,input_payload)
+            SELECT goal_id,goal_version,cycle+1,'SUCCEEDED',%s,request_hash,message,candidate,input_payload
+            FROM app.career_steps WHERE goal_id=%s ORDER BY cycle DESC LIMIT 1""",
+                (uuid4().hex, goal_id))
+    assert arun(once(worker_settings))
+    complete = view(client, goal, prep['id'])
+    assert complete['status'] == 'SUCCEEDED' and complete['session_id']
+    assert confirm(client, goal, prep, key=key).json()['session_id'] == complete['session_id']
+    assert len(interviews(owner, goal_id)) == 1
+    current = client.get(base(goal)).json()
+    assert current['conditions']['direction'] == goal['conditions']['direction']
+    if new_proposal:
+        assert current['status'] == 'WAITING_FOR_TOOL' and current['action']['type'] == 'prepare_training'
+    else:
+        assert current['status'] == 'WAITING_FOR_USER' and current['action'] is None
+
+
 def test_another_account_cannot_read_or_confirm(context, worker_settings):
     client, goal, _uid = context
     prep = wait_for_plan(client, goal, worker_settings)

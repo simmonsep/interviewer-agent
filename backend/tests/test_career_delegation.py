@@ -41,36 +41,30 @@ def notification(owner,identity):
     return QueueMessage(operation_id=identity,job_id=str(row['job_id']),resource_version=row['goal_version'])
 
 
-async def coordinate(settings,*,goal_id=None,**kwargs):
+async def coordinate(settings,*,goal_id,**kwargs):
     async with resources(settings) as (old,queue):
         repo=CareerRepository(old.pool)
-        if goal_id is None:
-            await OutboxDispatcher(repo,queue).dispatch()
-        else:
-            async with old.pool.connection() as conn:
-                row=await (await conn.execute(
-                    "SELECT id,job_id,goal_version FROM app.career_steps WHERE goal_id=%s AND status='PENDING' ORDER BY cycle DESC LIMIT 1",
-                    (goal_id,))).fetchone()
-            assert row is not None
-            await queue.publish(QueueMessage(operation_id=str(row['id']),job_id=str(row['job_id']),
-                                             resource_version=row['goal_version']))
+        # Dispatch only the goal under test: the shared test DB keeps PENDING steps from
+        # earlier/live goals, and the oldest message would otherwise be processed first.
+        await OutboxDispatcher(repo,queue).dispatch(goal_id=goal_id)
         assert await coordinator_worker(repo,queue,mode=kwargs.pop('mode','scripted'),**kwargs).once()
 
 
-async def investigate(settings,**kwargs):
+async def investigate(settings,*,goal_id,**kwargs):
     async with resources(settings) as (old,queue):
-        repo=ResearchRepository(old.pool);await OutboxDispatcher(repo,queue).dispatch()
+        repo=ResearchRepository(old.pool)
+        await OutboxDispatcher(repo,queue).dispatch(goal_id=goal_id)
         assert await research_worker(repo,queue,provider=kwargs.pop('provider','scripted'),inner_factory=lambda:httpx.MockTransport(handler),origin='offline_fixture',**kwargs).once()
 
 
 def test_transactional_delegation_independent_scope_and_evidence_selection(delegated,worker_settings,pg_settings):
-    client,g=delegated;arun(coordinate(worker_settings));v=jobs(client,g)
+    client,g=delegated;arun(coordinate(worker_settings,goal_id=g['id']));v=jobs(client,g)
     assert len(v['runs'])==1 and v['runs'][0]['mode']=='agent' and v['runs'][0]['parent_step_id']
     payload=query(pg_settings[1],'SELECT input_payload FROM app.career_research_runs WHERE id=%s',(v['runs'][0]['id'],))[0]['input_payload']
     scope=ResearchRepository.scope(payload,1)
     assert not {'jd_text','messages','user_id','skills'}.intersection(scope)
     assert 'skills' not in scope['conditions'] and payload['jd_text']==''
-    arun(investigate(worker_settings));v=jobs(client,g);run=v['runs'][0]
+    arun(investigate(worker_settings,goal_id=g['id']));v=jobs(client,g);run=v['runs'][0]
     assert run['status']=='SUCCEEDED' and run['agent_origin']=='scripted_protocol'
     assert run['model_requests']==4 and run['source_requests']==3
     count=query(pg_settings[1],'SELECT model_requests,source_requests,status FROM app.career_goals WHERE id=%s',(g['id'],))[0]
@@ -88,7 +82,7 @@ def test_transactional_delegation_independent_scope_and_evidence_selection(deleg
 
 
 def test_same_parent_commits_one_child_and_public_api_cannot_set_agent_mode(delegated,worker_settings,pg_settings):
-    client,g=delegated;arun(coordinate(worker_settings))
+    client,g=delegated;arun(coordinate(worker_settings,goal_id=g['id']))
     parent=query(pg_settings[1],'SELECT id,job_id,goal_version FROM app.career_steps WHERE goal_id=%s',(g['id'],))[0]
     async def repeat():
         async with resources(worker_settings) as (old,queue):
@@ -102,11 +96,11 @@ def test_manual_query_does_not_race_pending_automatic_delegation(delegated,worke
     client,g=delegated
     response=client.post(f"/api/career-goals/{g['id']}/research",headers={'Idempotency-Key':uuid4().hex},json={'expected_version':1,'kind':'search','keyword':'后台'})
     assert response.status_code==409 and response.json()['code']=='coordination_in_progress'
-    arun(coordinate(worker_settings));assert len(jobs(client,g)['runs'])==1
+    arun(coordinate(worker_settings,goal_id=g['id']));assert len(jobs(client,g)['runs'])==1
 
 
 def test_goal_change_or_cancel_blocks_old_expert_source_and_commit(delegated,worker_settings,pg_settings):
-    client,g=delegated;arun(coordinate(worker_settings));run=jobs(client,g)['runs'][0];note=notification(pg_settings[1],run['id'])
+    client,g=delegated;arun(coordinate(worker_settings,goal_id=g['id']));run=jobs(client,g)['runs'][0];note=notification(pg_settings[1],run['id'])
     async def take():
         async with resources(worker_settings) as (old,queue):return await ResearchRepository(old.pool).claim(note)
     claim=arun(take())
@@ -121,8 +115,38 @@ def test_goal_change_or_cancel_blocks_old_expert_source_and_commit(delegated,wor
     assert not v['items'] and v['runs'][0]['status']=='CANCELLED' and v['runs'][0]['stale']
 
 
+def test_goal_scoped_research_dispatch_leaves_another_goal_untouched(delegated,worker_settings,pg_settings):
+    """F07Z-279: the stale-run sweep is a write; a goal-scoped dispatch must not cancel B."""
+    client,g=delegated
+    other=client.post('/api/career-goals/',json={'message':'按确认条件研究Java实习，不需要简历。',
+        'conditions':{'direction':'Java','cities':['上海'],'city_policy':'required','auto_research':True,
+                      'recruitment':'intern','graduation_year':2027,'days_per_week':4,'duration_months':3,
+                      'skills':['Java','SQL']}},
+        headers={'Idempotency-Key':uuid4().hex}).json()
+    arun(coordinate(worker_settings,goal_id=g['id']));arun(coordinate(worker_settings,goal_id=other['id']))
+    for goal in (g,other):
+        response=client.post(f"/api/career-goals/{goal['id']}/messages",headers={'Idempotency-Key':uuid4().hex},
+                             json={'expected_version':1,'message':'更新条件'})
+        assert response.status_code==202,response.text
+    def snapshot():
+        rows=query(pg_settings[1],'SELECT goal_id::text,status,fencing_token FROM app.career_research_runs WHERE goal_id IN (%s,%s)',
+                   (g['id'],other['id']))
+        return {row['goal_id']:row for row in rows}
+    before=snapshot();assert set(before)=={g['id'],other['id']}
+    async def scoped():
+        async with resources(worker_settings) as (old,_queue):
+            await ResearchRepository(old.pool).pending_dispatch(goal_id=g['id'])
+    arun(scoped());after=snapshot()
+    assert after[g['id']]['status']=='CANCELLED'
+    assert after[other['id']]==before[other['id']]  # status and fencing token unchanged
+    async def unrestricted():
+        async with resources(worker_settings) as (old,_queue):
+            await ResearchRepository(old.pool).pending_dispatch()
+    arun(unrestricted());assert snapshot()[other['id']]['status']=='CANCELLED'
+
+
 def test_source_budget_is_checked_before_external_transport(delegated,worker_settings,pg_settings):
-    client,g=delegated;arun(coordinate(worker_settings))
+    client,g=delegated;arun(coordinate(worker_settings,goal_id=g['id']))
     query(pg_settings[1],'UPDATE app.career_goals SET source_requests=12 WHERE id=%s RETURNING id',(g['id'],))
     sent=[]
     async def scenario():
@@ -152,8 +176,8 @@ def test_real_sdk_roles_share_authorization_and_goal_counter(delegated,worker_se
         step=len(expert_calls)
         return response('read_research_scope') if step==1 else response('search_jobs',{'keyword':'后台'}) if step==2 else response('read_job',{'job_id':'81001'}) if step==3 else response('finish_research')
     try:
-        arun(coordinate(worker_settings,mode='live',policy=policy,authorization=identity,credentials=key,inner_factory=lambda:httpx.MockTransport(parent)))
-        arun(investigate(worker_settings,provider='live',policy=policy,authorization=identity,credentials=key,model_inner_factory=lambda:httpx.MockTransport(expert)))
+        arun(coordinate(worker_settings,goal_id=g['id'],mode='live',policy=policy,authorization=identity,credentials=key,inner_factory=lambda:httpx.MockTransport(parent)))
+        arun(investigate(worker_settings,goal_id=g['id'],provider='live',policy=policy,authorization=identity,credentials=key,model_inner_factory=lambda:httpx.MockTransport(expert)))
         run=jobs(client,g)['runs'][0];assert run['status']=='SUCCEEDED' and run['agent_origin']=='real_model'
         rows=query(pg_settings[1],'SELECT purpose,count(*) AS n FROM app.model_http_calls WHERE authorization_id=%s GROUP BY purpose',(identity,))
         assert {r['purpose']:r['n'] for r in rows}=={'career_coordination':2,'career_research':4}
@@ -164,12 +188,12 @@ def test_real_sdk_roles_share_authorization_and_goal_counter(delegated,worker_se
 
 
 def test_shared_goal_budget_cannot_restart_on_child_or_new_input(delegated,worker_settings,pg_settings,project_root,tmp_path):
-    client,g=delegated;arun(coordinate(worker_settings));policy=CareerPolicy.load(project_root/'configs/ja03-deepseek-flash.json');identity='test-'+uuid4().hex
+    client,g=delegated;arun(coordinate(worker_settings,goal_id=g['id']));policy=CareerPolicy.load(project_root/'configs/ja03-deepseek-flash.json');identity='test-'+uuid4().hex
     arun(authorize(pg_settings[1],policy,identity));key=tmp_path/'key.env';key.write_text('DEEPSEEK_API_KEY=offline-not-real\n')
     query(pg_settings[1],'UPDATE app.career_goals SET model_requests=12,coordination_research_requests=12 WHERE id=%s RETURNING id',(g['id'],))
     def forbidden(r):pytest.fail('no model HTTP after shared goal limit')
     try:
-        arun(investigate(worker_settings,provider='live',policy=policy,authorization=identity,credentials=key,model_inner_factory=lambda:httpx.MockTransport(forbidden)))
+        arun(investigate(worker_settings,goal_id=g['id'],provider='live',policy=policy,authorization=identity,credentials=key,model_inner_factory=lambda:httpx.MockTransport(forbidden)))
         assert jobs(client,g)['runs'][0]['error_code']=='model_budget_exhausted'
         response=client.post(f"/api/career-goals/{g['id']}/messages",headers={'Idempotency-Key':uuid4().hex},json={'expected_version':1,'message':'继续'})
         assert response.json()['model_requests']==12
@@ -177,7 +201,7 @@ def test_shared_goal_budget_cannot_restart_on_child_or_new_input(delegated,worke
 
 
 def test_selection_other_goal_is_404_and_new_version_does_not_inherit_selection(delegated,worker_settings,pg_settings):
-    client,g=delegated;arun(coordinate(worker_settings));arun(investigate(worker_settings));v=jobs(client,g);r=v['runs'][0]
+    client,g=delegated;arun(coordinate(worker_settings,goal_id=g['id']));arun(investigate(worker_settings,goal_id=g['id']));v=jobs(client,g);r=v['runs'][0]
     m=next(x for x in r['result']['matches'] if x['outcome']!='excluded')
     body={'expected_version':1,'run_id':r['id'],'snapshot_id':m['snapshot_id'],'acknowledge_unknown':True}
     other=client.post('/api/career-goals/',headers={'Idempotency-Key':uuid4().hex},json={'message':'另一个目标'}).json()
@@ -193,7 +217,7 @@ def test_selection_other_goal_is_404_and_new_version_does_not_inherit_selection(
 
 @pytest.mark.parametrize('known',[False,True])
 def test_research_call_history_survives_reclaim_and_blocks_new_paid_request(delegated,worker_settings,pg_settings,project_root,known):
-    client,g=delegated;arun(coordinate(worker_settings));identity='test-'+uuid4().hex
+    client,g=delegated;arun(coordinate(worker_settings,goal_id=g['id']));identity='test-'+uuid4().hex
     policy=CareerPolicy.load(project_root/'configs/ja03-deepseek-flash.json');arun(authorize(pg_settings[1],policy,identity))
     note=notification(pg_settings[1],jobs(client,g)['runs'][0]['id'])
     async def scenario():
@@ -217,7 +241,7 @@ def test_research_call_history_survives_reclaim_and_blocks_new_paid_request(dele
 def test_cached_expert_reclaim_skips_provider_and_source(delegated,worker_settings,pg_settings):
     import asyncio
     from interview_agent.career.research_agent import research,ScriptedResearcher
-    client,g=delegated;arun(coordinate(worker_settings));note=notification(pg_settings[1],jobs(client,g)['runs'][0]['id'])
+    client,g=delegated;arun(coordinate(worker_settings,goal_id=g['id']));note=notification(pg_settings[1],jobs(client,g)['runs'][0]['id'])
     async def cache():
         async with resources(worker_settings) as (old,queue):
             repo=ResearchRepository(old.pool);claim=await repo.claim(note);scope=await repo.agent_scope(claim)

@@ -9,16 +9,27 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from interview_agent.career.content import review_flags, visible_text
+from interview_agent.career.content import review_flags, visible_blocks, visible_text
 from .experience_providers import BRAVE_URL, SearchService
 
 CONNECTOR_ID = 'preparation-interview-experiences'
 SEARCH_URL = BRAVE_URL
 POST_HOST = 'www.nowcoder.com'
 POST_PATH = re.compile(r'/(?:discuss/[0-9]{1,24}|feed/main/detail/[0-9a-f]{32})/?')
+# The public catalog is read without an account. Only the first catalog page is requested and
+# only tourist-visible question blocks can become evidence.
+MIANSTACK_HOST = 'mianstack.com'
+MIANSTACK_CATALOG_URL = 'https://mianstack.com/api/interview-catalog'
+MIANSTACK_PATH = re.compile(r'/interview/([a-z0-9][a-z0-9-]{0,79})/?')
+MIANSTACK_JOBS = {'ai-application': 'ai-app'}
+MIANSTACK_QUESTION_CLASS = 'timeline-content'
 MAX_SEARCH_BYTES = 64 * 1024
 MAX_PAGE_BYTES = 512 * 1024
 PAGE_LIMIT = 2
+# One preparation round is bounded; the free catalog gets a shorter sub-deadline so a slow
+# aggregate site cannot consume the time reserved for the configured (possibly paid) search.
+ROUND_TIMEOUT = 6.0
+CATALOG_TIMEOUT = 2.5
 PASSAGE_CHARS = 420
 PASSAGES_PER_PAGE = 2
 POST_BODY_CLASSES = ('nc-slate-editor-content', 'post-content-box')
@@ -104,16 +115,36 @@ def search_target(scope):
 
 
 def post_url(value):
+    """Canonical identity for an allowed public experience page.
+
+    The same gate is used when a fragment is stored, frozen and reviewed. A catalog
+    aggregate page and the original post may both point at the same interview; callers
+    deduplicate on the returned URL (the original post when one is available).
+    """
     if not isinstance(value, str) or len(value) > 2048:
         return None
     try:
         parts = urlsplit(value)
     except ValueError:
         return None
-    if (parts.scheme != 'https' or parts.netloc.lower() != POST_HOST
-            or not POST_PATH.fullmatch(parts.path)):
+    if parts.scheme != 'https':
         return None
-    return f'https://{POST_HOST}{parts.path.rstrip("/")}'
+    host = parts.netloc.lower()
+    if host == POST_HOST and POST_PATH.fullmatch(parts.path):
+        return f'https://{POST_HOST}{parts.path.rstrip("/")}'
+    if host == MIANSTACK_HOST:
+        match = MIANSTACK_PATH.fullmatch(parts.path)
+        if match:
+            return f'https://{MIANSTACK_HOST}/interview/{match.group(1)}'
+    return None
+
+
+def mianstack_read_url(value):
+    """The tourist view actually read for a catalog entry; keeps the catalog id in the path."""
+    canonical = post_url(value)
+    if canonical and urlsplit(canonical).netloc.lower() == MIANSTACK_HOST:
+        return f'{canonical}/?view=questions'
+    return None
 
 
 def interview_title(title):
@@ -134,7 +165,25 @@ def ranking_signal(row, title, terms):
     return 0, 'vendor_rank'
 
 
-def post_results(results, terms, diagnostics=None):
+class PageBudget:
+    """Detail-page requests shared by the free catalog and the paid fallback in one round."""
+
+    def __init__(self, limit=PAGE_LIMIT):
+        self.limit = limit
+        self.used = 0
+
+    @property
+    def remaining(self):
+        return max(0, self.limit - self.used)
+
+    def take(self):
+        if self.remaining <= 0:
+            return False
+        self.used += 1
+        return True
+
+
+def post_results(results, terms, diagnostics=None, limit=PAGE_LIMIT):
     posts = {}
     for rank, row in enumerate(results[:5], start=1):
         url = post_url(row.get('url')) if isinstance(row, dict) else None
@@ -162,7 +211,7 @@ def post_results(results, terms, diagnostics=None):
             receipt['selection'] = reason
     ranked = sorted(posts.items(), key=lambda item: item[1][0], reverse=True)
     selected = {}
-    for url, (_, title, receipt) in ranked[:PAGE_LIMIT]:
+    for url, (_, title, receipt) in ranked[:limit]:
         if receipt is not None:
             receipt['selection'] = 'selected'
         selected[url] = (title, receipt)
@@ -195,6 +244,138 @@ async def read_body(client, url, content_type, limit, *, method='GET', receipt=N
         if receipt is not None:
             receipt['body_bytes'] = len(body)
         return body
+
+
+def source_identity(url, excerpt=''):
+    """Stable id for one original page and one visible passage."""
+    return 'experience-' + sha256(f'{url}\0{excerpt}'.encode()).hexdigest()[:20]
+
+
+def _catalog_selection(payload, terms):
+    """Pick at most one catalog entry whose visible metadata names the target concept."""
+    items = payload.get('items') if isinstance(payload, dict) else None
+    if not isinstance(items, list):
+        return []
+    ranked = []
+    for index, item in enumerate(items[:20]):
+        if not isinstance(item, dict):
+            continue
+        try:
+            count = int(item.get('questionCount') or 0)
+        except (TypeError, ValueError):
+            count = 0
+        if count <= 0:
+            continue
+        heading = visible_text(str(item.get('heading') or ''))
+        snippet = visible_text(str(item.get('snippet') or ''))
+        metadata = visible_text(json.dumps(item.get('metadata') or {}, ensure_ascii=False))
+        haystack = '\n'.join((heading, snippet, metadata))
+        if any(contains(heading, term) for term in terms):
+            score = 2
+        elif any(contains(haystack, term) for term in terms):
+            score = 1
+        else:
+            continue
+        ranked.append((score, -index, item))
+    if not ranked:
+        return []
+    return [max(ranked, key=lambda row: (row[0], row[1]))[2]]
+
+
+ANCHOR = re.compile(r'<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', re.IGNORECASE | re.DOTALL)
+
+
+def _original_post_url(html):
+    """Prefer the original post over the catalog aggregate page for identity and citation.
+
+    Only an anchor that names itself as the source post counts; unrelated "related reading"
+    links on the aggregate page must not become the citation.
+    """
+    for href, label in ANCHOR.findall(html):
+        if not any(marker in visible_text(label) for marker in ('原帖', '原文')):
+            continue
+        canonical = post_url(href)
+        if canonical and urlsplit(canonical).netloc.lower() != MIANSTACK_HOST:
+            return canonical
+    return None
+
+
+class MianstackCatalog:
+    """Anonymous first-page catalog search plus one tourist detail read.
+
+    It never sends the JD, resume, answers or credentials. Catalog hits are only candidates;
+    a source exists only after a visible question block was read back.
+    """
+
+    def __init__(self, transport=None):
+        self.transport = transport
+
+    async def read(self, client, query, role, terms, *, target_quote, budget=None):
+        sources = []
+        receipt = {'stage': 'mianstack', 'query': query, 'page': 1,
+                   'job': MIANSTACK_JOBS.get(role, '')}
+        params = {'q': query, 'page': 1}
+        if job := MIANSTACK_JOBS.get(role):
+            params['job'] = job
+        try:
+            body = await read_body(client, MIANSTACK_CATALOG_URL, 'application/json',
+                                   MAX_SEARCH_BYTES, params=params, receipt=receipt)
+            if body is None:
+                return sources, receipt
+            payload = json.loads(body)
+            items = payload.get('items') if isinstance(payload, dict) else None
+            receipt['catalog_items'] = len(items) if isinstance(items, list) else 0
+            selected = _catalog_selection(payload, terms)
+            if not selected:
+                receipt.update(result='no_catalog_match')
+                return sources, receipt
+            item = selected[0]
+            receipt['catalog_id'] = str(item.get('id') or '')
+            raw_url = str(item.get('url') or '')
+            if raw_url.startswith('/'):
+                raw_url = f'https://{MIANSTACK_HOST}{raw_url}'
+            detail_url = post_url(raw_url)
+            read_url = mianstack_read_url(detail_url)
+            if read_url is None:
+                receipt.update(result='catalog_entry_unreadable')
+                return sources, receipt
+            receipt['read_url'] = read_url
+            # A detail attempt consumes one page even when the read fails or yields no
+            # on-topic question. The fallback then sees only the remaining budget.
+            if budget is not None and not budget.take():
+                receipt.update(result='page_limit')
+                return sources, receipt
+            page = await read_body(client, read_url, 'text/html', MAX_PAGE_BYTES,
+                                   receipt=receipt, headers={'Accept': 'text/html'})
+            if page is None:
+                return sources, receipt
+            html = page.decode('utf-8')
+            title = visible_text(str(item.get('heading') or ''))[:100] or '面栈公开面经'
+            original_url = _original_post_url(html) or detail_url
+            receipt['original_url'] = original_url
+            fragment = None
+            for block in visible_blocks(html, tag='blockquote',
+                                        within_classes={MIANSTACK_QUESTION_CLASS}):
+                lines = block.splitlines()
+                fragment = first_fragment(lines, terms)
+                if fragment:
+                    break
+            if not fragment:
+                receipt.update(result='no_visible_question')
+                return sources, receipt
+            receipt['result'] = 'retrieved'
+            sources.append({
+                'id': source_identity(original_url, fragment), 'title': title, 'url': original_url,
+                'excerpt': fragment, 'content_sha256': sha256(page).hexdigest(),
+                'fetched_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                'target_quote': target_quote, 'catalog_id': str(item.get('id') or ''),
+                'catalog_url': detail_url, 'read_url': read_url,
+            })
+        except TimeoutError:
+            receipt.update(result='catalog_deadline')
+        except (httpx.HTTPError, ValueError, UnicodeError):
+            receipt.update(result='catalog_error')
+        return sources, receipt
 
 
 def first_fragment(lines, terms, receipt=None):
@@ -265,7 +446,7 @@ class ExperienceLookup:
     """Per-preparation search. Only a verified visible fragment can become a citation."""
 
     def __init__(self, enabled, key, *, service=None, transport=None, record_diagnostics=False,
-                 capture_page=None, semantic_passages=False):
+                 capture_page=None, semantic_passages=False, catalog=None):
         self.enabled = enabled
         self.key = key
         self.service = service or SearchService('brave', BRAVE_URL)
@@ -278,6 +459,7 @@ class ExperienceLookup:
         self.citation_checks = Counter() if record_diagnostics else None
         self.capture_page = capture_page
         self.semantic_passages = semantic_passages
+        self.catalog = catalog
         self.stored = False
 
     def seed(self, sources):
@@ -288,12 +470,28 @@ class ExperienceLookup:
                 continue
             self.sources[identity] = {key: source[key] for key in
                                       ('id', 'title', 'url', 'excerpt', 'content_sha256',
-                                       'fetched_at', 'target_quote') if key in source}
+                                       'fetched_at', 'target_quote', 'catalog_id',
+                                       'catalog_url', 'read_url') if key in source}
             if not self.target_quote:
                 self.target_quote = str(source.get('target_quote') or '')
         if self.sources:
             self.stored = True
             self.status = 'stored'
+
+    def _store_source(self, source):
+        """Add a fragment once per original URL and excerpt (aggregate/direct pages merge)."""
+        if not source.get('url') or not source.get('excerpt'):
+            return None
+        excerpt_hash = sha256(source['excerpt'].encode()).hexdigest()
+        for existing in self.sources.values():
+            if (existing.get('url') == source['url']
+                    and sha256(str(existing.get('excerpt') or '').encode()).hexdigest() == excerpt_hash):
+                for field in ('catalog_id', 'catalog_url', 'read_url'):
+                    if field not in existing and source.get(field):
+                        existing[field] = source[field]
+                return existing['id']
+        self.sources[source['id']] = source
+        return source['id']
 
     def delivered(self):
         """Fragments actually delivered to the planner, including the ones not cited."""
@@ -323,8 +521,44 @@ class ExperienceLookup:
         if target is None:
             self.status = 'no_target'
             return
+        self.target_quote, terms, query = target
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + ROUND_TIMEOUT
+        pages = PageBudget()
+        # The free public catalog runs first with a shorter sub-deadline. It never needs an
+        # account, key or paid admission; the remaining time stays with the search chain.
+        if self.catalog is not None:
+            self.status = 'unavailable'
+            catalog_deadline = min(deadline, loop.time() + CATALOG_TIMEOUT)
+            try:
+                async with asyncio.timeout_at(catalog_deadline), httpx.AsyncClient(
+                        transport=self.transport, follow_redirects=False, trust_env=False) as client:
+                    sources, receipt = await self.catalog.read(
+                        client, terms[0], scope.get('role'), terms, target_quote=self.target_quote,
+                        budget=pages)
+                if self.diagnostics is not None:
+                    self.diagnostics.append(receipt)
+                for source in sources:
+                    self._store_source(source)
+            except TimeoutError:
+                if self.diagnostics is not None:
+                    self.diagnostics.append({'stage': 'mianstack', 'result': 'catalog_deadline'})
+            if self.sources:
+                self.status = 'retrieved'
+                return
         if not self.key or not re.fullmatch(r'[!-~]{1,400}', self.key):
-            self.status = 'missing_credentials'
+            self.status = 'missing_credentials' if self.catalog is None else 'no_passage'
+            return
+        # Never spend the paid admission when the connector was switched off, the shared
+        # detail-page budget is used up, or the round deadline has already passed.
+        if not self.enabled():
+            self.status = 'disabled'
+            return
+        if pages.remaining <= 0:
+            self.status = 'no_passage'
+            return
+        if loop.time() >= deadline:
+            self.status = 'unavailable'
             return
         self.status = 'unavailable'
         if not await admit():
@@ -333,9 +567,8 @@ class ExperienceLookup:
         if not self.enabled():
             self.status = 'disabled'
             return
-        self.target_quote, terms, query = target
         try:
-            async with asyncio.timeout(6), httpx.AsyncClient(
+            async with asyncio.timeout_at(deadline), httpx.AsyncClient(
                     transport=self.transport, follow_redirects=False, trust_env=False) as client:
                 method, options = self.service.request(self.key, query, POST_HOST)
                 body = await read_body(client, self.service.endpoint, 'application/json',
@@ -343,8 +576,9 @@ class ExperienceLookup:
                 if body is None:
                     return
                 for url, (title, candidate) in post_results(
-                        self.service.results(json.loads(body)), terms, self.diagnostics).items():
-                    if not self.enabled():
+                        self.service.results(json.loads(body)), terms, self.diagnostics,
+                        limit=pages.remaining).items():
+                    if not self.enabled() or not pages.take():
                         break
                     client.cookies.clear()
                     fetch = None
@@ -401,9 +635,9 @@ class ExperienceLookup:
         for index, excerpt in enumerate(passages):
             key = f'{url}#{index}' if post_body else url
             identity = 'experience-' + sha256(key.encode()).hexdigest()[:20]
-            self.sources[identity] = {'id': identity, 'title': title, 'url': url, 'excerpt': excerpt,
-                                      'content_sha256': content_sha256, 'fetched_at': fetched_at,
-                                      'target_quote': self.target_quote}
+            self._store_source({'id': identity, 'title': title, 'url': url, 'excerpt': excerpt,
+                                'content_sha256': content_sha256, 'fetched_at': fetched_at,
+                                'target_quote': self.target_quote})
 
     def citation(self, source_id, quote, target_quote, *, diagnostic_prefix=''):
         outcome = self._citation_outcome(source_id, quote, target_quote)

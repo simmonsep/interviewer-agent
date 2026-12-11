@@ -44,6 +44,7 @@ export interface Observation {
 export interface InterviewReference {
   id:string;title:string;url:string;quote:string;question_title:string;
   fetched_at?:string;content_sha256?:string;
+  catalog_id?:string;catalog_url?:string;read_url?:string;
   question_event_ids?:string[]|null;
   origin?:'wiki_reused'|'current_preparation'|'public_experience'|null;
   wiki?:QuestionPayload['wiki']|null;

@@ -65,23 +65,18 @@ export function AgentDock({goal,onLaunch}:{goal:GoalRef|null;onLaunch:(kind:Agen
 
  return <section className="d-agent-dock" data-testid="agent-dock" aria-label="两个求职 Agent 接口">
   <div className="d-dock-head">
-   <div><h2>专属 Agent</h2></div>
-   <p className="d-dock-caption">也可以直接进入某个角色，单独处理简历或进行面试训练。</p>
+   <h2>快捷角色入口</h2>
   </div>
   <div className="d-agent-grid">
    {kinds.map(kind=>{
     const item=copy[kind];
     return <article key={kind} className="d-agent-card" data-testid={`agent-card-${kind}`} data-agent={kind}>
      <header><span className="d-agent-badge" aria-hidden="true">AI</span><h3>{AGENT_LABEL[kind]}</h3><span className="tag">{item.tag}</span></header>
-     <p className="d-agent-intro">{item.intro}</p>
      <p className="d-agent-state" data-testid={`agent-state-${kind}`}>{stateOf(kind)}</p>
      <div className="d-agent-actions">
       <button type="button" className="primary" data-testid={`agent-launch-${kind}`}
        disabled={!goal} onClick={()=>onLaunch(kind)}>{item.launch}</button>
      </div>
-     {/* The route, the frozen mode and the boundary are audit facts, not product
-         copy. They live in 设置 → 关于本版本 so the card face stays readable; the
-         disclosure is one click away and still verifiable, not deleted. */}
     </article>;
    })}
   </div>

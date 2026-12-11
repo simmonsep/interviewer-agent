@@ -190,11 +190,12 @@ try{
   {width:afterRailRestore.width,height:afterRailRestore.height,previous:beforeMin.width+'x'+beforeMin.height});
 
  // ---------------------------------------------------------------- 3c. double-click the top bar over the omnibox
- // F07Z-133: the omnibox is the largest part of the bar, and the old rule skipped every form and
- // input, so most of the bar did not maximise. The narrower exception (buttons only) must cover
- // it without stealing the buttons' own double-click.
- const omniBox=await page.locator('.desktop-topbar input').boundingBox();
- const omniX=omniBox!.x+omniBox!.width/2, omniY=omniBox!.y+omniBox!.height/2;
+ // F07Z-133: the topbar's empty drag area is the largest part of the bar, and the old rule skipped every
+ // form and input, so most of the bar did not maximise. The narrower exception (buttons only) must
+ // cover it without stealing the buttons' own double-click. The one-sentence input is now the
+ // clickable Agent chatbot button, so we double-click the empty strip to the right of it.
+ const omniBox=await page.locator('[data-testid="agent-bot-trigger"]').boundingBox();
+ const omniX=omniBox!.x+omniBox!.width+40, omniY=omniBox!.y+omniBox!.height/2;
  await page.mouse.dblclick(omniX,omniY);
  await delay(1800);
  const afterOmniMax=winInfo(child.pid);

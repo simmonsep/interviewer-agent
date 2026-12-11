@@ -91,6 +91,35 @@ def test_roundtrip_topic_filter_and_idempotent_reprojection(pg_settings, memory)
     assert len(again) == 2  # idempotent: four writes, two keys
 
 
+def test_topic_filter_finds_old_evidence_beyond_recency_window(pg_settings, memory):
+    from datetime import datetime, timedelta, timezone
+
+    target = namespace(uuid4(), uuid4(), 'java-backend')
+    others = [namespace(uuid4(), target[1], target[2]),
+              namespace(target[0], uuid4(), target[2]),
+              namespace(target[0], target[1], 'ai-application')]
+    later = datetime(2026, 11, 30, tzinfo=timezone.utc)
+
+    async def scenario():
+        async with memory_store.store(pg_settings[0].database) as value:
+            rows = [(target, 'old', {'topic_id': 'sql-isolation',
+                                    'observed_at': (later - timedelta(days=30)).isoformat()})]
+            rows += [(target, f'new-{i}', {'topic_id': 'java-concurrency',
+                                          'observed_at': later.isoformat()}) for i in range(19)]
+            rows += [(ns, 'foreign', {'topic_id': 'sql-isolation', 'observed_at': later.isoformat()}) for ns in others]
+            try:
+                await memory_store.project(value, rows)
+                recent = await value.asearch(target, limit=18)
+                assert 'old' not in {hit.key for hit in recent}
+                hits = await memory_store.search(value, target, topics=['sql-isolation'], limit=6)
+                assert [hit['key'] for hit in hits] == ['old']
+            finally:
+                for ns, key, _item in rows:
+                    await value.adelete(ns, key)
+
+    arun(scenario())
+
+
 def test_a_finished_session_projects_and_a_retracted_observation_disappears(context, worker_settings, pg_settings):
     client, goal = context
     done = completed(client, goal, worker_settings)
@@ -195,7 +224,9 @@ def test_a_stale_store_hit_cannot_resurrect_a_retracted_observation(context, wor
     post(client, base(goal) + f'/interview-memory/{target}/retract', {'reason': '这条需要更正。'})
     # The Store still answers with the revoked key; SQL re-validation must drop it.
     prior = frozen_prior(client, goal, worker_settings, pg_settings, FakeProjector([target]))
-    assert target not in {item['id'] for item in prior}
+    recovered = {item['id'] for item in prior}
+    assert target not in recovered
+    assert recovered == {item['id'] for item in observations[1:]}
 
 
 def test_a_store_failure_falls_back_to_the_same_sql_query(context, worker_settings, pg_settings):

@@ -13,15 +13,16 @@ from interview_agent.billing.config import DEFAULT_OPERATION_ATTEMPTS, load_key,
 from interview_agent.billing.ledger import BillingUnavailable
 from interview_agent.runtime.deepseek import BudgetedTransport,DeepSeekProvider
 from .agent import interview,ScriptedInterviewer,InterviewFailure,system_prompt_for
+from .decision_checkpoint import decide
 from .repository import InterviewRepository
 from .billing import InterviewPolicy,InterviewLedger,AUTHORIZATION_ID,default_interview_policy
 
 
-def worker_for(repo,queue,*,provider='disabled',policy=None,authorization=AUTHORIZATION_ID,credentials=None,inner_factory=None,tracer=None):
+def worker_for(repo,queue,*,provider='disabled',policy=None,authorization=AUTHORIZATION_ID,credentials=None,
+               inner_factory=None,tracer=None,saver_factory=None):
     tracer=tracer if tracer is not None else observability.current()
-    async def prepare(claim,lost):
-        if await repo.cached(claim) is not None:return
-        scope=await repo.context(claim);model=None
+    async def evaluate(claim, scope, lost):
+        model=None
         prefill_scope = scope['policy'].get('profile') == 'full'
         max_rounds = DEFAULT_OPERATION_ATTEMPTS
         try:
@@ -48,13 +49,30 @@ def worker_for(repo,queue,*,provider='disabled',policy=None,authorization=AUTHOR
                 prompt = system_prompt_for(scope, prefill_scope=prefill_scope, max_rounds=max_rounds)
                 model = DeepSeekProvider(key.get_secret_value(), transport, system_prompt=prompt, tracer=tracer)
             else:raise BillingUnavailable('model_not_enabled')
-            result=await interview(scope,model,lost,tracer=tracer,prefill_scope=prefill_scope,max_rounds=max_rounds)
-            if not lost.is_set():await repo.save(claim,result,'real_model' if provider=='live' else 'scripted_protocol')
+            return await interview(scope,model,lost,tracer=tracer,prefill_scope=prefill_scope,max_rounds=max_rounds)
+        finally:
+            if model is not None and hasattr(model,'aclose'):await model.aclose()
+
+    async def prepare(claim,lost):
+        if await repo.cached(claim) is not None:return
+        scope=await repo.context(claim)
+        origin = 'real_model' if provider == 'live' else 'scripted_protocol'
+
+        async def run_model():
+            return await evaluate(claim, scope, lost)
+
+        try:
+            if saver_factory is not None and scope.get('answer'):
+                async with saver_factory() as saver:
+                    result, origin, recovered = await decide(saver, repo, claim, scope, origin, run_model)
+                if recovered:
+                    tracer.record('interview.decision_checkpoint_reused', stage='worker')
+            else:
+                result = await run_model()
+            if not lost.is_set():await repo.save(claim,result,origin)
         except BillingUnavailable as error:
             await repo.fail_assessment(claim, waiting=error.code != 'model_payload_rejected', code=error.code)
         except InterviewFailure as error:await repo.fail_assessment(claim,code=error.code,diagnostic=error.diagnostic)
-        finally:
-            if model is not None and hasattr(model,'aclose'):await model.aclose()
     return TaskWorker(repo,queue,f'interview-{uuid4().hex}',prepare=prepare,tracer=tracer)
 
 
@@ -77,11 +95,16 @@ async def run(args):
         else:policy=None
         if policy is not None and args.model_config is not None:
             policy=policy.with_model_settings(read_model_settings(args.model_config))
-        worker=worker_for(repo,queue,provider=args.provider,policy=policy,authorization=args.authorization,credentials=args.credentials)
+        from interview_agent.interview_prep import checkpointer
+        worker=worker_for(repo,queue,provider=args.provider,policy=policy,authorization=args.authorization,
+                          credentials=args.credentials,saver_factory=lambda: checkpointer.saver(settings.database))
+        dispatcher=OutboxDispatcher(repo,queue)
         while True:
-            await OutboxDispatcher(repo,queue).dispatch();await worker.once()
+            await dispatcher.dispatch()
+            received=await worker.once()
             if args.once:return
-            await asyncio.sleep(.5)
+            if not received:
+                await asyncio.sleep(.5)
     finally:await redis.aclose();await pool.close()
 
 

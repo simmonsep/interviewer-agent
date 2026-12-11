@@ -44,7 +44,10 @@ def view(row):
         from interview_agent.interviews.jd_coverage import project
         plan = {**plan, 'jd_coverage': project(plan['jd_coverage'])}
         if plan.get('rationale') and not plan.get('generated_question_count') and not plan.get('wiki_question_count'):
-            plan['rationale'] = '根据岗位要求选择已有题目。'
+            # F07Z-268: a JD plan that produced no new question must not read like a normal plan.
+            plan['rationale'] = ('岗位要求已读取，但本轮没有补充出新题；本次主要使用已有题源。'
+                                 if plan.get('generation_status') == 'degraded'
+                                 else '根据岗位要求选择已有题目。')
     return {
         'id': str(row['id']), 'status': row['status'], 'goal_version': row['goal_version'],
         'version': row['version'], 'role': row['role'], 'mode': row['mode'],
@@ -73,6 +76,18 @@ class PreparationRepository:
         self.tracer = tracer if tracer is not None else observability.current()
 
     # ------------------------------------------------------------------ API surface
+
+    async def _training_proposal(self, conn, goal):
+        action = goal['action'] or {}
+        if goal['status'] != 'WAITING_FOR_TOOL' or action.get('type') != 'prepare_training':
+            return None
+        step = await (await conn.execute(
+            '''SELECT id,status,candidate FROM app.career_steps
+               WHERE goal_id=%s AND goal_version=%s ORDER BY cycle DESC LIMIT 1''',
+            (goal['id'], goal['version']))).fetchone()
+        if step and step['status'] == 'SUCCEEDED' and step['candidate'] == action:
+            return str(step['id'])
+        return None
 
     async def create(self, principal, gid, key, value):
         async with self.pool.connection() as conn, conn.transaction():
@@ -177,6 +192,8 @@ class PreparationRepository:
                     or (not bound_draft_id and digest(draft['payload']['target']) != digest(target))):
                 raise ApiError('draft_stale', 409)
         selected = {'preparation_intake': {'target_sha256': digest(target), 'bound_draft_id': bound_draft_id}}
+        if proposal := await self._training_proposal(conn, goal):
+            selected['training_proposal_step_id'] = proposal
         if value.preferred_topics:
             selected['preferred_topics'] = value.preferred_topics
         if experience:
@@ -369,11 +386,27 @@ class PreparationRepository:
                 (claim.message.operation_id,))
             return True
 
+    async def frozen_public_source_current(self, claim, reference):
+        from interview_agent.question_banks.public_sources import frozen_version_current
+
+        async with self.pool.connection() as conn, conn.transaction():
+            row = await self._owned(conn, claim)
+            return bool(row and await frozen_version_current(conn, row['user_id'], row['role'], reference))
+
     async def mark_waiting(self, claim, plan):
         async with self.pool.connection() as conn, conn.transaction():
             owned = await self._owned(conn, claim)
             if not owned:
                 return False
+            from interview_agent.question_banks.public_sources import frozen_version_current
+            passages = [item.get('experience_reference') or {} for item in (plan or {}).get('generated_questions', ())]
+            if suggestion := (plan or {}).get('wiki_suggestion'):
+                passages.append(suggestion.get('experience_reference') or {})
+            for reference in passages:
+                if reference.get('frozen_excerpt_sha256') and not await frozen_version_current(
+                        conn, owned['user_id'], owned['role'], reference):
+                    await self._finish(conn, owned['id'], 'STALE', 'experience_source_changed')
+                    return False
             if plan and plan.get('wiki_suggestion'):
                 from interview_agent.interview_wiki.repository import record_public_draft
                 plan = dict(plan)
@@ -390,11 +423,23 @@ class PreparationRepository:
 
     async def start_session(self, claim, session_id):
         async with self.pool.connection() as conn, conn.transaction():
-            if not await self._owned(conn, claim):
+            # Match create_at's lock order so a concurrent goal update can finish first.
+            goal = await (await conn.execute(
+                'SELECT id,version,status,action FROM app.career_goals WHERE id=%s AND user_id=%s FOR UPDATE',
+                (claim.resource_id, claim.user_id))).fetchone()
+            row = await self._owned(conn, claim)
+            if not row:
                 return False
             await conn.execute('''UPDATE app.career_interview_preparations SET status='SUCCEEDED',session_id=%s,
                 lease_until=NULL,revision=revision+1,updated_at=clock_timestamp() WHERE id=%s''',
                                (session_id, claim.message.operation_id))
+            proposal = (row['frozen'] or {}).get('training_proposal_step_id')
+            if (proposal and goal and goal['version'] == row['goal_version']
+                    and proposal == await self._training_proposal(conn, goal)):
+                await conn.execute(
+                    """UPDATE app.career_goals SET status='WAITING_FOR_USER',action=NULL,
+                       revision=revision+1,updated_at=clock_timestamp() WHERE id=%s""",
+                    (goal['id'],))
         self.tracer.record('preparation.started', stage='preparation', session_id=str(claim.message.operation_id))
         return True
 
@@ -576,8 +621,11 @@ class PreparationRepository:
                         official_targets.setdefault(match.topic_id, match)
                 keys = list(dict.fromkeys([*official_targets, *targets]))
                 wiki, published_wiki_reference_topics = await active_questions(
-                    conn, row['user_id'], row['role'], keys, include_events=include_events)
+                    conn, row['user_id'], row['role'], keys, include_events=include_events,
+                    coverage=sorted(coverage, key=priority))
                 for question in wiki:
+                    if question.get('target_requirement_id'):
+                        continue  # A concept match already points to the current JD clause.
                     if match := official_targets.get(wiki_reference_topic(question)):
                         question['target_quote'] = match.quote
                         if match.requirement_id:
@@ -631,7 +679,8 @@ class PreparationRepository:
             **({'jd_input_scope': jd_input_scope} if jd_input_scope else {}),
             **({'preferred_topics': preferred_topics, 'unmatched_preferences': unmatched_preferences}
                if preferred_topics else {}),
-            **{key: intake[key] for key in ('question_banks', 'allow_project_questions', 'experience_selection', 'preparation_intake')
+            **{key: intake[key] for key in ('question_banks', 'allow_project_questions', 'experience_selection',
+                                          'preparation_intake', 'training_proposal_step_id')
                if key in intake},
             'material_revision': row['material_revision'],
             'target': {k: target[k] for k in ('kind',) if k in target}

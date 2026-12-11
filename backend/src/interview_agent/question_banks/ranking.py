@@ -19,6 +19,46 @@ from typing import Any, Iterable
 # Chinese text has no spaces, so a keyword is "a run of ASCII terms or a CJK bigram".
 _ASCII = re.compile(r'[a-zA-Z][a-zA-Z0-9+#._-]*')
 
+# Groups describe teaching points that have multiple expressions across the JD and question bank.
+# Each point requires every group to match. Broad words like "evaluation" and "memory" alone
+# cannot connect a role to a question.
+_CONCEPTS = {
+    'java': (r'\bjava\b',),
+    'go': (r'\b(?:(?-i:Go)|golang|goroutines?)\b',),
+    'rest-api': (r'\brest(?:ful)?\s+apis?\b|REST接口',),
+    'python-async': (
+        r'\b(?:coroutines?|asyncio|async(?:hronous)?\s+Python|Python\b[^.\n]{0,75}\basync(?:hronous)?)\b|Python协程',
+    ),
+    'graph-workflow': (
+        r'\blanggraph\b',
+        r'\b(?:application frameworks?|langgraph workflows?|agent orchestration)\b|状态图编排|工作流编排',
+    ),
+    'retrieval-evaluation': (
+        r'\b(?:retriev\w*|rerank\w*)\b|检索|召回|重排',
+        r'\b(?:evaluat\w*|relevan\w*|ndcg|precision@\d+|recall@\d+)\b|评估|评测|相关性|召回率',
+    ),
+    'graph-memory': (
+        r'\blanggraph\b',
+        r'\b(?:memory|checkpoints?|checkpointing|checkpointers?|thread_id|postgresstore|inmemorystore)\b|会话状态|长期记忆|跨会话记忆|检查点',
+    ),
+    'graph-interrupt': (
+        r'\blanggraph\b',
+        r'\b(?:human approval|human-in-the-loop|interrupts?|resume a paused)\b|人工审批|人工确认|中断恢复',
+    ),
+    'workflow-recovery': (
+        r'\b(?:workflows?|agents?|graphs?|tasks?|jobs?)\b|工作流|图状态|本轮|任务|流程',
+        r'\b(?:checkpoints?|checkpointing|resume|resuming|crash recovery)\b|断点续[跑传]|持久化恢复|重启后继续|挂掉之后[^。！？]{0,20}接着',
+    ),
+}
+_CONCEPT_MATCHERS = {concept: tuple(re.compile(pattern, re.I | re.ASCII) for pattern in groups)
+                     for concept, groups in _CONCEPTS.items()}
+
+
+def teaching_concepts(text: str) -> frozenset[str]:
+    """Match a small versioned vocabulary of specific bilingual teaching points."""
+    return frozenset(concept for concept, groups in _CONCEPT_MATCHERS.items()
+                     if all(pattern.search(text) for pattern in groups))
+
 
 def keywords(text: str) -> set[str]:
     lowered = (text or '').lower()

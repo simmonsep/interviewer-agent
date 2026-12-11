@@ -233,15 +233,16 @@ def compile_interview_context(scope, budget_bytes=None):
         view['unasked_core_with_candidates'] = sum(priority(row) == 0 for row in uncovered)
         view['adjacent_candidates_allowed'] = adjacent_allowed
     if pack.get('topics'):
+        from .candidates import displayed_candidates, unmatched_source_ids
         topics = pack['topics']
+        unmatched = unmatched_source_ids(scope)
         # The topic map is stored as JSONB. The array is the frozen selection order.
         ordered_topics = {identity: topics[identity] for identity in (pack.get('topic_order') or topics)
-                          if identity in topics}
+                          if identity in topics and identity not in unmatched}
         from ..question_banks.ranking import suggest_topics
         if core_available:
             picked = [{'id': identity, 'title': str(ordered_topics[identity].get('title') or identity)}
-                      for identity in (pack.get('topic_order') or ordered_topics)
-                      if identity in core_available][:5]
+                      for identity in ordered_topics if identity in core_available][:5]
         else:
             picked = suggest_topics(ordered_topics, jd_text=context.get('jd_text', ''),
                                     direction=context.get('direction', ''), limit=5)
@@ -256,16 +257,15 @@ def compile_interview_context(scope, budget_bytes=None):
                 candidate['has_public_reference'] = True
                 if anchor := item['generated'].get('target_quote'):
                     candidate['reference_target_quote'] = anchor
-            if item.get('experience_reference'):
-                candidate['source'] = 'public_experience'
-                candidate['has_experience_reference'] = True
-            elif item.get('wiki'):
+            if item.get('wiki'):
                 candidate['source'] = 'wiki'
                 candidate['has_wiki'] = True
+            if item.get('experience_reference'):
+                candidate.setdefault('source', 'public_experience')
+                candidate['has_experience_reference'] = True
             generated.append(candidate)
         if generated:
             view['generated_candidates'] = generated
-        from .candidates import displayed_candidates
         preferred = displayed_candidates(scope, limit=5)
         if preferred:
             titles = scope['pack']['topics']
@@ -400,6 +400,9 @@ def compact_scope_message(text, excess_bytes):
     view = json.loads(text)
     cuts = view['model_view_truncation']
     cuts[:] = [cut for cut in cuts if cut not in ('budget.fitted', 'budget.exhausted')]
+    comparison = (view.get('current_topic') or {}).get('followup_comparison') or {}
+    if comparison.pop('choices', None) is not None:
+        cuts.append('budget.followup_choices')
     _fit(view, target_bytes, size=lambda value: string_bytes(encode(value)), mark_fit=False)
     if string_bytes(encode(view)) > target_bytes and view['early_anchors']:
         # Keep the ids required to re-read an early answer; its preview is optional.

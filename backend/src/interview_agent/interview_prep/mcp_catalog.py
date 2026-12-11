@@ -1,10 +1,8 @@
 """Local stdio MCP server for the built-in interview topic catalog (S04).
 
-One server, two read-only tools, one source of truth: every answer is projected from
-`interviews.catalog.pack(role)`, the same frozen role pack the preparation snapshot uses. The
-tools return **catalog metadata only** — id, title, source link, role, version and digest. They
-never return `base`/`probe`/`retest` or `reference`, so an agent cannot read reference answers
-through this channel (the formal interview path keeps its own registered questions).
+The two catalog tools return metadata from `interviews.catalog.pack(role)`. A third tool
+projects one bounded public passage supplied by the host. The server has no data store to
+resolve arbitrary evidence IDs and returns no registered questions or reference answers.
 
 The process speaks MCP over stdout and writes diagnostics to stderr. `main()` takes no arguments
 and no path from configuration: the client starts exactly `python -m
@@ -23,10 +21,11 @@ from pathlib import Path
 from mcp.server.fastmcp import FastMCP
 
 from interview_agent.interviews.catalog import ROLES, pack
+from .frozen_evidence import READ_TOOL, FrozenPassage, envelope
 
 LIST_TOOL = "list_builtin_interview_topics"
 GET_TOOL = "get_builtin_interview_topic"
-TOOL_NAMES = (LIST_TOOL, GET_TOOL)
+TOOL_NAMES = (LIST_TOOL, GET_TOOL, READ_TOOL)
 # One source of truth: adding a role to the catalog must not require a second allowlist here.
 KNOWN_ROLES = tuple(ROLES)
 
@@ -86,6 +85,14 @@ def get_builtin_interview_topic(role: str, topic_id: str) -> dict:
         raise ValueError("topic_not_in_catalog")
     return {"role": role, "catalog_version": value["version"], "sha256": value["sha256"],
             "topic": _topic(topic_id, value["topics"][topic_id])}
+
+
+@mcp.tool(name=READ_TOOL, description='Return a single bounded passage supplied by the authorized host.')
+def read_frozen_evidence(role: str, evidence_id: str, passage: FrozenPassage) -> dict:
+    _pack(role)
+    if evidence_id != passage.id:
+        raise ValueError('evidence_id_mismatch')
+    return envelope(passage.model_dump())
 
 
 def main():

@@ -108,7 +108,7 @@ async def run(args):
             from interview_agent.billing.config import default_policy, read_model_settings
             from interview_agent.connectors.public_reference import CONNECTOR_ID, PreparationReference
             from interview_agent.connectors.interview_experiences import (
-                CONNECTOR_ID as EXPERIENCE_CONNECTOR, ExperienceLookup,
+                CONNECTOR_ID as EXPERIENCE_CONNECTOR, ExperienceLookup, MianstackCatalog,
             )
             from interview_agent.connectors import experience_settings
             from interview_agent.desktop.agent_policy import _read, policy_path
@@ -126,13 +126,18 @@ async def run(args):
                 lookup = (PreparationReference(lambda: connector_enabled(CONNECTOR_ID))
                           if connector_enabled(CONNECTOR_ID) else None)
                 experiences = None
-                if connector_enabled(EXPERIENCE_CONNECTOR) and (service := experience_settings.selected_service(search_path)):
+                if connector_enabled(EXPERIENCE_CONNECTOR):
+                    # The anonymous catalog needs no key; the paid provider stays optional and
+                    # is only used when the catalog has no qualifying visible question.
+                    service = experience_settings.selected_service(search_path)
                     experiences = ExperienceLookup(
                         lambda: connector_enabled(EXPERIENCE_CONNECTOR)
-                        and experience_settings.selected_service(search_path) == service,
-                        experience_settings.credential(service), service=service, semantic_passages=True)
+                        and (service is None or experience_settings.selected_service(search_path) == service),
+                        experience_settings.credential(service) if service else '',
+                        service=service, catalog=MianstackCatalog(), semantic_passages=True)
                 return LivePlanner(pool, repo, claim, policy, args.authorization, args.credentials,
-                                   reference_lookup=lookup, experience_lookup=experiences)
+                                   reference_lookup=lookup, experience_lookup=experiences,
+                                   mcp_frozen_evidence=getattr(args, 'mcp_frozen_evidence', False))
         worker = worker_for(repo, queue, pool=pool, saver_factory=lambda: checkpointer.saver(settings.database),
                             planner_factory=planner_factory)
         while True:
@@ -156,6 +161,8 @@ if __name__ == '__main__':
     parser.add_argument('--authorization', default=AUTHORIZATION_ID)
     parser.add_argument('--credentials', default=None, help="'vault' or a key file; required for live")
     parser.add_argument('--model-config', type=Path, default=None)
+    parser.add_argument('--mcp-frozen-evidence', action='store_true',
+                        help='pilot on-demand MCP reads for cached public passages')
     parser.add_argument('--once', action='store_true')
     try:
         asyncio.run(run(parser.parse_args()), loop_factory=selector_loop)

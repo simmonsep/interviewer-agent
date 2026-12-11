@@ -281,6 +281,12 @@ class InterviewRepository:
             from interview_agent.interview_wiki.repository import versions_usable
             if not await versions_usable(conn, user_id, wiki_ids):
                 raise ApiError('wiki_source_withdrawn', 409)
+        from interview_agent.question_banks.public_sources import frozen_version_current
+        for item in generated_questions:
+            reference = item.get('experience_reference') or {}
+            if reference.get('frozen_excerpt_sha256') and not await frozen_version_current(
+                    conn, user_id, value.role, reference):
+                raise ApiError('experience_source_changed', 409)
         if value.draft_id:
             if ids:raise ApiError('choose_draft_or_facts',400)
             d=await (await conn.execute('SELECT * FROM app.career_material_drafts WHERE id=%s AND goal_id=%s',(value.draft_id,gid))).fetchone()
@@ -477,24 +483,35 @@ class InterviewRepository:
         if mode!='coaching':return []
         where='''SELECT o.id,o.session_id,o.answer_id,o.payload,s.goal_version,s.input_payload->'application' AS application
             FROM app.career_interview_observations o
-            JOIN app.career_interviews s ON s.id=o.session_id WHERE o.goal_id=%s AND s.status='COMPLETED'
+            JOIN app.career_interviews s ON s.id=o.session_id AND s.goal_id=o.goal_id
+            JOIN app.career_goals g ON g.id=s.goal_id
+            WHERE o.goal_id=%s AND g.user_id=%s AND s.status='COMPLETED'
             AND s.input_payload#>>'{policy,role}'=%s AND NOT EXISTS(SELECT 1 FROM app.career_interview_corrections c WHERE c.observation_id=o.id)'''
         tail=' ORDER BY o.created_at DESC,o.id DESC LIMIT 6'
+        params = (gid, user_id, role)
+        topics = pack.get('topic_order') or []
         ids=None
         if self.projector is not None:
             try:
-                ids=await self.projector.candidates(user_id,gid,role,topics=pack.get('topic_order'),limit=6)
+                ids=await self.projector.candidates(user_id,gid,role,topics=topics,limit=6)
             except Exception as error:
                 self.tracer.record('memory.degraded',stage='memory',reason_code=type(error).__name__,
                                    goal_id=str(gid))
                 ids=None
         if ids:
-            rows=await (await conn.execute(where+' AND o.id=ANY(%s::uuid[])'+tail,(gid,role,ids))).fetchall()
-            order={str(identity):index for index,identity in enumerate(ids)}
-            return sorted(rows,key=lambda row:order.get(str(row['id']),len(order)))
-        # An empty projection means the index has nothing yet (older sessions, fresh goal):
-        # that is not "no history", so the same SQL query still answers. SQL stays authoritative.
-        return await (await conn.execute(where+tail,(gid,role))).fetchall()
+            rows=await (await conn.execute(where+' AND o.id=ANY(%s::uuid[])'+tail,(*params,ids))).fetchall()
+            if rows:
+                order={str(identity):index for index,identity in enumerate(ids)}
+                return sorted(rows,key=lambda row:order.get(str(row['id']),len(order)))
+            self.tracer.record('memory.degraded', stage='memory', reason_code='store_candidates_invalid',
+                               goal_id=str(gid))
+        if self.projector is not None and topics:
+            rows = await (await conn.execute(
+                where+" AND o.payload->>'topic_id'=ANY(%s::text[])"+tail, (*params, topics),
+            )).fetchall()
+            if rows:
+                return rows
+        return await (await conn.execute(where+tail,params)).fetchall()
 
     async def _event(self,conn,sid,kind,payload,key=None,hashed=None):
         return await (await conn.execute('''INSERT INTO app.career_interview_events(session_id,seq,kind,payload,request_id,request_hash)
@@ -795,9 +812,13 @@ class InterviewRepository:
             or s['version']!=r['session_version'] or str(root[0]['user_id'])!=claim.user_id or str(root[0]['id'])!=claim.resource_id or r['goal_version']!=claim.message.resource_version):return None
         return rows
 
-    async def pending_dispatch(self,recovery_seconds=5):
+    async def pending_dispatch(self,recovery_seconds=5,goal_id=None):
+        # goal_id is optional so an evaluation can publish only its own synthetic sessions while
+        # the production loop still scans every runnable session.
+        session_scope=' AND goal_id=%s' if goal_id is not None else ''
+        session_params=(goal_id,) if goal_id is not None else ()
         async with self.pool.connection() as conn:
-            sessions=await (await conn.execute("SELECT id,goal_id FROM app.career_interviews WHERE status IN ('PENDING','RUNNING','WAITING_FOR_USER','WAITING_CREDENTIALS') ORDER BY created_at,id LIMIT 100")).fetchall()
+            sessions=await (await conn.execute("SELECT id,goal_id FROM app.career_interviews WHERE status IN ('PENDING','RUNNING','WAITING_FOR_USER','WAITING_CREDENTIALS')"+session_scope+" ORDER BY created_at,id LIMIT 100",session_params)).fetchall()
             for item in sessions:
                 # A session whose goal was removed (test cleanup, deleted goal) must not abort the
                 # whole dispatch loop: that exception escaped once() and killed the worker, and the
@@ -809,10 +830,12 @@ class InterviewRepository:
                                        reason_code='resource_unavailable',error_category='queue',
                                        session_id=str(item['id']))
                     continue
+            run_scope=' AND s.goal_id=%s' if goal_id is not None else ''
+            run_params=(recovery_seconds,goal_id) if goal_id is not None else (recovery_seconds,)
             return await (await conn.execute("""SELECT r.id AS outbox_id,r.id AS operation_id,r.job_id,r.goal_version AS resource_version
                 FROM app.career_interview_runs r JOIN app.career_interviews s ON s.id=r.session_id
                 WHERE s.status IN ('PENDING','RUNNING') AND (r.status='PENDING' OR (r.status='RUNNING' AND r.lease_until<=clock_timestamp()))
-                AND (r.dispatched_at IS NULL OR r.dispatched_at<=clock_timestamp()-(%s*interval '1 second')) ORDER BY r.created_at LIMIT 100""",(recovery_seconds,))).fetchall()
+                AND (r.dispatched_at IS NULL OR r.dispatched_at<=clock_timestamp()-(%s*interval '1 second'))"""+run_scope+""" ORDER BY r.created_at LIMIT 100""",run_params)).fetchall()
 
     async def mark_dispatched(self,identity):
         async with self.pool.connection() as conn:await conn.execute('UPDATE app.career_interview_runs SET dispatched_at=clock_timestamp(),dispatch_count=dispatch_count+1 WHERE id=%s',(identity,))
@@ -856,6 +879,22 @@ class InterviewRepository:
             if not rows:raise ValueError('interview_claim_expired')
             return rows[2]['candidate']
 
+    async def check_decision_recovery(self, claim, *, has_candidate):
+        from interview_agent.billing.ledger import BillingUnavailable
+
+        async with self.pool.connection() as conn, conn.transaction():
+            rows = await self._owned(conn, claim)
+            if not rows:
+                raise BillingUnavailable('model_execution_expired')
+            run = rows[2]
+            prior = await (await conn.execute(
+                'SELECT state FROM app.model_http_calls WHERE operation_id=%s', (run['id'],),
+            )).fetchall()
+            if any(call['state'] != 'KNOWN' for call in prior):
+                raise BillingUnavailable('model_usage_unknown')
+            if not has_candidate and run['model_requests']:
+                raise BillingUnavailable('interview_resume_requires_new_input')
+
     async def admit_scripted(self,claim):
         from interview_agent.billing.ledger import BillingUnavailable
         async with self.pool.connection() as conn,conn.transaction():
@@ -889,6 +928,13 @@ class InterviewRepository:
             rows=await self._owned(conn,claim)
             if not rows:return False
             root,s,r=rows;scope=r['input_payload'];d=validate_decision(scope,r['candidate'])
+            question = question_payload(scope, d) if d.action != 'finish' else None
+            reference = (question or {}).get('experience_reference') or {}
+            if reference.get('frozen_excerpt_sha256'):
+                from interview_agent.question_banks.public_sources import frozen_version_current
+                if not await frozen_version_current(conn, root[0]['user_id'], scope['policy']['role'], reference):
+                    await self._end(conn, s, 'STALE', 'experience_source_changed')
+                    return True
             if d.observation:
                 current=scope['current_question']
                 current_topic=topic(scope,current['topic_id'])
@@ -907,7 +953,6 @@ class InterviewRepository:
                 await self._retain_unasked_public_question(conn, root[0]['user_id'], s)
             else:
                 if d.action=='teach_and_retest':await self._event(conn,s['id'],'explanation',{'topic_id':d.topic_id,'text':d.explanation,'evidence_id':d.observation.evidence_id,'evidence_quote':d.observation.evidence_quote,'origin':r['origin']})
-                question = question_payload(scope,d)
                 event = await self._event(conn,s['id'],'question',question)
                 if question.get('source') in ('jd_generated', 'public_experience') and question['kind'] == 'base':
                     from interview_agent.interview_wiki.repository import record_used_question

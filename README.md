@@ -6,10 +6,10 @@ Interview Workbench 是本地运行的求职与技术面试练习应用。你可
 
 1. 注册本地账号，创建求职目标，可以直接粘贴 JD。
 2. 按 JD 开始完整模拟。可留空让 Agent 综合出题，也可自选重点，支持有简历和无简历两种输入。
-3. 选择内置题库或导入自己的题库，生成准备方案并确认开场。
-4. 回答技术问题、查看复盘。训练材料支持导入、草稿版本与导出。
+3. 选择内置题库或导入自己的题库，生成准备方案并确认开场。侧栏与记录页的「题库」入口统一进入「面试资料」设置页，无求职目标也可管理和导入题库。
+4. 回答技术问题、查看复盘。训练材料支持导入、草稿版本与导出；已核实的公开面经片段保留来源目录与实际阅读地址，可在面板中整理为 Wiki 草稿或撤回。
 
-默认使用本地脚本模式演示完整流程。真实模型由使用者显式开启并提供自己的 API Key 和预算。面经搜索是可选连接器，默认关闭，百度千帆和 Brave 分别使用搜索凭据。面经片段为考法线索，自动评分依据来自题库或已核实的评审规则。搜索词按岗位类别和考点生成。简历、JD 正文和回答有各自的模型调用范围。
+默认使用本地脚本模式演示完整流程。真实模型由使用者显式开启并提供自己的 API Key 和预算。面经搜索是可选连接器，默认关闭，百度千帆和 Brave 分别使用搜索凭据。面经片段为考法线索，自动评分依据来自题库或已核实的评审规则。搜索词按岗位类别和考点生成。简历、JD 正文和回答有各自的模型调用范围。单场面试 Worker 支持决策检查点复用与空闲退避，保留 `--once`、Outbox、ACK、租约、幂等和费用门禁契约。
 
 ## Windows x64 桌面预览
 
@@ -70,15 +70,21 @@ pnpm --dir apps/web dev
 | 准备与面试 | LangGraph／LangChain 编排，后端约束工具、状态与用量。题库、岗位文本和可选公共正文帮助出题 |
 | 评测 | 模拟传输、场次回放、按考点覆盖、成对真实评测。评测样例使用合成数据 |
 
-源码入口位于 `backend/src/interview_agent`、`apps/web`、`apps/desktop`。测试、SQL 迁移、依赖锁文件和内置样例随源码提供。
+源码入口位于 `backend/src/interview_agent`、`apps/web`、`apps/desktop`。测试、SQL 迁移（当前至 `054_interview_public_source_provenance.sql`，从旧版升级与首次初始化均执行同一 `interview_agent.storage` 迁移命令）、依赖锁文件和内置样例随源码提供。
 
 ## 验证和后续
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q backend/tests/test_interview_experiences.py -m "not postgres and not redis"
+.\.venv\Scripts\python.exe -m pytest -q backend/tests/test_interview_wiki_contract.py backend/tests/test_oc30r3_browser_assets.py backend/tests/test_interview_experiences.py -m "not postgres and not redis"
+node apps/web/tests/browser-lookup.test.cjs
 pnpm --dir apps/web typecheck
+pnpm --dir apps/web build
 ```
 
-桌面安装包为未签名的本地预览。自动更新、生产托管以及跨平台安装各有独立的实现与验收计划。Windows 打包脚本使用开发机工具链路径，可按本机环境调整。[后续路线](docs/ROADMAP.md)
+可选的三组浏览器验收（资料与题库设置页、公开来源与 Wiki、工作台全流程）位于 `apps/web/tests/{oc18-materials-surface,public-sources-panel,workbench-full-flow}.mts`，可通过 `python -m interview_agent.evaluation.browser_session` 在隔离测试库上以 `scripted` 模式运行；需要本机 Chromium 或执行 `pnpm --dir apps/web exec playwright install --only-shell chromium`，默认产物写入已忽略的 `test-results/` 与 `.private/` 目录。
+
+同机单 Worker 短突发基准参考（4C8G 单机回环测试 API、单 Worker、16 场、`scripted` 模型、无外网调用）：采用空闲退避后，提交回答到业务结果可见的 nearest-rank P95 正序由 `23.305 s` 降至 `11.559 s`，倒序由 `23.364 s` 降至 `14.774 s`，重复提交 202／409 业务结果唯一且 5 项实库恢复回归通过。该组数据仅用于同机短突发瓶颈验证，不作为云端真实模型延迟或长期稳态容量承诺。
+
+桌面安装包（`v0.6.0`）为未签名的本地预览，独立于本次源码同步。自动更新、多阶段面试演进、双机压测、生产托管以及跨平台安装各有独立的实现与验收计划。Windows 打包脚本使用开发机工具链路径，可按本机环境调整。[后续路线](docs/ROADMAP.md)
 
 本项目原创部分使用 MIT 许可证。第三方依赖和资料适用各自条款。[许可证](LICENSE) · [第三方声明](docs/third-party/NOTICE.md)

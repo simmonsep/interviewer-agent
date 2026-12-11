@@ -16,6 +16,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from interview_agent.interview_prep import mcp_catalog
+from interview_agent.interview_prep.frozen_evidence import FrozenEvidence, READ_TOOL, envelope
 from interview_agent.interview_prep.mcp_client import (DEFAULT_TIMEOUT_SECONDS, GET_TOOL,
                                                        LIST_TOOL, SOURCE_ROOT, McpCatalogClient,
                                                        McpCatalogError, default_server_params)
@@ -54,7 +55,7 @@ def test_the_raw_sdk_discovers_then_calls_the_server():
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 tools = await session.list_tools()
-                assert {tool.name for tool in tools.tools} == {LIST_TOOL, GET_TOOL}
+                assert {tool.name for tool in tools.tools} == {LIST_TOOL, GET_TOOL, READ_TOOL}
                 result = await session.call_tool(LIST_TOOL, {"role": ROLE})
                 assert result.isError is False
                 payload = json.loads(result.content[0].text)
@@ -103,6 +104,43 @@ def test_an_unknown_topic_is_refused_by_the_client():
     with pytest.raises(McpCatalogError) as error:
         run(scenario())
     assert error.value.code == "mcp_tool_error"
+
+
+def test_one_frozen_passage_roundtrips_over_stdio():
+    text = '面试官问了如何根据 Agent 轨迹区分选题失败与执行失败。'
+    source = envelope({'id': 'experience-1', 'title': '样本', 'url': 'https://www.nowcoder.com/discuss/210001',
+                       'excerpt': text, 'content_sha256': 'a' * 64})
+
+    async def scenario():
+        async with McpCatalogClient(ROLE, timeout=20) as catalog:
+            assert await catalog.read_evidence(source) == source
+
+    run(scenario())
+
+
+@pytest.mark.parametrize('active', [False, True])
+def test_unavailable_frozen_passage_never_counts_as_delivered(active):
+    from interview_agent.connectors.interview_experiences import ExperienceLookup
+
+    attempted = []
+
+    class Catalog:
+        async def read_evidence(self, source):
+            attempted.append(source['id'])
+            raise McpCatalogError('mcp_timeout')
+
+    async def authorized(source):
+        return active
+
+    lookup = ExperienceLookup(lambda: False, '')
+    lookup.seed([{'id': 'owned', 'title': '公开面经', 'url': 'https://www.nowcoder.com/discuss/210001',
+                  'excerpt': '这是需要逐字引用和核对的公开来源节选内容。', 'content_sha256': 'a' * 64}])
+    reader = FrozenEvidence(Catalog(), lookup, authorized, None)
+    assert run(reader.read('foreign')) == {'status': 'evidence_not_in_scope'}
+    assert run(reader.read('owned')) == {'status': 'evidence_unavailable'}
+    assert run(reader.read('owned')) == {'status': 'evidence_read_limit'}
+    assert attempted == (['owned'] if active else [])
+    assert lookup.delivered() == []
 
 
 def test_an_unknown_role_is_refused_before_a_process_is_started():

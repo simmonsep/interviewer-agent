@@ -26,6 +26,7 @@ SOURCE_TIERS = {
     'builtin_bank': 3,
 }
 PREFERRED_TIERS = frozenset(range(0, 3))
+JD_REUSE_SOURCES = frozenset({'saved_experience', 'public_experience', 'wiki', 'private_bank'})
 
 
 def source_of(topic):
@@ -49,6 +50,17 @@ def source_of(topic):
 
 def tier_of(topic):
     return SOURCE_TIERS[source_of(topic)]
+
+
+def unmatched_source_ids(scope):
+    """Keep fallback from reopening unmatched bank/Wiki topics in normal JD training."""
+    coverage = scope.get('jd_coverage')
+    if (not coverage or (scope.get('target') or {}).get('kind') not in ('user_jd', 'selected_job')
+            or scope.get('experience_selection') or scope.get('focus')):
+        return set()
+    linked = {identity for row in coverage for identity in row['candidates']}
+    return {identity for identity, topic in scope['pack']['topics'].items()
+            if identity not in linked and source_of(topic) in JD_REUSE_SOURCES}
 
 
 def _query(scope):
@@ -88,15 +100,16 @@ def ranked_candidates(scope, *, preferred_only=False):
                     continue
                 picked.append((row_index, value(identity, row['id'])))
     else:
+        unmatched = unmatched_source_ids(scope)
         for identity in order:
-            if identity in asked or identity == 'project' or identity not in topics:
+            if identity in asked or identity in unmatched or identity == 'project' or identity not in topics:
                 continue
             item = value(identity)
             # Without JD coverage an old/direction-only session must not invent a saved/private
             # preference from an unrelated topic; generated and role-pack topics keep the old
             # fallback behavior. A private item without any JD was never preferred before, but a
             # selected experience source is itself the opening preference.
-            if query and item['source'] in ('saved_experience', 'private_bank', 'public_experience', 'wiki') \
+            if query and item['source'] in JD_REUSE_SOURCES \
                     and item['score'] <= 0:
                 continue
             if not query and item['source'] == 'private_bank' and not scope.get('experience_selection'):
@@ -157,7 +170,8 @@ def opening_candidate_ids(scope, *, limit=8):
     picked = [item['id'] for item in _best_per_row(scope)[:limit]]
     order = (scope.get('pack') or {}).get('topic_order') or []
     asked = {question.get('topic_id') for question in scope.get('question_history') or []}
+    unmatched = unmatched_source_ids(scope)
     for identity in order:
-        if identity not in picked and identity != 'project' and identity not in asked:
+        if identity not in picked and identity != 'project' and identity not in asked and identity not in unmatched:
             picked.append(identity)
     return picked

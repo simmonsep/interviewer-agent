@@ -19,8 +19,11 @@ try {
   await page.goto(base+'/?shell=desktop');
   const omni=page.getByRole('textbox',{name:'一句话交给 Agent'});
   const next=page.getByTestId('workbench-next-action');
+  // The one-sentence input is now the clickable Agent chatbot (dialog), opened from the top bar.
+  await page.getByTestId('agent-bot-trigger').click();
   await omni.fill('我想找开发实习，岗位方向还没确定。');
   await page.getByTestId('agent-omnibox-send').click();
+  await page.keyboard.press('Escape');
   await expect(next).toHaveText('补充求职条件',{timeout:20_000});
   await expect(page.getByTestId('agent-pipeline')).toContainText('目标城市是硬要求还是偏好');
   await next.click();
@@ -28,6 +31,7 @@ try {
   await page.getByRole('textbox',{name:'确认方向（可选）',exact:true}).fill('Java 后端');
   await omni.fill('方向确定为 Java 后端，先帮我看看公开岗位。');
   await page.getByTestId('agent-omnibox-send').click();
+  await page.keyboard.press('Escape');
   await expect(next).toHaveText('查找岗位',{timeout:20_000});
   const goal=new URL(page.url()).searchParams.get('goal');
   assert.ok(goal);

@@ -15,7 +15,7 @@ const statusText:Record<WikiStatus,string>={
  pending:'待审核',active:'已启用',archived:'历史版本',withdrawn:'已撤回'
 };
 
-export function InterviewWikiSection({reveal=false}:{reveal?:boolean}){
+export function InterviewWikiSection({reveal=false,revealKey=0}:{reveal?:boolean;revealKey?:number}){
  const [entries,setEntries]=useState<Entry[]|null>(null);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
@@ -31,7 +31,7 @@ export function InterviewWikiSection({reveal=false}:{reveal?:boolean}){
    section.scrollIntoView({block:'start'});
   });
   return ()=>window.cancelAnimationFrame(frame);
- },[reveal]);
+ },[reveal,revealKey]);
 
  async function load(){
   setEntries((await api<{items:Entry[]}>(path)).items);

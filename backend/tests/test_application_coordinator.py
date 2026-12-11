@@ -55,9 +55,9 @@ def test_model_cannot_supply_action_text_profile_or_server_plan(injection):
     p=ScriptedProvider([call('read_goal'),call('read_application',{'application_id':v['application_id']}),call('prepare_application_action',{'application':choice(v),**injection})])
     with pytest.raises(ValueError,match='request_limit'):asyncio.run(coordinate(c,p,asyncio.Event(),read))
 
-async def process(settings,**kwargs):
+async def process(settings,goal_id,**kwargs):
     async with resources(settings) as (old,q):
-        repo=CareerRepository(old.pool);await OutboxDispatcher(repo,q).dispatch()
+        repo=CareerRepository(old.pool);await OutboxDispatcher(repo,q).dispatch(goal_id=goal_id)
         assert await worker_for(repo,q,mode=kwargs.pop('mode','scripted'),**kwargs).once()
 def goal(c,g):return c.get('/api/career-goals/'+g['id']).json()
 def post(c,p,b):return c.post(p,json=b,headers={'Idempotency-Key':uuid4().hex})
@@ -76,7 +76,7 @@ def test_scripted_ambiguous_applications_ask_instead_of_selecting():
 @pytest.mark.postgres
 @pytest.mark.redis
 def test_scripted_coordinator_persists_canonical_plan_without_changing_progress(context,worker_settings):
-    c,g=context;a=application(c,g);arun(process(worker_settings));v=goal(c,g)
+    c,g=context;a=application(c,g);arun(process(worker_settings,g['id']));v=goal(c,g)
     assert v['status']=='WAITING_FOR_USER' and v['model_requests']==3 and v['application_plan_state']=='current'
     plan=v['action']['application_plan'];assert plan['execution']=='proposal_only' and plan['application_id']==a['id']
     assert v['action']['text']==plan['reason'] and plan['evidence_refs']==['package:1']
@@ -103,7 +103,7 @@ def test_cached_plan_is_rechecked_after_reclaim_and_get_marks_later_change(conte
     assert arun(save())
     post(c,url(g)+'/'+a['id']+'/availability',{'expected_application_version':1,'availability':'closed','note':'用户报告关闭'})
     query(pg_settings[1],"UPDATE app.career_steps SET lease_until=clock_timestamp()-interval '1 second' WHERE id=%s RETURNING id",(note.operation_id,))
-    arun(process(worker_settings,mode='disabled'));v=goal(c,g)
+    arun(process(worker_settings,g['id'],mode='disabled'));v=goal(c,g)
     assert v['steps'][0]['error_code']=='application_evidence_changed' and v['model_requests']==0
 
 @pytest.mark.postgres
@@ -128,7 +128,7 @@ def test_read_rechecks_goal_ownership_and_cancelled_claim(context,worker_setting
 def test_completed_observation_retraction_invalidates_visible_plan(context,worker_settings,pg_settings):
     from test_interview_repository import completed
     c,g=context;a=application(c,g);s=completed(c,g,worker_settings,application_id=a['id'])
-    arun(process(worker_settings));v=goal(c,g);plan=v['action']['application_plan']
+    arun(process(worker_settings,g['id']));v=goal(c,g);plan=v['action']['application_plan']
     assert plan['kind']=='retest_topic' and v['application_plan_state']=='current'
     oid=next(ref.split(':')[1] for ref in plan['evidence_refs'] if ref.startswith('observation:'))
     post(c,f"/api/career-goals/{g['id']}/interview-memory/{oid}/retract",{'reason':'用户撤回该观察'})
@@ -163,6 +163,6 @@ def test_sdk_mock_reads_application_and_reserves_three_requests_without_raw_resu
             name,args='prepare_application_action',{'application':choice(view)}
         return httpx.Response(200,json=reply(AssistantResponse(tool_calls=[ToolCall(id=uuid4().hex,name=name,arguments=args)])))
     try:
-        arun(process(worker_settings,mode='live',policy=policy,authorization=identity,credentials=key,inner_factory=lambda:httpx.MockTransport(handler)))
+        arun(process(worker_settings,g['id'],mode='live',policy=policy,authorization=identity,credentials=key,inner_factory=lambda:httpx.MockTransport(handler)))
         assert len(seen)==3 and goal(c,g)['application_plan_state']=='current'
     finally:cleanup(pg_settings[1],identity)

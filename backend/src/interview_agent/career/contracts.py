@@ -55,7 +55,7 @@ class GoalInput(Contract):
     use_resume: bool = True
     continue_after_research: bool = False
     message: Annotated[str, Field(min_length=1, max_length=2000)]
-    jd_text: Annotated[str, Field(max_length=2500)] = ''
+    jd_text: Annotated[str, Field(max_length=2800)] = ''
     conditions: Conditions = Field(default_factory=Conditions)
 
     @field_validator('message')
@@ -73,7 +73,7 @@ class GoalReply(Contract):
     message: Annotated[str, Field(min_length=1, max_length=2000)]
     expected_version: PositiveInt
     conditions: Conditions | None = None
-    jd_text: Annotated[str, Field(max_length=2500)] | None = None
+    jd_text: Annotated[str, Field(max_length=2800)] | None = None
 
     @field_validator('message')
     @classmethod

@@ -33,10 +33,12 @@ def message_for(owner,goal):
     return QueueMessage(operation_id=row['id'],job_id=row['job_id'],resource_version=row['goal_version'])
 
 
-async def process(settings):
+async def process(settings, goal):
     async with resources(settings) as (old,queue):
         repo=CareerRepository(old.pool)
-        assert await OutboxDispatcher(repo,queue).dispatch()>=1
+        # Target one goal so stale PENDING steps left by earlier live/test runs cannot be
+        # dispatched first and make the new goal look stuck (F07Z-278 test isolation).
+        assert await OutboxDispatcher(repo,queue).dispatch(goal_id=goal['id'])>=1
         assert await worker_for(repo,queue,mode='scripted').once()
 
 
@@ -54,7 +56,7 @@ def test_api_idempotent_goal_input_snapshot_and_owner(career,pg_settings):
 
 
 def test_scripted_worker_waits_persistently_and_new_confirmed_city_has_version(career,worker_settings):
-    client,_=career; goal=create(client).json(); arun(process(worker_settings))
+    client,_=career; goal=create(client).json(); arun(process(worker_settings, goal))
     view=client.get('/api/career-goals/'+goal['id']).json()
     assert view['status']=='WAITING_FOR_USER' and view['model_requests']==2
     assert view['steps'][0]['origin']=='scripted_protocol' and view['profile']['cities']==[]
@@ -73,13 +75,22 @@ def test_scripted_worker_waits_persistently_and_new_confirmed_city_has_version(c
                 assert len(context.previous_actions)==1 and context.previous_actions[0].type=='ask_user'
                 assert context.previous_actions[0].text==view['action']['text']
     arun(verify_context())
-    arun(process(worker_settings)); result=client.get('/api/career-goals/'+goal['id']).json()
+    arun(process(worker_settings, goal)); result=client.get('/api/career-goals/'+goal['id']).json()
     assert result['status']=='WAITING_FOR_TOOL' and result['conditions']['cities']==['深圳']
     assert result['model_requests']==4 and len(result['steps'])==2
 
 
+def test_dispatching_one_goal_does_not_process_a_stale_earlier_goal(career,worker_settings):
+    """F07Z-278: the shared test DB can keep older PENDING goals; a goal-scoped dispatch must win."""
+    client,_=career
+    stale=create(client).json(); target=create(client).json()
+    arun(process(worker_settings, target))
+    assert client.get('/api/career-goals/'+target['id']).json()['status']=='WAITING_FOR_USER'
+    assert client.get('/api/career-goals/'+stale['id']).json()['status']=='PENDING'
+
+
 def test_jd_skips_exploration_and_cancel_stops_new_actions(career,worker_settings):
-    client,_=career; goal=create(client,jd_text='合成职位：Java接口开发。').json(); arun(process(worker_settings))
+    client,_=career; goal=create(client,jd_text='合成职位：Java接口开发。').json(); arun(process(worker_settings, goal))
     view=client.get('/api/career-goals/'+goal['id']).json()
     assert view['action']['type']=='prepare_training' and view['status']=='WAITING_FOR_TOOL'
     assert client.post(f"/api/career-goals/{goal['id']}/cancel",json={'expected_version':1}).json()['status']=='CANCELLED'
@@ -137,7 +148,7 @@ def test_real_sdk_uses_career_prompt_and_wire_budget_before_candidate(career,wor
                 args={} if tool=='read_goal' else {'text':'请确认应用还是算法方向。','fields':{}}
                 result=AssistantResponse(tool_calls=[ToolCall(id=uuid4().hex,name=tool,arguments=args)])
                 return httpx.Response(200,json=reply(result))
-            await OutboxDispatcher(repo,queue).dispatch()
+            await OutboxDispatcher(repo,queue).dispatch(goal_id=goal['id'])
             await worker_for(repo,queue,mode='live',policy=policy,authorization=identity,credentials=key,
                              inner_factory=lambda:httpx.MockTransport(respond)).once()
             audit=await CareerLedger(old.pool,policy,identity).summary()
@@ -157,7 +168,7 @@ def test_insufficient_budget_is_durable_waiting_and_sends_zero_http(career,worke
     def forbidden(request): pytest.fail('HTTP must not be sent without reservation')
     async def scenario():
         async with resources(worker_settings) as (old,queue):
-            repo=CareerRepository(old.pool); await OutboxDispatcher(repo,queue).dispatch()
+            repo=CareerRepository(old.pool); await OutboxDispatcher(repo,queue).dispatch(goal_id=goal['id'])
             await worker_for(repo,queue,mode='live',policy=policy,authorization=identity,credentials=key,
                 inner_factory=lambda:httpx.MockTransport(forbidden)).once()
             assert (await CareerLedger(old.pool,policy,identity).summary())['http_attempts']==0
@@ -191,5 +202,5 @@ def test_new_message_never_resets_goal_request_budget(career,worker_settings,pg_
     query(pg_settings[1],'UPDATE app.career_goals SET model_requests=12,coordination_research_requests=12 WHERE id=%s RETURNING id',(goal['id'],))
     response=client.post(f"/api/career-goals/{goal['id']}/messages",json={'message':'新的输入','expected_version':1},headers={'Idempotency-Key':uuid4().hex})
     assert response.status_code==202 and response.json()['model_requests']==12
-    arun(process(worker_settings)); view=client.get('/api/career-goals/'+goal['id']).json()
+    arun(process(worker_settings, goal)); view=client.get('/api/career-goals/'+goal['id']).json()
     assert view['status']=='FAILED' and view['model_requests']==12

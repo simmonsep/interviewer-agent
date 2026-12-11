@@ -35,7 +35,7 @@ export interface AgentPolicy{
  mode:string;grants:Record<string,string>;effects:Record<string,string>;
  modes:{id:string;label:string;description:string}[];note:string;
 }
-export type AgentPane='interview'|'written'|'research'|'materials'|'apps'|'banks';
+export type AgentPane='interview'|'written'|'research'|'materials'|'materials-banks'|'apps';
 
 const phases:Record<string,string>={PENDING:'等待协调',RUNNING:'正在梳理目标',WAITING_FOR_USER:'等待你补充',
  WAITING_FOR_TOOL:'下一步请求已准备',WAITING_CREDENTIALS:'模型调用已暂停',FAILED:'本次协调未完成',
@@ -170,38 +170,42 @@ export function AgentConsole({goal,onOpenPane,onFocusInput,onWorkflow,onChanged,
   void execute('auto');
  },[autoKey,effect,policy,kind]);
 
- const last=goal?.steps.at(-1)??null;
- const source=last?.origin==='real_model'?'模型协调（live）':last?.origin==='scripted_protocol'
-  ?'免费脚本协调器 · 确定性协议，不代表真实语义理解':'输入已保存，等待后台协调';
  const info=goal?.action?proposals[goal.action.type]:null;
  const risk=policy?.effects[kind]?riskText[(kind==='read_goal'||kind==='read_application'||kind==='prepare_job_research')?'low':'high']:'';
+ const needsConsoleDecision=Boolean(goal&&info&&goal.action&&kind!=='prepare_training'&&effect!=='deny'&&info.cta);
+ const policyLabel=policy?(policy.modes.find(item=>item.id===policy.mode)?.label??policy.mode):null;
+ const compactPolicyLabel=policyLabel?policyLabel.replace(/（.*?）/g,''):null;
 
  return <section className="card d-card d-agent" data-testid="agent-console" aria-label="Agent 运行轨道">
-  <div className="d-card-head"><h2>Agent 运行轨道</h2>
-   <span className="tag">{goal?(phases[goal.status]??goal.status):'待启动'}</span></div>
-  <p className="fine-print d-agent-source">来源是确定性协议，不代表真实语义理解；要授权时停下等你确认。</p>
-  {policy&&<p className="fine-print d-agent-policy" data-testid="agent-policy-line">
-   自治策略：{policy.modes.find(item=>item.id===policy.mode)?.label??policy.mode} · 只保存在本机，不调用付费模型。</p>}
+  <div className="d-agent-status-bar">
+   <span className={`d-status-chip ${goal?.status==='COMPLETED'?'is-done':goal?.status==='WAITING_FOR_USER'||goal?.status==='WAITING_FOR_TOOL'?'is-warn':''}`}>
+    <i className="d-status-dot" aria-hidden="true"/>
+    {goal?(phases[goal.status]??goal.status):'待启动'}
+   </span>
+   {compactPolicyLabel&&<span className="d-policy-chip" data-testid="agent-policy-line" title={policyLabel??undefined}>策略：{compactPolicyLabel}</span>}
+  </div>
   {error&&<p role="alert" className="error">{error}</p>}
   {notice&&<p className="notice" role="status">{notice}</p>}
 
   {!goal&&<div className="d-agent-empty">
-   <p>在上面写一句求职意向，Agent 会自己决定下一步：先研究岗位、准备材料，还是安排训练。</p>
-   <p className="fine-print">不需要先填完所有表单，也不需要自己挨个点开功能面板。方向不清楚也可以开始。</p>
+   <p>写一句求职意向后，协调器会自动规划下一步并记录每轮轨迹。</p>
   </div>}
 
-  {goal&&info&&goal.action&&<div className="d-agent-proposal" data-testid="agent-proposal">
-   <div><span className="eyebrow">AGENT 当前的下一步{risk?` · ${risk}`:''}</span><h3>{info.title}</h3>
-    <p>{goal.action.text}</p>
-    {effect==='deny'&&<p className="fine-print" data-testid="agent-denied">按当前自治策略，这类动作不会执行。可在「设置 → Agent 自治」里换一个模式，或撤销这条授权。</p>}
-    {effect==='auto'&&<p className="fine-print">这类动作已获你的长期授权（可在「设置 → Agent 自治」撤销），Agent 会自动执行本轮提议。</p>}
+  {goal&&info&&goal.action&&<div className={`d-agent-proposal${needsConsoleDecision?'':' is-quiet'}`} data-testid="agent-proposal">
+   <div>
+    <span className="eyebrow">{needsConsoleDecision?`待授权${risk?` · ${risk}`:''}`:'当前衔接'}</span>
+    <h3>{info.title}</h3>
+    {needsConsoleDecision
+     ?<p>{goal.action.text}</p>
+     :<p className="d-agent-brief">{kind==='prepare_training'&&trainingTask?'已在主舞台生成待确认计划。':goal.action.text}</p>}
+    {effect==='deny'&&<p className="fine-print" data-testid="agent-denied">当前策略已禁止此类动作，可在「设置 → Agent 自治」调整。</p>}
+    {effect==='auto'&&<p className="fine-print">已获长期授权，将自动执行。</p>}
    </div>
    {kind==='prepare_training'&&trainingTask&&<div className="d-agent-actions" data-testid="agent-actions">
-    <button type="button" className="secondary d-agent-cta" data-testid="agent-open-training"
-     onClick={()=>onOpenTraining?.()}>查看本次准备</button>
-    <p className="fine-print">这一轮的准备任务已经由工作台创建；在上面确认计划即可开场，不会再建第二场。</p>
+    <button type="button" className="text-button d-agent-cta" data-testid="agent-open-training"
+     onClick={()=>onOpenTraining?.()}>定位到主舞台计划 →</button>
    </div>}
-   {kind!=='prepare_training'&&effect!=='deny'&&info.cta&&<div className="d-agent-actions" data-testid="agent-actions">
+   {needsConsoleDecision&&<div className="d-agent-actions" data-testid="agent-actions">
     {effect==='ask'?<>
      <button type="button" className="primary d-agent-cta" data-testid="agent-execute"
       disabled={busy||goal.status==='CANCELLED'} onClick={()=>void (async()=>{await remember(kind,'once');await execute('once');})()}>
@@ -217,27 +221,28 @@ export function AgentConsole({goal,onOpenPane,onFocusInput,onWorkflow,onChanged,
       disabled={busy||goal.status==='CANCELLED'} onClick={()=>void execute('once')}>
       {busy?'正在提交…':info.cta}</button>}
    </div>}
-    {/* F07Z-78: the reviewer could not tell which of the three choices becomes a lasting
-        authorization or where to undo it. The card now says both, next to the buttons. */}
-    {effect==='ask'&&<p className="fine-print d-agent-persistence" data-testid="agent-persistence">
-     「只执行这一次」不会产生长期授权；后两个选择会记进「设置 → Agent 自治」，在那里可以逐条撤销。</p>}
+   {needsConsoleDecision&&effect==='ask'&&<p className="fine-print d-agent-persistence" data-testid="agent-persistence">
+    「只执行这一次」不记长期授权；后两项可在「设置 → Agent 自治」撤销。</p>}
   </div>}
 
   {goal?.profile&&(goal.profile.direction||goal.profile.cities.length||goal.profile.recruitment)&&
-   <div className="d-agent-extract"><h3>Agent 从你的话里提取（待你确认）</h3>
-    <p>方向：{goal.profile.direction?.value??'未知'} · 城市：{goal.profile.cities.map(item=>item.value).join('、')||'未知'} · 招聘类型：{goal.profile.recruitment?.value??'未知'}</p>
-    <p className="fine-print">提取候选只是建议，不是已确认条件，也不是能力判定。</p></div>}
+   <div className="d-agent-extract"><h3>提取建议（待确认）</h3>
+    <p>{[goal.profile.direction?.value,goal.profile.cities.map(item=>item.value).join('、'),goal.profile.recruitment?.value].filter(Boolean).join(' · ')}</p></div>}
 
   {goal&&<ol className="d-agent-timeline" data-testid="agent-timeline">
    {goal.steps.map((step,index)=><li key={step.id} className={index===goal.steps.length-1?'current':''}>
     <span className="d-agent-dot" aria-hidden="true"/>
     <div className="d-agent-turn">
-     <div className="d-agent-turn-head"><strong>{step.origin==='tool_result'?'后台任务完成通知':'你的一句话'}</strong>
-      <small className="d-num d-num-sm">第 {step.goal_version} 轮 · {phases[step.status]??step.status}</small></div>
-     <p>{step.message}</p>
-     {step.tool_log&&step.tool_log.length>0&&<p className="fine-print">本轮工具：{step.tool_log.map(item=>
-      (toolText[item.tool]??'校验动作')+(item.status==='error'?'（未通过校验）':'')).join(' → ')}</p>}
-     <p className="fine-print">模型调用 {step.model_requests} 次{step.error_code?` · 错误 ${step.error_code}`:''}</p>
+     <div className="d-agent-turn-head">
+      <strong>第 {step.goal_version} 轮 · {phases[step.status]??step.status}</strong>
+      <small className="d-num d-num-sm">{step.origin==='real_model'?'Live':'协议'}{step.model_requests?` · ${step.model_requests}次`:''}</small>
+     </div>
+     {step.tool_log&&step.tool_log.length>0&&<div className="d-tool-pills">
+      {step.tool_log.map((item,i)=><span key={`${item.tool}-${i}`} className={`d-tool-pill${item.status==='error'?' is-err':''}`}>
+       {item.status==='error'?'✕ ':'✓ '}{toolText[item.tool]??'校验'}
+      </span>)}
+     </div>}
+     {step.error_code&&<p className="fine-print">错误：{step.error_code}</p>}
     </div>
    </li>)}
   </ol>}
@@ -270,15 +275,50 @@ export function AgentArtifacts({workflow,onOpenPane,onNewGoal,compact=false}:{
   {label:'面试训练',value:interviews,pane:'interview'},
   {label:'笔试',value:written,pane:'written'},
  ];
- const records:{label:string;value:string;pane:AgentPane}[]=[
-  {label:'投递与进度',value:'本机事件流',pane:'apps'},
-  {label:'题库',value:'本机夹具与导入',pane:'banks'},
- ];
+  // Since OC-18 题库 lives in 面试资料's settings surface; the row keeps its label and
+  // uses the same route as the rail shortcut instead of the 材料与简历 pane.
+  const records:{label:string;value:string;pane:AgentPane}[]=[
+   {label:'投递与进度',value:'本机事件流',pane:'apps'},
+   {label:'题库',value:'本机夹具与导入',pane:'materials-banks'},
+  ];
  // A first-run page should say what is missing and what to do, not render four rows of "0".
  const nothingYet=Boolean(workflow)&&!workflow!.selected_job
   &&!workflow!.materials.source_count&&!workflow!.interviews.length&&!workflow!.written_tests.length;
+ if(!compact){
+  return <div className="d-artifacts-page">
+   <section className="card d-card d-artifact-card" aria-label="运行结果">
+    <div className="d-card-head">
+     <div>
+      <h2 className="d-artifact-title">运行结果</h2>
+      <p className="d-artifact-sub">Agent 与当前目标已经产出的岗位、材料、面试与笔试结果，点任意一行直达详情。</p>
+     </div>
+     <span className="tag brand">{results.length} 项</span>
+    </div>
+    {nothingYet&&<p className="muted d-artifact-empty">还没有产物。在工作台让 Agent 跑一轮，或先去面试/笔试练一场。</p>}
+    <div className="d-quick">{results.map(row=><button key={row.pane} type="button"
+     className="d-quick-item d-agent-artifact" onClick={()=>onOpenPane(row.pane)}>
+     <span className="d-agent-artifact-label">{row.label}</span>
+     <span className="d-agent-artifact-value">{row.value}</span><span aria-hidden="true">→</span></button>)}</div>
+   </section>
+   <section className="card d-card d-artifact-card" aria-label="记录与配置">
+    <div className="d-card-head">
+     <div>
+      <h2 className="d-artifact-title">记录与配置</h2>
+      <p className="d-artifact-sub">这两项为本机维护的投递事件流与题库配置，不属于 Agent 生成产物。</p>
+     </div>
+     <span className="tag">{records.length} 项</span>
+    </div>
+    <div className="d-quick">{records.map(row=><button key={row.label} type="button"
+     className="d-quick-item d-agent-artifact" onClick={()=>onOpenPane(row.pane)}>
+     <span className="d-agent-artifact-label">{row.label}</span>
+     <span className="d-agent-artifact-value">{row.value}</span><span aria-hidden="true">→</span></button>)}</div>
+   </section>
+   <div className="d-artifact-page-foot">
+    <button type="button" className="secondary" onClick={onNewGoal}>+ 新建求职目标</button>
+   </div>
+  </div>;
+ }
  return <section className="card d-card">
-  {!compact&&<p className="fine-print">Agent 已经跑出来的东西，不是要你依次点开的任务；点一行进对应页面看详情。</p>}
   <div className="d-artifact-zone">
    <div className="d-artifact-zone-label">运行结果</div>
    {nothingYet&&<p className="muted d-artifact-empty">还没有产物。在工作台让 Agent 跑一轮，或先去面试/笔试练一场。</p>}
@@ -289,8 +329,7 @@ export function AgentArtifacts({workflow,onOpenPane,onNewGoal,compact=false}:{
   </div>
   <div className="d-artifact-zone">
    <div className="d-artifact-zone-label">记录与配置</div>
-   {!compact&&<p className="fine-print d-artifact-zone-note">这两项不是 Agent 产出，只是本机记录与配置。</p>}
-   <div className="d-quick">{records.map(row=><button key={row.pane} type="button"
+   <div className="d-quick">{records.map(row=><button key={row.label} type="button"
     className="d-quick-item d-agent-artifact" onClick={()=>onOpenPane(row.pane)}>
     <span className="d-agent-artifact-label">{row.label}</span>
     <span className="d-agent-artifact-value">{row.value}</span><span aria-hidden="true">→</span></button>)}</div>

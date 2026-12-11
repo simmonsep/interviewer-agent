@@ -53,14 +53,19 @@ async def save(conn, user_id, role, sources, *, target_quote=''):
         row = await (await conn.execute(
             '''INSERT INTO app.interview_public_sources
                (user_id,role,url,title,excerpt,target_quote,topic_key,content_sha256,
-                excerpt_sha256,source_id,fetched_at)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                excerpt_sha256,source_id,fetched_at,catalog_id,catalog_url,read_url)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                ON CONFLICT (user_id,url,content_sha256,excerpt_sha256) DO UPDATE
                SET last_seen_at=clock_timestamp(), title=EXCLUDED.title,
-                   target_quote=EXCLUDED.target_quote
+                   target_quote=EXCLUDED.target_quote,
+                   catalog_id=COALESCE(NULLIF(EXCLUDED.catalog_id,''), app.interview_public_sources.catalog_id),
+                   catalog_url=COALESCE(NULLIF(EXCLUDED.catalog_url,''), app.interview_public_sources.catalog_url),
+                   read_url=COALESCE(NULLIF(EXCLUDED.read_url,''), app.interview_public_sources.read_url)
                RETURNING id''',
             (user_id, role, url, str(source.get('title') or '')[:300], excerpt, target, key,
-             content, digest(excerpt), source_id, _fetched_at(source.get('fetched_at'))),
+             content, digest(excerpt), source_id, _fetched_at(source.get('fetched_at')),
+             str(source.get('catalog_id') or '')[:200], str(source.get('catalog_url') or '')[:2048],
+             str(source.get('read_url') or '')[:2048]),
         )).fetchone()
         count += int(bool(row))
     return count
@@ -71,7 +76,8 @@ async def load(conn, user_id, role, targets):
     if not targets:
         return []
     rows = await (await conn.execute(
-        '''SELECT url,title,excerpt,target_quote,topic_key,content_sha256,source_id,fetched_at
+        '''SELECT url,title,excerpt,target_quote,topic_key,content_sha256,source_id,fetched_at,
+                  catalog_id,catalog_url,read_url
            FROM app.interview_public_sources
            WHERE user_id=%s AND role=%s AND withdrawn_at IS NULL
              AND topic_key=ANY(%s::text[])
@@ -87,6 +93,8 @@ async def load(conn, user_id, role, targets):
             'fetched_at': (row['fetched_at'].isoformat(timespec='seconds')
                            if row['fetched_at'] else ''),
             'target_quote': targets.get(row['topic_key'], row['target_quote']),
+            'catalog_id': row['catalog_id'], 'catalog_url': row['catalog_url'],
+            'read_url': row['read_url'],
         })
     return result
 
@@ -94,7 +102,8 @@ async def load(conn, user_id, role, targets):
 async def listing(conn, user_id, *, include_withdrawn=False):
     """Owner-visible public fragments, newest first; excerpt is a bounded preview."""
     rows = await (await conn.execute(
-        '''SELECT id,title,url,excerpt,topic_key,fetched_at,withdrawn_at
+        '''SELECT id,title,url,excerpt,topic_key,fetched_at,withdrawn_at,
+                  catalog_id,catalog_url,read_url
            FROM app.interview_public_sources
            WHERE user_id=%s''' + ('' if include_withdrawn else ' AND withdrawn_at IS NULL') +
         ' ORDER BY last_seen_at DESC, id DESC LIMIT 50',
@@ -104,7 +113,22 @@ async def listing(conn, user_id, *, include_withdrawn=False):
              'excerpt': row['excerpt'][:600], 'topic_key': row['topic_key'],
              'fetched_at': (row['fetched_at'].isoformat(timespec='seconds')
                             if row['fetched_at'] else ''),
+             'catalog_id': row['catalog_id'], 'catalog_url': row['catalog_url'],
+             'read_url': row['read_url'],
              'withdrawn': bool(row['withdrawn_at'])} for row in rows]
+
+
+async def frozen_version_current(conn, user_id, role, reference):
+    """Check the specific stored passage version and hold it through the caller's SQL write."""
+    row = await (await conn.execute(
+        '''SELECT id FROM app.interview_public_sources
+           WHERE user_id=%s AND role=%s AND source_id=%s AND url=%s AND content_sha256=%s
+             AND excerpt_sha256=%s AND withdrawn_at IS NULL AND strpos(excerpt,%s)>0
+           LIMIT 1 FOR SHARE''',
+        (user_id, role, reference['id'], reference['url'], reference['content_sha256'],
+         reference['frozen_excerpt_sha256'], reference.get('quote') or reference['excerpt']),
+    )).fetchone()
+    return row is not None
 
 
 async def withdraw(conn, user_id, identity):

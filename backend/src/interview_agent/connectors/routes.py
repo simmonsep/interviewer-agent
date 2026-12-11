@@ -24,9 +24,9 @@ CONNECTOR_INFO = {
     },
     interview_experiences.CONNECTOR_ID: {
         'label': '准备时搜索公开面经',
-        'description': '完整模拟有考点缺口时，最多搜索一次并读取两篇可访问的帖子。需配置本机搜索 Key，搜索费用由搜索服务账户结算。',
-        'data_scope': '搜索只发送受支持的岗位类别、招聘类型和技术关键词。帖子只接收公开地址与标准 HTTP 头。',
-        'domains': [interview_experiences.POST_HOST],
+        'description': '完整模拟有考点缺口时，先查面栈匿名公开目录并读一篇游客题块；没有合格题再按需使用已配置的搜索服务。面栈不需要账号或 Key。',
+        'data_scope': '只发送受支持的岗位类别、招聘类型和技术关键词。面栈与公开帖子只接收公开地址与标准 HTTP 头；不发送 JD 全文、简历、回答或凭据。',
+        'domains': [interview_experiences.POST_HOST, interview_experiences.MIANSTACK_HOST],
     },
 }
 

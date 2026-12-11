@@ -95,6 +95,9 @@ def test_two_question_session_is_queryable_by_session_and_run(traced, pg_setting
             assert names.count("interview.decision") == 3
             assert names.count("interview.model_round") == 9
             assert names.count("interview.tool") == 9
+            assert names.count("interview.context_compile") == 3
+            complete = [row for row in chosen if row["event_name"] == "worker.complete"]
+            assert len(complete) == 3 and all(row["outcome"] == "committed" for row in complete)
             # Scripted never opens a provider socket, so there is no HTTP span and no money.
             assert not [row for row in chosen if row["event_name"] == "provider.http"]
             assert {row["session_id"] for row in chosen} == {s["id"]}
@@ -109,6 +112,7 @@ def test_two_question_session_is_queryable_by_session_and_run(traced, pg_setting
                 assert s["run"]["id"] in {row.get("interview_run_id"), row.get("operation_id")}
             run_names = [row["event_name"] for row in one_run]
             assert run_names.count("queue.notification") == 1
+            assert run_names.count("queue.claim") == 1
             assert run_names.count("answer.accepted") == 1
             assert run_names.count("worker.attempt") == 1
             assert run_names.count("interview.decision") == 1
@@ -120,7 +124,7 @@ def test_two_question_session_is_queryable_by_session_and_run(traced, pg_setting
             summary = obs.summarize(chosen)
             assert summary["failures_by_category"] == {}
             assert summary["model_http_calls"] == 0
-            assert summary["stages"] == {"api": 3, "worker": 9, "interview": 18, "queue": 3}
+            assert summary["stages"] == {"api": 3, "worker": 12, "interview": 21, "queue": 3}
             # The Redis payload stays exactly three fields, so "notification received" can only
             # be keyed by operation id. Pivot: session -> interview.created/interview.decision
             # gives the run id; that run id selects the notification that started it.

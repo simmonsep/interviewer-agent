@@ -140,13 +140,14 @@ class CareerRepository:
             await conn.execute("UPDATE app.career_steps SET status='CANCELLED',lease_until=NULL,fencing_token=fencing_token+1 WHERE goal_id=%s AND status IN ('PENDING','RUNNING','WAITING_CREDENTIALS')",(identity,))
             await conn.execute("UPDATE app.career_goals SET status='CANCELLED',revision=revision+1 WHERE id=%s",(identity,))
 
-    async def pending_dispatch(self,recovery_seconds=5):
+    async def pending_dispatch(self,recovery_seconds=5,goal_id=None):
         async with self.pool.connection() as conn:
             return await (await conn.execute('''SELECT s.id AS outbox_id,s.id AS operation_id,s.job_id,s.goal_version AS resource_version
                 FROM app.career_steps s JOIN app.career_goals g ON g.id=s.goal_id AND g.version=s.goal_version
                 WHERE (s.status='PENDING' OR (s.status='RUNNING' AND s.lease_until<=clock_timestamp()))
                 AND (s.dispatched_at IS NULL OR s.dispatched_at<=clock_timestamp()-(%s*interval '1 second'))
-                ORDER BY s.created_at LIMIT 100''',(recovery_seconds,))).fetchall()
+                AND (%s::uuid IS NULL OR s.goal_id=%s::uuid)
+                ORDER BY s.created_at LIMIT 100''',(recovery_seconds,goal_id,goal_id))).fetchall()
 
     async def mark_dispatched(self,identity):
         async with self.pool.connection() as conn:

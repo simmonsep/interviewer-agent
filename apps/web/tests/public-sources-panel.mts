@@ -1,13 +1,15 @@
+// Public source list -> Wiki draft -> withdraw. Browser override: PLAYWRIGHT_EXECUTABLE_PATH.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {chromium, expect} from '@playwright/test';
+import {browserExecutable} from './browser.mts';
 
 const base = process.env.PUBLIC_SOURCES_BASE ?? 'http://127.0.0.1:5174';
 const email = process.env.PUBLIC_SOURCES_EMAIL;
 const password = process.env.PUBLIC_SOURCES_PASSWORD;
 assert.ok(email && password, 'email/password env required');
 const browser = await chromium.launch({
-  executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true,
+  executablePath: browserExecutable(), headless: true,
 });
 try {
   const page = await browser.newPage();
@@ -28,8 +30,8 @@ try {
   await page.getByTestId('career-progress').waitFor();
   await page.getByRole('navigation', {name: '主导航'}).first().waitFor();
   await page.locator('.d-nav-item').filter({hasText: '题库'}).first().click();
-  await page.getByRole('region', {name: '导入题库'}).getByRole('button', {name: '展开'}).click();
   const panel = page.getByTestId('public-sources');
+  await panel.waitFor();
   await panel.locator('summary').click();
   await expect(panel).toContainText('合成公开面经');
   await panel.getByRole('button', {name: '整理为 Wiki 草稿'}).click();

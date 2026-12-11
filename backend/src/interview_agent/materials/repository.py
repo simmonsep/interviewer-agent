@@ -6,6 +6,7 @@ from psycopg.types.json import Jsonb
 from interview_agent.storage.auth import require_session
 from interview_agent.storage.errors import ApiError
 from interview_agent.storage.operations import Claim,duration
+from interview_agent.interviews.jd_coverage import JD_INPUT_CHAR_LIMIT
 from interview_agent.career.repository import CareerRepository,digest
 from .contracts import FactProposal,grounded,validate_result,render_draft
 from .provenance import item_provenance
@@ -66,7 +67,7 @@ class MaterialRepository:
         if row:
             payload=row['payload'];text=payload.get('requirements') or payload.get('visible_text') or ''
             return {'kind':'selected_job','snapshot_id':str(row['id']),'content_sha256':row['content_sha256'],
-                    'title':payload.get('title',''),'requirements':text[:2500],'truncated':len(text)>2500,'source_url':row['source_url']}
+                    'title':payload.get('title',''),'requirements':text[:JD_INPUT_CHAR_LIMIT],'truncated':len(text)>JD_INPUT_CHAR_LIMIT,'source_url':row['source_url']}
         if goal['jd_text'].strip():return {'kind':'user_jd','text':goal['jd_text'],'content_sha256':hashlib.sha256(goal['jd_text'].encode()).hexdigest()}
         return {'kind':'direction','direction':goal['conditions'].get('direction',''),'qualification':'not_a_job_description'}
 

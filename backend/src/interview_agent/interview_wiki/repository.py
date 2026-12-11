@@ -5,16 +5,24 @@ from interview_agent.career.repository import digest
 from interview_agent.connectors.interview_experiences import post_url
 from interview_agent.connectors.public_reference import CATALOG, wiki_reference_topic
 from interview_agent.interview_wiki import MAX_PREPARATION_QUESTIONS
+from interview_agent.question_banks.ranking import teaching_concepts
 from interview_agent.storage.auth import require_session
 from interview_agent.storage.errors import ApiError
+
+
+def _reference_view(reference):
+    # The original Planner anchor is not part of the review API. Catalog coordinates
+    # from migration 054 remain readable when an older fragment omits them.
+    projected = {key: value for key, value in reference.items() if key != 'target_quote'}
+    for key in ('catalog_id', 'catalog_url', 'read_url'):
+        projected[key] = str(projected.get(key) or '')
+    return projected
 
 
 def view(row):
     document = row['document']
     if reference := document.get('experience_reference'):
-        # A stored fragment can carry its original Planner anchor. It is not part of the review API.
-        document = {**document, 'experience_reference': {
-            key: value for key, value in reference.items() if key != 'target_quote'}}
+        document = {**document, 'experience_reference': _reference_view(reference)}
     return {
         'id': str(row['id']), 'topic_key': row['topic_key'], 'version': row['version'],
         'status': row['status'],
@@ -125,7 +133,40 @@ async def _source_available(conn, user_id, row):
     return not sources or any(source['withdrawn_at'] is None for source in sources)
 
 
-async def active_questions(conn, user_id, role, keys, *, include_events):
+async def _concept_questions(conn, user_id, role, keys, coverage, limit):
+    requirements = [(row, teaching_concepts(row['quote'])) for row in coverage
+                    if row.get('importance') != 'optional']
+    if not limit or not any(points for _, points in requirements):
+        return []
+    rows = await (await conn.execute('''
+        SELECT w.*, s.target_quote AS source_target_quote
+        FROM app.interview_wiki_versions w
+        JOIN app.interview_public_sources s ON s.id=w.source_public_id AND s.user_id=w.user_id
+        WHERE w.user_id=%s AND w.status='active' AND w.source_kind='public_source'
+          AND s.role=%s AND s.withdrawn_at IS NULL AND NOT (w.topic_key=ANY(%s::text[]))
+        ORDER BY w.created_at DESC, w.id DESC LIMIT 24
+    ''', (user_id, role, keys))).fetchall()
+    matches = []
+    for row in rows:
+        document = row['document']
+        source_points = teaching_concepts(row['source_target_quote'])
+        shared = source_points & teaching_concepts(f"{document['title']} {document['question']}")
+        linked = [clause for clause, points in requirements if shared & points]
+        if len(linked) == 1:
+            matches.append((linked[0], row))
+    order = {row['id']: index for index, row in enumerate(coverage)}
+    return [
+        _active_question(row, target_quote=clause['quote'], target_requirement_id=clause['id'])
+        for clause, row in sorted(matches, key=lambda match: order[match[0]['id']])[:limit]
+    ]
+
+
+def _active_question(row, **anchor):
+    return {**row['document'], 'target_quote': '', **anchor,
+            'wiki': {'id': str(row['id']), 'version': row['version'], 'topic_key': row['topic_key']}}
+
+
+async def active_questions(conn, user_id, role, keys, *, include_events, coverage=()):
     if not keys:
         return [], []
     rows = await (await conn.execute('''
@@ -139,8 +180,7 @@ async def active_questions(conn, user_id, role, keys, *, include_events):
     questions = []
     published_official_topics = []
     for row in rows:
-        candidate = {**row['document'], 'target_quote': '',
-                     'wiki': {'id': str(row['id']), 'version': row['version'], 'topic_key': row['topic_key']}}
+        candidate = _active_question(row)
         official_topic = wiki_reference_topic(candidate)
         has_room = len(questions) < MAX_PREPARATION_QUESTIONS
         if (has_room or official_topic) and await _source_available(conn, user_id, row):
@@ -148,6 +188,8 @@ async def active_questions(conn, user_id, role, keys, *, include_events):
                 questions.append(candidate)
             if official_topic:
                 published_official_topics.append(official_topic)
+    questions.extend(await _concept_questions(conn, user_id, role, keys, coverage,
+                                              MAX_PREPARATION_QUESTIONS - len(questions)))
     return questions, published_official_topics
 
 
@@ -179,7 +221,8 @@ class WikiRepository:
             await require_session(conn, principal)
             await _lock_owner(conn, principal.user_id)
             source = await (await conn.execute(
-                '''SELECT id,url,title,excerpt,topic_key,content_sha256,source_id,fetched_at
+                '''SELECT id,url,title,excerpt,topic_key,content_sha256,source_id,fetched_at,
+                          catalog_id,catalog_url,read_url
                    FROM app.interview_public_sources
                    WHERE id=%s AND user_id=%s AND withdrawn_at IS NULL FOR SHARE''',
                 (value.source_id, principal.user_id))).fetchone()
@@ -195,6 +238,8 @@ class WikiRepository:
                 'quote': value.quote, 'content_sha256': source['content_sha256'],
                 'fetched_at': (source['fetched_at'].isoformat(timespec='seconds')
                                if source['fetched_at'] else ''),
+                'catalog_id': source['catalog_id'], 'catalog_url': source['catalog_url'],
+                'read_url': source['read_url'],
             }
             document = {
                 'title': value.title, 'question': value.question, 'probe': value.probe,
