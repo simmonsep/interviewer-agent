@@ -12,7 +12,7 @@ import {randomUUID} from 'node:crypto';
 const root = resolve(import.meta.dirname, '../../..');
 const base = process.env.NORESUME_BASE ?? 'http://127.0.0.1:5174';
 const out = resolve(process.env.NORESUME_OUT ?? join(root, '.private/f07z166/no-resume'));
-const python = process.env.NORESUME_PYTHON ?? 'E:/codex/myagent/outputs/python-interview/.venv/Scripts/python.exe';
+const python = process.env.NORESUME_PYTHON ?? 'python';
 mkdirSync(out, {recursive: true});
 const runId = randomUUID();
 const execute = promisify(execFile);

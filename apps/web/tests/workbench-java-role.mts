@@ -11,7 +11,7 @@ import {randomUUID} from 'node:crypto';
 const root = resolve(import.meta.dirname, '../../..');
 const base = process.env.JAVA_BASE ?? 'http://127.0.0.1:5174';
 const out = resolve(process.env.JAVA_OUT ?? join(root, '.private/f07z166/java-role'));
-const python = process.env.JAVA_PYTHON ?? 'E:/codex/myagent/outputs/python-interview/.venv/Scripts/python.exe';
+const python = process.env.JAVA_PYTHON ?? 'python';
 mkdirSync(out, {recursive: true});
 const runId = randomUUID();
 const execute = promisify(execFile);

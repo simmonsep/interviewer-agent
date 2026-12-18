@@ -82,20 +82,29 @@ class BillingLedger:
     def __init__(self, pool, policy, authorization_id):
         self.pool, self.policy, self.authorization_id = pool, policy, authorization_id
 
-    async def reserve(self, claim, context, payload_hash, payload_bytes):
+    async def reserve(self, claim, context, payload_hash, payload_bytes, *,
+                      require_operation=True):
+        """Reserve one HTTP call.
+
+        ``require_operation=False`` is only for non-interview operations (a GEPA
+        reflection): the authorization, count and money fuses still apply, but there
+        is no stored interview operation to validate. The default keeps the exact
+        interview behaviour.
+        """
         async with self.pool.connection() as conn, conn.transaction():
             authorization = await (await conn.execute("SELECT * FROM app.model_authorizations WHERE id=%s FOR UPDATE", (self.authorization_id,))).fetchone()
             if authorization is None or authorization["policy_hash"] != self.policy.digest:
                 raise BillingUnavailable("model_authorization_unavailable")
             if authorization["state"] != "ACTIVE":
                 raise BillingUnavailable("model_usage_unknown")
-            repo = OperationRepository(self.pool)
-            locked = await repo._owned(conn, claim)
-            if locked is None or not repo._resource_matches(locked[0], locked[2]):
-                raise BillingUnavailable("model_execution_expired")
-            current = await repo._context(conn, claim, locked)
-            if context_hash(current) != context_hash(context):
-                raise BillingUnavailable("model_context_changed")
+            if require_operation:
+                repo = OperationRepository(self.pool)
+                locked = await repo._owned(conn, claim)
+                if locked is None or not repo._resource_matches(locked[0], locked[2]):
+                    raise BillingUnavailable("model_execution_expired")
+                current = await repo._context(conn, claim, locked)
+                if context_hash(current) != context_hash(context):
+                    raise BillingUnavailable("model_context_changed")
             previous = await (await conn.execute("SELECT authorization_id,state FROM app.model_http_calls WHERE operation_id=%s", (context.operation_id,))).fetchall()
             if any(row["authorization_id"] != self.authorization_id for row in previous):
                 raise BillingUnavailable("model_authorization_mismatch")

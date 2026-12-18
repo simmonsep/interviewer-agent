@@ -1,3 +1,5 @@
+import os
+
 from interview_agent.career.budget import legacy_budget_exhausted
 from typing import Literal
 from uuid import uuid4
@@ -7,6 +9,16 @@ from interview_agent.career.repository import digest
 from .repository import InterviewRepository
 
 AUTHORIZATION_ID='ja-05-20261028-cny2'
+
+
+def goal_request_limit():
+    """The goal-level model request fuse.
+
+    The default stays 80. A documented run may raise it explicitly
+    (INTERVIEW_GOAL_REQUEST_LIMIT) for a full-capacity acceptance run; the value is
+    recorded by the caller, and the per-authorization HTTP and money fuses still apply.
+    """
+    return int(os.environ.get('INTERVIEW_GOAL_REQUEST_LIMIT', '80'))
 
 
 class InterviewPolicy(LivePolicy):
@@ -48,7 +60,7 @@ class InterviewLedger(BillingLedger):
             if any(p['attempt']!=claim.attempt for p in prior):raise BillingUnavailable('interview_resume_requires_new_input')
             total=await (await conn.execute("SELECT count(*) AS n,coalesce(sum(CASE WHEN state='KNOWN' THEN accounted_nano ELSE reserved_nano END),0) AS used FROM app.model_http_calls WHERE authorization_id=%s",(self.authorization_id,))).fetchone()
             if (total['n']>=self.policy.max_http_attempts or total['used']+self.policy.reservation_nano>auth['max_nano'] or legacy_budget_exhausted(root[0])
-                or root[0]['training_model_requests']>=80 or s['model_requests']>=80 or r['model_requests']>=self.policy.max_operation_attempts):
+                or root[0]['training_model_requests']>=goal_request_limit() or s['model_requests']>=80 or r['model_requests']>=self.policy.max_operation_attempts):
                 raise BillingUnavailable('model_budget_exhausted')
             identity=str(uuid4())
             await conn.execute('''INSERT INTO app.model_http_calls(id,authorization_id,operation_id,job_id,attempt,fencing_token,input_hash,payload_hash,payload_bytes,reserved_nano,purpose)

@@ -1,0 +1,90 @@
+[
+  {
+    "id": "jd-dev-1",
+    "split": "dev",
+    "company": "tongyi",
+    "title": "Agent 开发工程师实习生",
+    "text": "参与 AI Agent 系统设计与开发：Agent 工作流、Prompt Engineering、Function Calling / MCP、RAG 检索增强生成、多 Agent 协同；编写后端接口、工具插件与数据处理脚本；参与 AI 应用测试与效果优化。",
+    "capabilities": [
+      "Agent 工作流",
+      "工具调用与 MCP",
+      "RAG 检索",
+      "多 Agent 协同",
+      "后端接口与数据处理",
+      "上下文与记忆管理"
+    ]
+  },
+  {
+    "id": "jd-dev-2",
+    "split": "dev",
+    "company": "yixun",
+    "title": "AI 应用开发",
+    "text": "基于 Java（Spring Boot/Cloud）构建 AI 后端服务，集成大模型、RAG 及 Agent 工作流；熟悉 PostgreSQL、Redis、并发编程；负责 AI 应用的设计、部署、监控与高可用。",
+    "capabilities": [
+      "Java 并发与 JVM",
+      "SQL 与索引",
+      "Redis 缓存与锁",
+      "RAG 与 Agent 工作流",
+      "部署与监控",
+      "HTTP 幂等与重试"
+    ]
+  },
+  {
+    "id": "jd-val-1",
+    "split": "val",
+    "company": "synthetic-data",
+    "title": "数据平台工程实习生（合成）",
+    "text": "构建流批一体的数据平台：Kafka 消费与顺序性、Outbox 与幂等消费、Schema 演进、湖仓分层、数据质量校验与回填重放；排查分区倾斜与状态恢复问题。",
+    "capabilities": [
+      "Kafka 顺序性与幂等",
+      "Outbox 与事务边界",
+      "Schema 演进",
+      "数据质量与回填",
+      "状态恢复",
+      "分区倾斜"
+    ]
+  },
+  {
+    "id": "jd-holdout-1",
+    "split": "holdout",
+    "company": "synthetic-fullstack",
+    "title": "全栈 AI 产品工程实习生（合成）",
+    "text": "在 AI 产品团队做全栈开发：React 前端、FastAPI 后端、PostgreSQL 与 Redis；接入大模型与 RAG，做流式输出与护栏；关注可观测性与成本延迟权衡。",
+    "capabilities": [
+      "RAG 与流式输出",
+      "FastAPI 后端",
+      "SQL 与缓存",
+      "可观测性与成本",
+      "输出护栏",
+      "前端状态管理"
+    ]
+  },
+  {
+    "id": "jd-ood-ios",
+    "split": "dev",
+    "company": "synthetic-ios",
+    "title": "iOS 客户端工程实习生（合成）",
+    "text": "参与 iOS 客户端开发：SwiftUI 界面、列表复用与滚动性能、冷启动优化、内存与渲染性能分析。",
+    "capabilities": [
+      "SwiftUI 状态管理",
+      "滚动性能",
+      "冷启动优化",
+      "内存与渲染分析",
+      "列表复用",
+      "离屏渲染"
+    ]
+  },
+  {
+    "id": "jd-ood-sec",
+    "split": "dev",
+    "company": "synthetic-sec",
+    "title": "信息安全工作实习生（合成）",
+    "text": "参与应用安全评估：Web 渗透测试基础、依赖漏洞审计、密钥管理与最小权限、日志审计与告警。",
+    "capabilities": [
+      "Web 渗透基础",
+      "依赖漏洞审计",
+      "密钥管理",
+      "日志审计"
+    ]
+  }
+]

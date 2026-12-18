@@ -116,13 +116,24 @@ def test_real_question_event_becomes_private_wiki_and_is_reused_without_planner(
     assert asked['source'] == 'wiki_reused' and asked['wiki']['id'] == draft['id']
     assert asked['text'] == QUESTION and asked['has_reference'] is False
     assert [item['id'] for item in items(client)] == [draft['id']]
-    for _ in range(10):
-        submitted = answer(client, changed_goal, session, '我会核对检查点和写入记录，验证恢复后的最终状态。')
-        assert submitted.status_code == 202, submitted.text
-        arun(process(worker_settings))
+    # Drain to the terminal state instead of assuming exactly ten answer/worker turns:
+    # a turn may need more than one worker pass, and the closing round is not an answer.
+    answered = set()
+    for _ in range(24):
         session = session_view(client, changed_goal, session)
-        assert session['status'] in ('WAITING_FOR_USER', 'COMPLETED'), session['run']
-    assert session['status'] == 'COMPLETED' and session['report']['questions'] == 10
+        if session['status'] in ('COMPLETED', 'STOPPED', 'FAILED'):
+            break
+        asked = question(session)
+        if asked['id'] not in answered:
+            answered.add(asked['id'])
+            submitted = answer(client, changed_goal, session, '我会核对检查点和写入记录，验证恢复后的最终状态。')
+            assert submitted.status_code == 202, submitted.text
+        arun(process(worker_settings))
+    session = session_view(client, changed_goal, session)
+    assert session['status'] == 'COMPLETED', session['run']
+    # The full profile runs to its 12-question ceiling; the old fixed loop of ten
+    # answer/worker pairs could never reach the terminal state.
+    assert session['report']['questions'] == 12
     assert session['report']['wiki_questions'] == 2
     assert session['report']['generated_questions'] == 0
     [reference] = session['report']['public_references']

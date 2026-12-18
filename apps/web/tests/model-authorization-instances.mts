@@ -15,7 +15,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 const root=resolve(import.meta.dirname,'../../..');
 const output=resolve(process.env.AUTHZ_OUTPUT??join(root,'.private/f07z165/authz-ui'));
 const modelFile=resolve(process.env.AUTHZ_MODEL_FILE??join(root,'.private/f07z165/authz-ui/model.json'));
-const pythonExe=process.env.AUTHZ_PYTHON??'E:/codex/myagent/outputs/python-interview/.venv/Scripts/python.exe';
+const pythonExe=process.env.AUTHZ_PYTHON??'python';
 const dbConfig=resolve(process.env.AUTHZ_DB_CONFIG??join(root,'.private/postgres/test-migration.json'));
 mkdirSync(output,{recursive:true});
 const cases:{name:string;detail?:unknown}[]=[];

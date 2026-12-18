@@ -40,6 +40,7 @@ SCOPE_PREVIEW_CHARS = 2000
 EXPERIENCE_SCOPE_CHARS = 5200
 EXPERIENCE_EVIDENCE_CHARS = 1000
 MEMORY_LIMIT = 6
+HANDOFF_LIMIT = 6
 REFERENCE_TOOL = "lookup_official_reference"
 ReferenceDecision = Literal["use", "out_of_scope", "insufficient", "already_covered"]
 
@@ -72,6 +73,20 @@ def _preparation_view(scope, reference_lookup=None, reference_topic=None, frozen
                                             "duration_seconds", "target", "draft")}
     view["topic_ids"] = list(scope.get("topic_order") or [])
     view["resume_item_indexes"] = list(scope.get("resume_item_indexes") or [])
+    # Multi-stage context: the stage goal, a bounded business profile and legal prior
+    # observations. Everything is already bounded upstream; source ids are kept.
+    stage = scope.get("stage")
+    if stage:
+        view["stage"] = {key: stage.get(key) for key in
+                         ("stage_key", "assessment_type", "display_name", "stage_goal")}
+        if stage.get("policy"):
+            view["stage"]["policy"] = stage["policy"]
+        if stage.get("history_policy"):
+            view["stage"]["history_policy"] = stage["history_policy"]
+    if scope.get("business_profile"):
+        view["business_profile"] = scope["business_profile"]
+    if scope.get("stage_handoff"):
+        view["stage_handoff"] = list(scope["stage_handoff"])[:HANDOFF_LIMIT]
     if scope.get("saved_experiences"):
         view["saved_experience_candidates"] = [
             {"id": item["id"], "title": item["question"][:80]} for item in scope["saved_experiences"]

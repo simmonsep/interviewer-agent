@@ -21,6 +21,36 @@ def pytest_configure(config):
     tempfile.tempdir = None
 
 
+@pytest.fixture(autouse=True)
+def isolated_test_redis():
+    """Start every test with an empty isolated test Redis.
+
+    A leftover queue message from an earlier (or interrupted) test is otherwise
+    consumed as this test's job, which made Wiki/public-source tests fail only
+    when the whole selection ran. The test Redis is a dedicated db; a missing
+    server must not turn pure tests red, so the flush is best effort.
+    """
+    path = os.environ.get("PY_INTERVIEW_WORKER_TEST_CONFIG")
+    if not path:
+        yield
+        return
+    import redis
+
+    from interview_agent.worker.config import WorkerSettings
+    settings = WorkerSettings.load(path)
+    client = redis.Redis(host=settings.redis.host, port=settings.redis.port,
+                         db=settings.redis.db,
+                         password=settings.redis.password.get_secret_value())
+    try:
+        client.ping()
+        client.flushdb()
+    except Exception:
+        pass
+    finally:
+        client.close()
+    yield
+
+
 @pytest.fixture(scope="session")
 def project_root() -> Path:
     return Path(__file__).resolve().parents[2]

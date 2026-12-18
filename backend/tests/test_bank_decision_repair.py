@@ -51,8 +51,28 @@ def test_original_refusal_classes_are_reproducible_without_live_arguments():
     s,tid=bank_scope();p=BankRepair(s,tid,{'question_text':'SYNTHETIC-PRIVATE-CONTENT'},False)
     with pytest.raises(InterviewFailure,match='interview_model_limit') as caught:
         asyncio.run(interview(s,p,asyncio.Event()))
-    assert [t['error_code'] for t in caught.value.diagnostic['tool_log'] if t['status']=='error']==['bank_question_text_is_frozen','question_not_in_pack']
+    codes=[t['error_code'] for t in caught.value.diagnostic['tool_log'] if t['status']=='error']
+    # The policy's per-run fuse is five rounds, so the unrepairable submission can be refused
+    # twice; the refusal classes are what this test pins, not the round count.
+    assert codes[0]=='bank_question_text_is_frozen'
+    assert set(codes[1:])=={'question_not_in_pack'}
     assert 'SYNTHETIC-PRIVATE-CONTENT' not in str(caught.value.diagnostic)
+
+
+def test_frozen_bank_repair_echoes_the_exact_expected_text():
+    s,tid=bank_scope();p=BankRepair(s,tid,{'question_text':'SYNTHETIC-PRIVATE-CONTENT'})
+    asyncio.run(interview(s,p,asyncio.Event()))
+    option=next(x for x in p.feedback['bank_submission_options'] if x['topic_id']==tid)
+    assert option['questions'][0]['expected_text']==s['pack']['topics'][tid]['base']
+    assert 'verbatim' in p.feedback['resubmit']
+    assert 'SYNTHETIC-PRIVATE-CONTENT' not in json.dumps(p.feedback,ensure_ascii=False)
+
+
+def test_bank_candidate_prompt_requires_the_frozen_text():
+    from interview_agent.interviews.agent import system_prompt_for
+    s,_=bank_scope()
+    prompt=system_prompt_for(s)
+    assert '逐字' in prompt and 'question_text 必须留空' in prompt
 
 
 @pytest.mark.parametrize('change',[{'question_text':'SYNTHETIC-PRIVATE-CONTENT'},{'question_id':'invented-probe'},{'fact_id':str(uuid4())}])
@@ -69,7 +89,10 @@ def test_bank_rejection_can_be_repaired_in_existing_four_request_budget(change):
 def test_bank_topic_supplies_exact_submission_without_fabricated_followups():
     s,tid=bank_scope();t=topic(s,tid)
     assert len(t['questions'])==1
-    assert t['questions'][0]['submission']=={'action':'ask_question','topic_id':tid,'question_id':tid+'-base','question_text':'','fact_id':None,'explanation':'','summary':''}
+    # Default-valued fields are omitted from the receipt on purpose: it keeps the model
+    # request small (test_read_topics_receipt_trim_saves_bytes_in_the_real_sdk_request),
+    # and the Decision contract fills them in when the model submits the copy.
+    assert t['questions'][0]['submission']=={'action':'ask_question','topic_id':tid,'question_id':tid+'-base'}
     assert t['question_text_policy']=='frozen_use_registered_text'
 
 

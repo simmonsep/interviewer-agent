@@ -95,6 +95,9 @@ class InterviewRunView(Contract):
 
 
 class InterviewView(Contract):
+    # Multi-stage: the frozen stage identity is an additive extra field, like the other
+    # stepped views above.
+    model_config = ConfigDict(strict=True, extra="allow")
     id: UuidString
     goal_version: PositiveInt
     material_revision: int

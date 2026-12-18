@@ -20,7 +20,7 @@ const root=resolve(import.meta.dirname,'../../..');
 const output=resolve(process.env.D06B_OUTPUT??join(root,'docs/records/desktop-handoff/F06B-policy'));
 const base=process.env.D06B_BASE_URL??'http://127.0.0.1:5174';
 const modelFile=resolve(process.env.D06B_MODEL_FILE??join(root,'.private/f05b/model.json'));
-const pythonExe=process.env.D06B_PYTHON??'E:/codex/myagent/outputs/python-interview/.venv/Scripts/python.exe';
+const pythonExe=process.env.D06B_PYTHON??'python';
 mkdirSync(join(output,'shots'),{recursive:true});
 
 const cases:{name:string;detail?:unknown}[]=[];

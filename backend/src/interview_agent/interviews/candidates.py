@@ -68,6 +68,44 @@ def _query(scope):
     return keywords(context.get('jd_text') or '') | keywords(context.get('direction') or '')
 
 
+UNRESOLVED = ('needs_probe', 'inconclusive')
+MASTERED = ('supported_in_this_answer',)
+
+
+def stage_bias(scope):
+    """Deterministic priority deltas from the frozen stage and its valid prior observations.
+
+    Negative moves a topic earlier. Only metadata from valid, un-withdrawn, non-assisted
+    observations is used, and only for a continuous stage: an independent stage returns no
+    bias even if a caller hands it prior rows, so both modes keep the same input boundary.
+    """
+    stage = scope.get('stage') or {}
+    if not stage:
+        return {}
+    delta = {}
+    if stage.get('assessment_type') in ('hr', 'business_judgement'):
+        # A stage-type round asks its own topics first, whatever the history policy.
+        prefix = 'hr-' if stage['assessment_type'] == 'hr' else 'biz-'
+        for topic in (scope.get('pack') or {}).get('topics') or {}:
+            if str(topic).startswith(prefix):
+                delta[topic] = -20
+    if stage.get('history_policy') != 'continuous':
+        return delta
+    for item in scope.get('prior_observations') or ():
+        if item.get('assisted') or not item.get('topic_id'):
+            continue
+        topic = item['topic_id']
+        if item.get('label') in UNRESOLVED:
+            delta[topic] = min(delta.get(topic, 0), -10)
+        elif item.get('label') in MASTERED:
+            delta[topic] = max(delta.get(topic, 0), 5)
+    # A stage that explicitly wants depth or transfer keeps mastered topics in play.
+    focus = set((stage.get('policy') or {}).get('focus') or ())
+    if {'depth', 'transfer'} & focus:
+        delta = {topic: (0 if value > 0 else value) for topic, value in delta.items()}
+    return delta
+
+
 def ranked_candidates(scope, *, preferred_only=False):
     """Return every candidate for the unasked core requirements, best order first.
 
@@ -126,6 +164,15 @@ def ranked_candidates(scope, *, preferred_only=False):
         if preferred_only and item['tier'] not in PREFERRED_TIERS:
             continue
         result.append(item)
+    bias = stage_bias(scope)
+    if bias:
+        # Stable, and never across source tiers: the admission rule prefers a generated
+        # question over a role-pack fallback, so the bias may only reorder within a tier.
+        result.sort(key=lambda item: (item['tier'], bias.get(item['id'], 0)))
+    if _depth_stage(scope):
+        # A depth round prefers a concrete scenario with a JD link over a generic
+        # definition; the rest keeps its order (bounded fallback when none qualifies).
+        result.sort(key=lambda item: 0 if scenario_qualified(scope, item['id']) else 1)
     return result
 
 
@@ -160,9 +207,107 @@ def preferred_candidate_ids(scope, *, limit=6):
     return [item['id'] for item in displayed_candidates(scope, limit=limit)]
 
 
+def scenario_qualified(scope, identity):
+    """Whether this topic gives a depth round a concrete business scenario with a constraint.
+
+    A generated scenario question tied to a JD requirement qualifies, and so does an
+    authored scenario topic (it states its scenario and constraint itself - the only
+    reachable kind under profile=quick). A pure definition question does not qualify,
+    even when JD-linked.
+    """
+    topic = ((scope.get('pack') or {}).get('topics') or {}).get(identity) or {}
+    if topic.get('scenario') is True:
+        return True
+    generated = topic.get('generated') or {}
+    return generated.get('kind') == 'scenario' and bool(generated.get('target_requirement_id'))
+
+
+def _depth_stage(scope):
+    return ((scope.get('stage') or {}).get('assessment_type')) == 'technical_depth'
+
+
+def _scenario_first(scope, identities):
+    """Stable: qualified scenario topics first, everything else keeps its order."""
+    if not _depth_stage(scope):
+        return identities
+    ordered = list(identities)
+    ordered.sort(key=lambda identity: 0 if scenario_qualified(scope, identity) else 1)
+    return ordered
+
+
+def _stage_topic_ids(scope):
+    """Authored topics of the current stage type (HR / business), if any."""
+    kind = ((scope.get('stage') or {}).get('assessment_type'))
+    prefix = {'hr': 'hr-', 'business_judgement': 'biz-'}.get(kind)
+    if not prefix:
+        return []
+    return [identity for identity in ((scope.get('pack') or {}).get('topics') or {})
+            if str(identity).startswith(prefix)]
+
+
 def allowed_candidate_ids(scope, *, limit=8):
-    """Best-tier opening candidates that may require a reason to skip."""
-    return [item['id'] for item in _best_per_row(scope, include_optional=False)[:limit]]
+    """Best-tier opening candidates that may require a reason to skip.
+
+    A stage-type round (HR, business) also allows its own authored topics: the JD
+    coverage of a technical job must not forbid the HR or business conversation. In an
+    HR round only the HR topics are admitted - a technical quiz is not an HR interview.
+    If every allowed candidate was already asked in an earlier stage, the unasked pack
+    topics are admitted too (a bounded widening, so a repeat is never the only choice).
+    """
+    stage_topics = _stage_topic_ids(scope)
+    if ((scope.get('stage') or {}).get('assessment_type')) == 'hr' and stage_topics:
+        return stage_topics
+    preferred = [item['id'] for item in _best_per_row(scope, include_optional=False)[:limit]]
+    topics = (scope.get('pack') or {}).get('topics') or {}
+    # An offered, active Wiki question is a legitimate candidate in the same pool: it is
+    # admitted next to the ranked best (no quota, no forced choice), so a model or the
+    # scripted runner may pick it when it fits the opening better.
+    wiki = [identity for identity in (scope.get('pack') or {}).get('topic_order') or ()
+            if (topics.get(identity) or {}).get('wiki')]
+    if wiki:
+        preferred = [*dict.fromkeys([*wiki, *preferred])]
+    prior = _prior_question_keys(scope)
+    if prior and preferred and all(_opening_asked(topics.get(identity), prior, identity)
+                                   for identity in preferred):
+        widened = [identity for identity in (scope.get('pack') or {}).get('topic_order') or ()
+                   if not _opening_asked(topics.get(identity), prior, identity)]
+        preferred = [*preferred, *widened]
+    return [*stage_topics, *preferred]
+
+
+def _prior_question_keys(scope):
+    """Stable identities of questions asked in earlier stages: id and normalized text."""
+    keys = set()
+    for item in scope.get('prior_questions') or ():
+        if item.get('question_id'):
+            keys.add(str(item['question_id']))
+        text = ' '.join(str(item.get('text') or '').split()).casefold()
+        if text:
+            keys.add(text)
+    return keys
+
+
+def _opening_asked(topic, prior, identity=None):
+    """Whether the topic's opening (base) question was already asked.
+
+    Works for a topic view (``questions``) and for the raw pack topic (``base``):
+    the identity is the question id or the normalized text. The raw topic has no
+    question list, so its stable id is derived from the topic identity.
+    """
+    if not prior:
+        return False
+    if identity and f'{identity}-base' in prior:
+        return True
+    for question in (topic or {}).get('questions') or ():
+        if question.get('kind') != 'base':
+            continue
+        if str(question.get('id') or '') in prior:
+            return True
+        text = ' '.join(str(question.get('text') or '').split()).casefold()
+        if text and text in prior:
+            return True
+    text = ' '.join(str((topic or {}).get('base') or '').split()).casefold()
+    return bool(text) and text in prior
 
 
 def opening_candidate_ids(scope, *, limit=8):
@@ -174,4 +319,30 @@ def opening_candidate_ids(scope, *, limit=8):
     for identity in order:
         if identity not in picked and identity != 'project' and identity not in asked and identity not in unmatched:
             picked.append(identity)
-    return picked
+    bias = stage_bias(scope)
+    if bias:
+        # Reorder only inside the allowed set: the first opening candidate must stay
+        # admissible, otherwise the server rejects the submission and the turn is wasted.
+        # With no allowed set (no JD coverage) nothing constrains the order.
+        allowed = set(allowed_candidate_ids(scope))
+        if allowed:
+            head = sorted((identity for identity in picked if identity in allowed),
+                          key=lambda identity: bias.get(identity, 0))
+            queue = iter(head)
+            picked = [next(queue) if identity in allowed else identity for identity in picked]
+        else:
+            picked.sort(key=lambda identity: bias.get(identity, 0))
+    stage_topics = _stage_topic_ids(scope)
+    if stage_topics:
+        # A stage-type round opens with its own topics whatever the JD coverage says.
+        picked = [*stage_topics, *[identity for identity in picked if identity not in stage_topics]]
+    prior = _prior_question_keys(scope)
+    if prior:
+        # Do not re-ask an original question from an earlier stage. The topic is not
+        # banned: other questions of it remain for follow-ups, and if every opening
+        # candidate was asked the list is left unchanged (bounded degradation).
+        topics = (scope.get('pack') or {}).get('topics') or {}
+        kept = [identity for identity in picked if not _opening_asked(topics.get(identity), prior, identity)]
+        if kept:
+            picked = kept
+    return _scenario_first(scope, picked)

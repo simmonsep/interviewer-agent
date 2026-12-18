@@ -1,0 +1,40 @@
+{
+  "schema": "multistage-eval-v1",
+  "version": 1,
+  "note": "Frozen offline samples. dev samples may be read while tuning; holdout samples only count. Each sample names its expected business-profile scope and whether a department source exists. The JD text is the synthetic public fixture JD; no real candidate data.",
+  "samples": [
+    {
+      "id": "ms-dev-department",
+      "split": "dev",
+      "jd": "岗位职责\n开发 FastAPI 接口。\n维护 React 前端。\n任职要求\n熟悉计算机网络。\n熟悉 PostgreSQL 事务，有 Kubernetes 经验优先。",
+      "department": "智能客服部",
+      "has_source": true,
+      "expect": {"profile_scope": "department", "simulated": 0}
+    },
+    {
+      "id": "ms-dev-jd-only",
+      "split": "dev",
+      "jd": "岗位职责\n开发 FastAPI 接口。\n任职要求\n熟悉 PostgreSQL 事务。",
+      "department": null,
+      "has_source": false,
+      "expect": {"profile_scope": "jd_only", "simulated_min": 1}
+    },
+    {
+      "id": "ms-holdout-company",
+      "split": "holdout",
+      "jd": "岗位职责\n维护订单服务。\n任职要求\n熟悉 Java 并发。",
+      "department": null,
+      "has_source": true,
+      "expect": {"profile_scope": "company", "simulated": 0}
+    },
+    {
+      "id": "ms-holdout-withdrawn",
+      "split": "holdout",
+      "jd": "岗位职责\n开发支付回调。\n任职要求\n熟悉 HTTP 幂等。",
+      "department": "支付平台部",
+      "has_source": true,
+      "withdraw_after_build": true,
+      "expect": {"profile_scope": "department", "simulated": 0}
+    }
+  ]
+}

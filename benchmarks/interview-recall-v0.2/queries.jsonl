@@ -1,0 +1,40 @@
+{"query_id": "jd-dev-1-full", "jd_id": "jd-dev-1", "split": "dev", "kind": "jd_level_full", "text": "参与 AI Agent 系统设计与开发：Agent 工作流、Prompt Engineering、Function Calling / MCP、RAG 检索增强生成、多 Agent 协同；编写后端接口、工具插件与数据处理脚本；参与 AI 应用测试与效果优化。", "expect_zero_relevant": false}
+{"query_id": "jd-dev-1-cap-1", "jd_id": "jd-dev-1", "split": "dev", "kind": "capability", "text": "Agent 工作流", "expect_zero_relevant": false}
+{"query_id": "jd-dev-1-cap-2", "jd_id": "jd-dev-1", "split": "dev", "kind": "capability", "text": "工具调用与 MCP", "expect_zero_relevant": false}
+{"query_id": "jd-dev-1-cap-3", "jd_id": "jd-dev-1", "split": "dev", "kind": "capability", "text": "RAG 检索", "expect_zero_relevant": false}
+{"query_id": "jd-dev-1-cap-4", "jd_id": "jd-dev-1", "split": "dev", "kind": "capability", "text": "多 Agent 协同", "expect_zero_relevant": false}
+{"query_id": "jd-dev-1-cap-5", "jd_id": "jd-dev-1", "split": "dev", "kind": "capability", "text": "后端接口与数据处理", "expect_zero_relevant": false}
+{"query_id": "jd-dev-1-cap-6", "jd_id": "jd-dev-1", "split": "dev", "kind": "capability", "text": "上下文与记忆管理", "expect_zero_relevant": false}
+{"query_id": "jd-dev-2-full", "jd_id": "jd-dev-2", "split": "dev", "kind": "jd_level_full", "text": "基于 Java（Spring Boot/Cloud）构建 AI 后端服务，集成大模型、RAG 及 Agent 工作流；熟悉 PostgreSQL、Redis、并发编程；负责 AI 应用的设计、部署、监控与高可用。", "expect_zero_relevant": false}
+{"query_id": "jd-dev-2-cap-1", "jd_id": "jd-dev-2", "split": "dev", "kind": "capability", "text": "Java 并发与 JVM", "expect_zero_relevant": false}
+{"query_id": "jd-dev-2-cap-2", "jd_id": "jd-dev-2", "split": "dev", "kind": "capability", "text": "SQL 与索引", "expect_zero_relevant": false}
+{"query_id": "jd-dev-2-cap-3", "jd_id": "jd-dev-2", "split": "dev", "kind": "capability", "text": "Redis 缓存与锁", "expect_zero_relevant": false}
+{"query_id": "jd-dev-2-cap-4", "jd_id": "jd-dev-2", "split": "dev", "kind": "capability", "text": "RAG 与 Agent 工作流", "expect_zero_relevant": false}
+{"query_id": "jd-dev-2-cap-5", "jd_id": "jd-dev-2", "split": "dev", "kind": "capability", "text": "部署与监控", "expect_zero_relevant": false}
+{"query_id": "jd-dev-2-cap-6", "jd_id": "jd-dev-2", "split": "dev", "kind": "capability", "text": "HTTP 幂等与重试", "expect_zero_relevant": false}
+{"query_id": "jd-val-1-full", "jd_id": "jd-val-1", "split": "val", "kind": "jd_level_full", "text": "构建流批一体的数据平台：Kafka 消费与顺序性、Outbox 与幂等消费、Schema 演进、湖仓分层、数据质量校验与回填重放；排查分区倾斜与状态恢复问题。", "expect_zero_relevant": false}
+{"query_id": "jd-val-1-cap-1", "jd_id": "jd-val-1", "split": "val", "kind": "capability", "text": "Kafka 顺序性与幂等", "expect_zero_relevant": false}
+{"query_id": "jd-val-1-cap-2", "jd_id": "jd-val-1", "split": "val", "kind": "capability", "text": "Outbox 与事务边界", "expect_zero_relevant": false}
+{"query_id": "jd-val-1-cap-3", "jd_id": "jd-val-1", "split": "val", "kind": "capability", "text": "Schema 演进", "expect_zero_relevant": false}
+{"query_id": "jd-val-1-cap-4", "jd_id": "jd-val-1", "split": "val", "kind": "capability", "text": "数据质量与回填", "expect_zero_relevant": false}
+{"query_id": "jd-val-1-cap-5", "jd_id": "jd-val-1", "split": "val", "kind": "capability", "text": "状态恢复", "expect_zero_relevant": false}
+{"query_id": "jd-val-1-cap-6", "jd_id": "jd-val-1", "split": "val", "kind": "capability", "text": "分区倾斜", "expect_zero_relevant": false}
+{"query_id": "jd-holdout-1-full", "jd_id": "jd-holdout-1", "split": "holdout", "kind": "jd_level_full", "text": "在 AI 产品团队做全栈开发：React 前端、FastAPI 后端、PostgreSQL 与 Redis；接入大模型与 RAG，做流式输出与护栏；关注可观测性与成本延迟权衡。", "expect_zero_relevant": false}
+{"query_id": "jd-holdout-1-cap-1", "jd_id": "jd-holdout-1", "split": "holdout", "kind": "capability", "text": "RAG 与流式输出", "expect_zero_relevant": false}
+{"query_id": "jd-holdout-1-cap-2", "jd_id": "jd-holdout-1", "split": "holdout", "kind": "capability", "text": "FastAPI 后端", "expect_zero_relevant": false}
+{"query_id": "jd-holdout-1-cap-3", "jd_id": "jd-holdout-1", "split": "holdout", "kind": "capability", "text": "SQL 与缓存", "expect_zero_relevant": false}
+{"query_id": "jd-holdout-1-cap-4", "jd_id": "jd-holdout-1", "split": "holdout", "kind": "capability", "text": "可观测性与成本", "expect_zero_relevant": false}
+{"query_id": "jd-holdout-1-cap-5", "jd_id": "jd-holdout-1", "split": "holdout", "kind": "capability", "text": "输出护栏", "expect_zero_relevant": false}
+{"query_id": "jd-holdout-1-cap-6", "jd_id": "jd-holdout-1", "split": "holdout", "kind": "capability", "text": "前端状态管理", "expect_zero_relevant": false}
+{"query_id": "jd-ood-ios-full", "jd_id": "jd-ood-ios", "split": "dev", "kind": "jd_level_full", "text": "参与 iOS 客户端开发：SwiftUI 界面、列表复用与滚动性能、冷启动优化、内存与渲染性能分析。", "expect_zero_relevant": true}
+{"query_id": "jd-ood-ios-cap-1", "jd_id": "jd-ood-ios", "split": "dev", "kind": "zero_relevant", "text": "SwiftUI 状态管理", "expect_zero_relevant": true}
+{"query_id": "jd-ood-ios-cap-2", "jd_id": "jd-ood-ios", "split": "dev", "kind": "zero_relevant", "text": "滚动性能", "expect_zero_relevant": true}
+{"query_id": "jd-ood-ios-cap-3", "jd_id": "jd-ood-ios", "split": "dev", "kind": "zero_relevant", "text": "冷启动优化", "expect_zero_relevant": true}
+{"query_id": "jd-ood-ios-cap-4", "jd_id": "jd-ood-ios", "split": "dev", "kind": "zero_relevant", "text": "内存与渲染分析", "expect_zero_relevant": true}
+{"query_id": "jd-ood-ios-cap-5", "jd_id": "jd-ood-ios", "split": "dev", "kind": "zero_relevant", "text": "列表复用", "expect_zero_relevant": true}
+{"query_id": "jd-ood-ios-cap-6", "jd_id": "jd-ood-ios", "split": "dev", "kind": "zero_relevant", "text": "离屏渲染", "expect_zero_relevant": true}
+{"query_id": "jd-ood-sec-full", "jd_id": "jd-ood-sec", "split": "dev", "kind": "jd_level_full", "text": "参与应用安全评估：Web 渗透测试基础、依赖漏洞审计、密钥管理与最小权限、日志审计与告警。", "expect_zero_relevant": true}
+{"query_id": "jd-ood-sec-cap-1", "jd_id": "jd-ood-sec", "split": "dev", "kind": "zero_relevant", "text": "Web 渗透基础", "expect_zero_relevant": true}
+{"query_id": "jd-ood-sec-cap-2", "jd_id": "jd-ood-sec", "split": "dev", "kind": "zero_relevant", "text": "依赖漏洞审计", "expect_zero_relevant": true}
+{"query_id": "jd-ood-sec-cap-3", "jd_id": "jd-ood-sec", "split": "dev", "kind": "zero_relevant", "text": "密钥管理", "expect_zero_relevant": true}
+{"query_id": "jd-ood-sec-cap-4", "jd_id": "jd-ood-sec", "split": "dev", "kind": "zero_relevant", "text": "日志审计", "expect_zero_relevant": true}

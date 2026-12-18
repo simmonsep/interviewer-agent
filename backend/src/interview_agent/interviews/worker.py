@@ -113,7 +113,8 @@ def main():
     parser.add_argument('--config',type=Path,required=True);parser.add_argument('--provider',choices=['disabled','scripted','live'],default='disabled')
     parser.add_argument('--policy', type=Path, help='explicit policy JSON; defaults to the shared live interview policy')
     parser.add_argument('--authorization',default=AUTHORIZATION_ID)
-    parser.add_argument('--credentials',type=Path);parser.add_argument('--model-config',type=Path);parser.add_argument('--once',action='store_true')
+    parser.add_argument('--credentials', help="'vault' or a key file path")
+    parser.add_argument('--model-config',type=Path);parser.add_argument('--once',action='store_true')
     try:asyncio.run(run(parser.parse_args()),loop_factory=selector_loop)
     except KeyboardInterrupt:pass
 

@@ -35,6 +35,9 @@ class Settings(Contract):
     written_execution_image: Annotated[str, Field(pattern=r'^eclipse-temurin@sha256:[a-f0-9]{64}$')] | None = None
     coding_execution_image: Annotated[str, Field(pattern=r'^eclipse-temurin@sha256:[a-f0-9]{64}$')] | None = None
     coding_assistant_mode: Literal['scripted', 'live'] = 'scripted'
+    # Multi-stage entry. Off keeps the single-session entry and every stored result readable;
+    # it only closes the new process endpoints (documented rollback).
+    multistage_enabled: bool = True
 
     @classmethod
     def load(cls, path: Path | str):

@@ -53,8 +53,8 @@ async def save(conn, user_id, role, sources, *, target_quote=''):
         row = await (await conn.execute(
             '''INSERT INTO app.interview_public_sources
                (user_id,role,url,title,excerpt,target_quote,topic_key,content_sha256,
-                excerpt_sha256,source_id,fetched_at,catalog_id,catalog_url,read_url)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                excerpt_sha256,source_id,fetched_at,catalog_id,catalog_url,read_url,department)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                ON CONFLICT (user_id,url,content_sha256,excerpt_sha256) DO UPDATE
                SET last_seen_at=clock_timestamp(), title=EXCLUDED.title,
                    target_quote=EXCLUDED.target_quote,
@@ -65,7 +65,7 @@ async def save(conn, user_id, role, sources, *, target_quote=''):
             (user_id, role, url, str(source.get('title') or '')[:300], excerpt, target, key,
              content, digest(excerpt), source_id, _fetched_at(source.get('fetched_at')),
              str(source.get('catalog_id') or '')[:200], str(source.get('catalog_url') or '')[:2048],
-             str(source.get('read_url') or '')[:2048]),
+             str(source.get('read_url') or '')[:2048], str(source.get('department') or '')[:120] or None),
         )).fetchone()
         count += int(bool(row))
     return count

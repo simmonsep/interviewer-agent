@@ -16,7 +16,7 @@
 param(
     [string]$Destination = '',
     [string]$ConfigSource = '',
-    [string]$NodeExe = 'E:/codex/myagent/workbuddy-d01-v2/.bootstrap/node-v24.19.0-win-x64/node.exe',
+    [string]$NodeExe = 'node',
     [string]$ProductName = '求职工作台',
     [string]$Version = '0.1.0',
     [string]$Proxy = '',
@@ -30,18 +30,18 @@ $Destination = [IO.Path]::GetFullPath($Destination)
 New-Item -ItemType Directory -Path $Destination -Force | Out-Null
 
 # ---------------------------------------------------------------- toolchain (process scoped)
-$env:RUSTUP_HOME = 'E:/codex/toolchains/rustup'
-$env:CARGO_HOME = 'E:/codex/toolchains/cargo'
+if (-not $env:RUSTUP_HOME) { $env:RUSTUP_HOME = Join-Path $HOME '.rustup' }
+if (-not $env:CARGO_HOME) { $env:CARGO_HOME = Join-Path $HOME '.cargo' }
 $env:CARGO_TARGET_DIR = Join-Path $Destination 'target'
 $env:CARGO_NET_OFFLINE = 'true'
-$msvc = 'E:/codex/toolchains/VSBuildTools/VC/Tools/MSVC/14.51.36231'
+$msvc = $env:MSVC_TOOLSET
 $sdk = 'E:/Windows Kits/10'
 $sdkVersion = '10.0.26100.0'
 $env:LIB = (@("$msvc/lib/x64", "$sdk/Lib/$sdkVersion/um/x64", "$sdk/Lib/$sdkVersion/ucrt/x64") -join ';')
 $env:INCLUDE = (@("$msvc/include", "$sdk/Include/$sdkVersion/ucrt", "$sdk/Include/$sdkVersion/um",
                   "$sdk/Include/$sdkVersion/shared", "$sdk/Include/$sdkVersion/winrt") -join ';')
 $env:PATH = (@("$msvc/bin/HostX64/x64", "$sdk/bin/$sdkVersion/x64",
-               'E:/codex/toolchains/cargo/bin',
+               '(Join-Path $env:CARGO_HOME 'bin')',
                (Split-Path -Parent $NodeExe), $env:PATH) -join ';')
 
 function Invoke-Native {

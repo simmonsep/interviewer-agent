@@ -17,7 +17,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 
 const root = resolve(import.meta.dirname, '../../..');
 const out = resolve(process.env.FULL_OUT ?? join(root, '.private/f07z167/ui'));
-const python = process.env.FULL_PYTHON ?? 'E:/codex/myagent/outputs/python-interview/.venv/Scripts/python.exe';
+const python = process.env.FULL_PYTHON ?? 'python';
 const base = 'http://127.0.0.1:5174';
 mkdirSync(out, {recursive: true});
 const runId = randomUUID();

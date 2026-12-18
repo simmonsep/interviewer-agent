@@ -131,6 +131,10 @@ class PreparationRepository:
             body.pop('experience_import_id')
         if value.experience_scope == 'prefer':
             body.pop('experience_scope', None)
+        # Old clients never send these; keeping them out of the hash preserves old request ids.
+        if value.process_id is None:
+            body.pop('process_id', None)
+            body.pop('stage_id', None)
         hashed = digest(body)
         prior = await (await conn.execute(
             'SELECT id,request_hash,draft_id,frozen FROM app.career_interview_preparations WHERE goal_id=%s AND request_id=%s',
@@ -147,6 +151,21 @@ class PreparationRepository:
             return str(prior['id']), False
         if goal['version'] != value.expected_version or goal['status'] == 'CANCELLED':
             raise ApiError('version_conflict', 409)
+        stage = attempt_no = None
+        if value.process_id:
+            from interview_agent.multistage.repository import lock_stage
+            stage, attempt_no = await lock_stage(
+                conn, value.process_id, value.stage_id, gid, user_id)
+            if value.profile == 'full':
+                # Pre-check before creating: a full stage can need ~13 decisions.
+                from interview_agent.interviews.billing import (default_interview_policy,
+                                                                goal_request_limit)
+                from interview_agent.interviews.simulation import FULL_MAX_QUESTIONS
+                policy = default_interview_policy()
+                reserve = 3 + (1 + FULL_MAX_QUESTIONS) * policy.max_operation_attempts
+                if (goal.get('training_model_requests') or 0) + reserve >= goal_request_limit():
+                    # The admission fuse rejects at >= limit, so "exactly enough" is not safe.
+                    raise ApiError('model_budget_exhausted', 409)
         from interview_agent.question_banks.repository import BankRepository
         banks = BankRepository(self.pool)
         experience = (await banks._experience_import(conn, user_id, value.experience_import_id)
@@ -192,6 +211,40 @@ class PreparationRepository:
                     or (not bound_draft_id and digest(draft['payload']['target']) != digest(target))):
                 raise ApiError('draft_stale', 409)
         selected = {'preparation_intake': {'target_sha256': digest(target), 'bound_draft_id': bound_draft_id}}
+        # Node 2: one versioned business profile per goal and content, frozen with the
+        # preparation so the session can be traced to exactly what the planner saw.
+        from interview_agent.business_profile import (build as build_business_profile,
+                                                      freeze as freeze_business_profile,
+                                                      summary as business_profile_summary)
+        business_sources = await (await conn.execute(
+            'SELECT * FROM app.interview_public_sources WHERE user_id=%s AND role=%s '
+            'AND withdrawn_at IS NULL ORDER BY last_seen_at DESC, id DESC LIMIT 20',
+            (user_id, value.role))).fetchall()
+        business_profile = await freeze_business_profile(
+            conn, user_id, gid, build_business_profile(target, business_sources))
+        selected['business_profile'] = {
+            'id': str(business_profile['id']), 'version': business_profile['version'],
+            'sha256': business_profile['content_sha256'],
+            'summary': business_profile_summary(business_profile),
+            # Bounded, source-carrying evidence for the planner; never the whole profile.
+            'facts': [{key: fact.get(key) for key in ('id', 'scope', 'department', 'statement',
+                                                     'source_url', 'source_row_id', 'source_kind',
+                                                     'fetched_at')
+                       if fact.get(key)}
+                      for fact in business_profile['content']['facts'][:4]],
+            'simulated': [item['statement'][:160]
+                          for item in business_profile['content']['simulated'][:3]]}
+        if stage:
+            from interview_agent.multistage.repository import policy_for
+            # Node 3: the stage assessment goal and its policy travel with the preparation.
+            selected['stage'] = {
+                'process_id': str(value.process_id), 'stage_id': str(value.stage_id),
+                'stage_key': stage['stage_key'], 'assessment_type': stage['assessment_type'],
+                'display_name': stage['display_name'], 'stage_goal': stage['stage_goal'],
+                'policy': policy_for(stage['assessment_type']),
+                'history_policy': (await (await conn.execute(
+                    'SELECT history_policy FROM app.interview_process WHERE id=%s',
+                    (value.process_id,))).fetchone())['history_policy']}
         if proposal := await self._training_proposal(conn, goal):
             selected['training_proposal_step_id'] = proposal
         if value.preferred_topics:
@@ -210,12 +263,17 @@ class PreparationRepository:
             selected['allow_project_questions'] = value.allow_project_questions
         row = await (await conn.execute(
             '''INSERT INTO app.career_interview_preparations(goal_id,user_id,goal_version,material_revision,
-               role,mode,profile,max_questions,duration_seconds,draft_id,use_resume,resume_item_indexes,request_id,request_hash,frozen)
-               VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *''',
+               role,mode,profile,max_questions,duration_seconds,draft_id,use_resume,resume_item_indexes,request_id,request_hash,frozen,
+               process_id,stage_id,stage_attempt)
+               VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *''',
             (gid, user_id, goal['version'], material['revision'], value.role, value.mode,
              value.profile, *resolved(value.profile, value.max_questions, value.duration_seconds),
              value.draft_id, value.use_resume,
-             Jsonb(value.resume_item_indexes), key, hashed, Jsonb(selected) if selected else None))).fetchone()
+             Jsonb(value.resume_item_indexes), key, hashed, Jsonb(selected) if selected else None,
+             value.process_id, value.stage_id, attempt_no))).fetchone()
+        if stage:
+            from interview_agent.multistage.repository import opened_attempt
+            await opened_attempt(conn, stage, row['id'], attempt_no)
         return str(row['id']), True
 
     async def get(self, principal, gid, pid):
@@ -433,6 +491,8 @@ class PreparationRepository:
             await conn.execute('''UPDATE app.career_interview_preparations SET status='SUCCEEDED',session_id=%s,
                 lease_until=NULL,revision=revision+1,updated_at=clock_timestamp() WHERE id=%s''',
                                (session_id, claim.message.operation_id))
+            from interview_agent.multistage.repository import attach_session
+            await attach_session(conn, row['id'], session_id, row['stage_id'])
             proposal = (row['frozen'] or {}).get('training_proposal_step_id')
             if (proposal and goal and goal['version'] == row['goal_version']
                     and proposal == await self._training_proposal(conn, goal)):
@@ -664,6 +724,30 @@ class PreparationRepository:
             'role': row['role'], 'question_basis': question_basis,
             'jd_coverage': coverage, 'stored_public_sources': stored_public,
         }))
+        # Multi-stage: in continuous mode the planner may see a bounded, metadata-only list of
+        # what earlier completed stages of this process observed. Independent mode gets none.
+        stage_handoff = []
+        stage = intake.get('stage') or {}
+        if (stage.get('history_policy') == 'continuous' and stage.get('process_id')
+                and (stage.get('policy') or {}).get('carry_prior', True)):
+            # Only EARLIER stages of the same process and account may be inherited: a retest
+            # of an early stage must not see a later stage's information.
+            stage_handoff = [dict(item) for item in await (await conn.execute(
+                '''SELECT o.payload->>'topic_id' AS topic_id, o.payload->>'label' AS label,
+                          o.payload->>'summary' AS summary
+                   FROM app.career_interview_observations o
+                   JOIN app.career_interviews s ON s.id=o.session_id
+                   JOIN app.interview_process_stage prior
+                     ON prior.id = (s.input_payload#>>'{stage,stage_id}')::uuid
+                   JOIN app.interview_process_stage here ON here.id = %s
+                   WHERE s.goal_id=%s AND s.status='COMPLETED'
+                     AND s.input_payload#>>'{stage,process_id}'=%s
+                     AND prior.process_id = here.process_id
+                     AND prior.ordinal < here.ordinal
+                     AND NOT EXISTS(SELECT 1 FROM app.career_interview_corrections c
+                                    WHERE c.observation_id=o.id)
+                   ORDER BY o.created_at DESC, o.id DESC LIMIT 6''',
+                (stage['stage_id'], row['goal_id'], stage['process_id']))).fetchall()]
         return {
             'goal_version': goal['version'], 'goal_status': goal['status'],
             # The planner may only cite topics from this role's frozen pack.
@@ -676,11 +760,13 @@ class PreparationRepository:
             **({'jd_coverage': coverage} if coverage else {}),
             **({'stored_public_sources': stored_public} if stored_public else {}),
             **({'experience_search_required': experience_search_required} if stored_public else {}),
+            **({'stage_handoff': stage_handoff} if stage_handoff else {}),
             **({'jd_input_scope': jd_input_scope} if jd_input_scope else {}),
             **({'preferred_topics': preferred_topics, 'unmatched_preferences': unmatched_preferences}
                if preferred_topics else {}),
             **{key: intake[key] for key in ('question_banks', 'allow_project_questions', 'experience_selection',
-                                          'preparation_intake', 'training_proposal_step_id')
+                                          'preparation_intake', 'training_proposal_step_id', 'business_profile',
+                                          'stage')
                if key in intake},
             'material_revision': row['material_revision'],
             'target': {k: target[k] for k in ('kind',) if k in target}

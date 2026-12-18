@@ -153,6 +153,32 @@ def test_tool_trace_records_bounded_adaptive_fallback_reason():
     assert result.adaptive_followup is None
 
 
+def test_the_stage_goal_shapes_the_interviewer_prompt():
+    from interview_agent.interviews.agent import system_prompt_for
+
+    s = scope(answer='我用 CountDownLatch 在写入前阻塞两个线程。')
+    assert '阶段目标' not in system_prompt_for(s)
+    s['stage'] = {'stage_key': 'hr', 'assessment_type': 'hr', 'stage_goal': '动机与到岗'}
+    prompt = system_prompt_for(s)
+    assert '阶段目标' in prompt and 'HR 面' in prompt
+    assert '不做技术测验' in prompt and '动机与到岗' in prompt
+    s['stage'] = {'stage_key': 'tech-2', 'assessment_type': 'technical_depth'}
+    assert '二面' in system_prompt_for(s)
+
+
+def test_an_unresolved_prior_gap_is_stated_as_a_follow_up_priority():
+    from interview_agent.interviews.agent import system_prompt_for
+
+    s = scope(answer='不知道，只加volatile。')
+    assert 'prior_observations 里有未解决的缺口' not in system_prompt_for(s)
+    s['prior_observations'] = [{'topic_id': 'java-concurrency', 'label': 'needs_probe'}]
+    prompt = system_prompt_for(s)
+    assert 'prior_observations 里有未解决的缺口' in prompt
+    assert '优先在原主题追问' in prompt
+    s['prior_observations'] = [{'topic_id': 'java-concurrency', 'label': 'supported_in_this_answer'}]
+    assert 'prior_observations 里有未解决的缺口' not in system_prompt_for(s)
+
+
 def test_followup_comparison_points_to_an_unasked_probe_and_preserves_legacy_view():
     from interview_agent.interviews.agent import system_prompt_for
     from interview_agent.interviews.context import current_topic_view
@@ -693,3 +719,14 @@ def test_prefilled_scope_does_not_count_unread_next_topic_as_evidence():
         'read_topics_before_submission'
     ]
     assert result.tool_log[-1]['status'] == 'ok'
+
+def test_the_second_stage_demands_an_unfamiliar_scenario_and_a_constraint():
+    from interview_agent.interviews.agent import system_prompt_for
+
+    s = scope(answer='不知道，只加volatile。')
+    s['stage'] = {'stage_key': 'tech-2', 'assessment_type': 'technical_depth'}
+    prompt = system_prompt_for(s)
+    assert '陌生场景' in prompt and '明确约束' in prompt
+    assert '模拟条件' in prompt and '不得虚构企业内部架构' in prompt
+    s['stage'] = {'stage_key': 'hr', 'assessment_type': 'hr'}
+    assert '陌生场景' not in system_prompt_for(s)

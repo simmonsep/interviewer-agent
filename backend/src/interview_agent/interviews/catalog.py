@@ -82,3 +82,139 @@ def _topic(scope,identity):
             **({'has_reference':item['has_reference']} if 'has_reference' in item else {}),
             **({'assessment':item['assessment']} if item.get('assessment') else {}),
             **({'practice':item['practice']} if item.get('practice') else {})}
+
+# HR stage content (multi-stage node 3): its own examination goal - motivation, fit,
+# collaboration, growth - not a technical quiz. Authored questions, no external source.
+HR_VERSION = 'ms-hr-v1'
+HR_TOPICS = {
+ 'hr-motivation': {'title': '动机与岗位匹配', 'url': '',
+  'reference': 'HR 想确认你对岗位的真实兴趣、期望承担的工作，以及你如何把个人目标和团队需要对齐；没有标准答案，讲具体经历比讲形容词可信。',
+  'base': '你为什么想做这段实习？希望从中学到什么、承担什么工作？',
+  'probe': '举一个你主动推进跨人协作的例子，说明你的角色和最终结果。',
+  'retest': '到岗时间或实习安排与团队节奏冲突时，你会怎样沟通和取舍？'},
+ 'hr-collaboration': {'title': '协作与反馈', 'url': '',
+  'reference': '考察你如何对待分歧和反馈：是否先弄清对方依据、是否用事实推进、是否愿意承认错误并调整做法。',
+  'base': '讲一次别人不同意你的判断的经历，你怎样处理？',
+  'probe': '如果导师给你的反馈与你的判断相反，你会先做什么？',
+  'retest': '一个需要你同时推进两件事、但时间不够的周，你会怎样排优先级并告知相关人？'},
+ 'hr-growth': {'title': '反思与成长', 'url': '',
+  'reference': '考察你能否从经历中提炼可复用的做法，以及你如何判断自己做得是否有效，而不是只汇报结果。',
+  'base': '最近一次让你明显改变做法的反馈是什么？',
+  'probe': '你怎样判断自己在这段实习里做得好不好？',
+  'retest': '如果实习三周后发现自己不喜欢这个方向，你会怎样决定？'},
+ 'hr-availability': {'title': '到岗与实习安排', 'url': '',
+  'reference': '考察可实习时间、每周天数、到岗安排与沟通是否清楚；不承诺无法兑现的时间。',
+  'base': '你什么时候可以到岗？每周能实习几天，可以持续多久？',
+  'probe': '如果团队希望你下周就到岗，但你还有课程安排，你会怎样协调？',
+  'retest': '实习期间学校有集中安排时，你会怎样提前沟通并保证交付？'},
+}
+
+
+def hr_pack():
+    """Minimal pack for an HR stage; merged ahead of the role topics for that session."""
+    return {'version': HR_VERSION, 'topics': HR_TOPICS, 'topic_order': list(HR_TOPICS)}
+# Business stage content (multi-stage): decisions, boundaries and measurement.
+BUSINESS_VERSION = 'ms-business-v1'
+BUSINESS_TOPICS = {
+ 'biz-priority': {'title': '目标与优先级', 'url': '',
+  'reference': '考察能否先澄清目标与约束，再排先后并说明依据；没有唯一答案，看取舍是否可解释。',
+  'base': '客服团队两周内只能上线一个改进，你会先做什么，怎样判断值得做？',
+  'probe': '退款误操作风险高但使用率低、知识库问答使用率高但收益小，你怎样排序？',
+  'retest': '上线后指标没有改善，你会先查什么、什么时候决定回滚？'},
+ 'biz-tradeoff': {'title': '取舍与边界', 'url': '',
+  'reference': '考察是否划清上线边界、说明放弃什么、并用小范围验证降低风险。',
+  'base': '一个自动退款功能准确率 90%，你会直接上线还是设人工确认？说明代价。',
+  'probe': '业务方要求全量自动退款以提升效率，你会怎样回应并给出可验证的折中？',
+  'retest': '如果只能观测一个指标判断该功能是否值得继续，你选哪个？为什么？'},
+ 'biz-metric': {'title': '价值与指标', 'url': '',
+  'reference': '考察能否把业务目标转成可验证指标，并区分过程指标与结果指标。',
+  'base': '你怎样衡量一个客服 Agent 是否真的减少了用户等待时间？',
+  'probe': '等待时间下降但重复咨询上升，你会怎样判断体验是否改善？',
+  'retest': '设计一个两周内可验证、又不鼓励 Agent 乱承诺的指标组合。'},
+}
+
+
+def business_clauses(text):
+    """Complete responsibility clauses from a JD, in order.
+
+    Prefers the lines under a responsibility heading, keeps a whole line when it is
+    short enough, and otherwise splits on sentence punctuation - never on a mid-word
+    cut like the first N characters.
+    """
+    lines = [line.strip(' -•·\t') for line in (text or '').splitlines() if line.strip()]
+    duties, section = [], ''
+    for line in lines:
+        if any(head in line for head in ('岗位职责', '工作职责', '职责', '任职要求', '岗位要求')):
+            section = line
+            continue
+        if any(head in section for head in ('职责',)) or not section:
+            duties.append(line)
+    picked = []
+    for line in duties:
+        if any(head in line for head in ('任职', '要求', '加分', '优先')):
+            continue
+        for part in line.replace('；', '。').replace(';', '。').split('。'):
+            part = part.strip(' ，,')
+            if len(part) >= 8 and part not in picked:
+                picked.append(part)
+    return picked
+
+
+def business_pack(target=None):
+    """Pack for a business-judgement stage; merged ahead of the role topics.
+
+    When the job text is available its own responsibility clauses become the business
+    context of the three fixed topics (the ids stay stable for attribution), so 三面
+    talks about this job rather than a generic refund template. Each topic keeps its
+    own question type and its probe follows the choice and the cost of that question.
+    """
+    text = ((target or {}).get('requirements') or (target or {}).get('text') or '')
+    clauses = business_clauses(text)[:3]
+    if not clauses:
+        return {'version': BUSINESS_VERSION, 'topics': BUSINESS_TOPICS,
+                'topic_order': list(BUSINESS_TOPICS)}
+    keys = ('biz-priority', 'biz-tradeoff', 'biz-metric')
+    topics = {}
+    for index, key in enumerate(keys):
+        clause = clauses[min(index, len(clauses) - 1)]
+        template = BUSINESS_TOPICS[key]
+        topics[key] = {**template,
+                       'reference': f'来自岗位原文「{clause[:80]}」。' + template['reference'],
+                       'base': f'岗位职责里有「{clause[:80]}」。' + {
+                           'biz-priority': '两周内只能先做一个改进，你怎么排优先级并说明依据？',
+                           'biz-tradeoff': '你会怎样划上线边界、说明放弃什么？',
+                           'biz-metric': '你用什么指标判断这项改进真的有效？',
+                       }[key],
+                       'probe': {
+                           'biz-priority': '如果时间和人力只够做其中一个，你会放弃哪个，代价是什么？',
+                           'biz-tradeoff': '小流量上线后出现什么现象会让你立刻回滚？',
+                           'biz-metric': '如果指标变好但用户投诉上升，你怎样判断该不该继续？',
+                       }[key],
+                       'retest': f'请为「{clause[:40]}」设计一个两周内可验证的指标组合。'}
+    return {'version': BUSINESS_VERSION + '-jd', 'topics': topics, 'topic_order': list(keys)}
+# Depth-stage authored scenario topics (profile=quick has no generated questions,
+# so without these a depth round always degraded to "no_scenario_candidate").
+DEPTH_VERSION = 'ms-depth-v1'
+DEPTH_TOPICS = {
+ 'depth-scale': {'title': '规模峰值与降级', 'url': '', 'scenario': True,
+  'reference': '考察能否把规模与外部依赖说清楚：峰值、超时、重试、降级和观测。',
+  'base': '客服 Agent 高峰期每秒数千次工具调用，下游退款接口平均 800ms、偶发超时。你怎样设计超时、重试与降级？',
+  'probe': '如果重试把下游打满、错误率反而上升，你会先改哪一处？代价是什么？',
+  'retest': '给出一个能在两周内验证降级是否有效的指标组合。'},
+ 'depth-failure': {'title': '故障边界与重复副作用', 'url': '', 'scenario': True,
+  'reference': '考察是否区分请求到达、业务执行和结果确认，并给出对账或幂等方案。',
+  'base': '退款工具返回超时，但下游可能已经退款成功。你怎样避免同一笔退款被执行两次？',
+  'probe': '没有下游幂等接口时，你用什么证据对账？对不上时怎样处理不确定状态？',
+  'retest': '设计一个失败恢复流程，保证旧执行者不会覆盖新结果。'},
+ 'depth-consistency': {'title': '结果一致性与恢复', 'url': '', 'scenario': True,
+  'reference': '考察事务边界、结果持久化与恢复时的幂等判断。',
+  'base': '工具已经执行成功，但结果还没落库进程就崩了。恢复时怎样保证只确认一次？',
+  'probe': '如果结果落库与业务提交在不同事务里，你会怎样排序并解释失败窗口？',
+  'retest': '说明你怎样用请求身份与结果表证明恢复不会重复提交。'},
+}
+
+
+def depth_pack():
+    """Authored scenario pack for a depth stage; merged ahead of the role topics."""
+    return {'version': DEPTH_VERSION, 'topics': DEPTH_TOPICS,
+            'topic_order': list(DEPTH_TOPICS)}

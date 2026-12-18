@@ -1,6 +1,7 @@
 import {useEffect,useImperativeHandle,useRef,useState,type Ref} from 'react';
 import {api,post,ApiError} from './api.ts';
 import {AGENT_LABEL} from './AgentDock.tsx';
+import {StageTrail} from './StageTrail.tsx';
 
 // B+ / F06F / S01: one click prepares a resume draft, then a *confirmed* plan opens a mock
 // interview session. This is a front-end deterministic orchestration of REAL backend
@@ -111,7 +112,8 @@ const ROLE_LABEL={'java-backend':'Java 后端','ai-application':'AI 应用 / Age
 type TrainingRole=keyof typeof ROLE_LABEL;
 type PrepOptions={role?:TrainingRole;mode?:'interview'|'coaching';
  profile?:'quick'|'full';max_questions?:number;duration_seconds?:number;use_resume?:boolean;experience_import_id?:string;experience_scope?:'prefer'|'only';
- draftId?:string;selectedSnapshotId?:string;expectedVersion?:number;preferredTopics?:string[]};
+ draftId?:string;selectedSnapshotId?:string;expectedVersion?:number;preferredTopics?:string[];
+ processId?:string;stageId?:string};
 export type PipelineCommands={prepare:(options:PrepOptions)=>void};
 const PREP_DEFAULTS={max_questions:4,duration_seconds:1200};
 
@@ -420,6 +422,8 @@ export function AgentPipeline({goal,hasJobDescription,onOpenPane,next,nextDisabl
     ...(options.draftId?{draft_id:options.draftId}:{}),
     ...(options.selectedSnapshotId?{selected_snapshot_id:options.selectedSnapshotId}:{}),
     ...(preferredTopics.length?{preferred_topics:preferredTopics}:{}),
+    ...(options.processId?{process_id:options.processId}:{}),
+    ...(options.stageId?{stage_id:options.stageId}:{}),
     ...(useResume===false?{use_resume:false}:{})};
    const signature=JSON.stringify([goal.id,body]);
    if(quickRequest.current?.signature!==signature)quickRequest.current={signature,key:crypto.randomUUID()};
@@ -554,6 +558,7 @@ export function AgentPipeline({goal,hasJobDescription,onOpenPane,next,nextDisabl
    </div>}
   </div>
   {!goal&&<p className="muted">先创建求职目标，下面两步才会绑定到本机记录。</p>}
+  {goal&&<StageTrail goalId={goal.id} onPrepareStage={(stage,process,chosen)=>void quickPrepare({processId:process.id,stageId:stage.id,...(chosen==='full'?{profile:'full' as const}:{})})}/>}
   {error&&<p role="alert" className="error" data-testid="pipeline-error">{error}</p>}
   {prep&&prep.plan&&(()=>{
    const plan=prep.plan;

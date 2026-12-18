@@ -1,0 +1,29 @@
+{
+  "suite": "interview-recall",
+  "version": "interview-recall-v0.2",
+  "questions": 108,
+  "strong_distractors": 28,
+  "distractor_ratio": 0.259,
+  "jds": {
+    "positive": 4,
+    "out_of_domain": 2,
+    "splits": {
+      "dev": 2,
+      "val": 1,
+      "holdout": 1
+    }
+  },
+  "queries": {
+    "total": 40,
+    "positive_capability": 24,
+    "zero_relevant": 12
+  },
+  "sha256": {
+    "corpus.jsonl": "0acf4c9e9c8712d4cfaad53e044849f1305d4572b0fb9145375c4eeb1209d6af",
+    "queries.jsonl": "2fe4bb2c86bda71e961678004312c3fa88600b8b9c535fb8f72c7edc8e4adf57",
+    "jds.json": "07f4b55975a0e0acf9d559d2819296d049c768d99dd7c8dc9f49c14e18ad0c21",
+    "aliases.json": "e29e7e152aa047b2e74a58710700d1701513f2da262380098efcb9ca9d3e8f0d"
+  },
+  "holdout_frozen": true,
+  "note": "Authored by this project (no third-party text). After this manifest is committed the corpus and the alias table must not change; Holdout is read once after Val is locked."
+}

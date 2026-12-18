@@ -1,0 +1,16 @@
+{
+  "schema": "recall-aliases-v1",
+  "note": "Versioned alias table for R1. Frozen with the corpus: do not edit after the Holdout JD is introduced.",
+  "aliases": {
+    "混合检索": ["召回", "重排"],
+    "幂等": ["去重", "重复请求"],
+    "索引": ["执行计划", "B树"],
+    "锁": ["租约", "过期"],
+    "并发": ["可见性", "原子性"],
+    "分区": ["倾斜"],
+    "状态": ["恢复"],
+    "缓存": ["一致性"],
+    "事务": ["隔离", "回滚"],
+    "工具调用": ["Function Calling", "MCP"]
+  }
+}

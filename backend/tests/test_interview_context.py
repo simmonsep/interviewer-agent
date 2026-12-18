@@ -9,7 +9,8 @@ import pytest
 from interview_agent.interviews.agent import ScriptedInterviewer, interview
 from interview_agent.interviews.billing import InterviewPolicy
 from interview_agent.interviews.context import (
-    CONTEXT_VERSION, compile_interview_context, cross_session, this_session)
+    CONTEXT_VERSION, FULL_SCOPE_BUDGET_BYTES, compact_scope_message,
+    compile_interview_context, cross_session, this_session)
 from interview_agent.runtime.deepseek import BudgetedTransport, DeepSeekProvider
 from test_billing import reply
 from test_interview_agent import scope
@@ -214,6 +215,118 @@ def model_requests(state, project_root):
 
     asyncio.run(scenario())
     return bodies
+
+
+def heavy_stage_two():
+    """A stage-2 Wiki run: handoff, Wiki candidates and full history metadata."""
+    state = long_session(turns=10)
+    state['policy'].update(profile='full', max_questions=12,
+                           full_simulation={'version': 'full-v1', 'target_low': 10,
+                                            'target_high': 12, 'candidate_capacity': 24},
+                           coverage={'version': 'project-technical-v1'},
+                           adaptive_followup_version='adaptive-followup-v1',
+                           bonus_familiarity='bonus-familiarity-v1',
+                           feedback_summary={'version': 'project-extractive-v1'},
+                           bank_source={'mode': 'bank_plus_role_pack', 'bank_items': 4,
+                                        'role_pack_items': 4})
+    state['stage'] = {'stage_key': 'tech-2', 'assessment_type': 'technical_depth',
+                      'display_name': '二面 · 技术深度与场景迁移', 'stage_goal': '深度与迁移',
+                      'history_policy': 'continuous',
+                      'policy': {'focus': ['depth', 'transfer'], 'carry_prior': True,
+                                 'allow_project': False}}
+    for index in range(8):
+        identity = f'g-wiki-{index}'
+        state['pack']['topics'][identity] = {
+            'title': f'Wiki 主题 {index}',
+            'base': f'Wiki 复用题面 {index}：状态恢复时如何验证不会重复写入？',
+            'probe': f'Wiki 追问 {index}：对账失败时怎样处理？', 'retest': '', 'url': '',
+            'reference': '参考原文：' + '恢复与对账细节。' * 20, 'has_reference': True,
+            'wiki': {'id': str(uuid4()), 'version': 1, 'topic_key': f'requirement-{index}'},
+            'generated': {'kind': 'scenario', 'difficulty': 'intermediate',
+                          'target_quote': '状态恢复与回填重放', 'target_kind': 'user_jd'},
+            'public_reference': {'id': 'langgraph-checkpoints', 'title': 'Checkpoints',
+                                 'url': 'https://example.invalid/checkpoints',
+                                 'quote': 'EXACT-EVIDENCE-QUOTE：检查点保存进度与待确认标识。'},
+        }
+        state['pack']['topic_order'].append(identity)
+    for entry in state['question_history']:
+        entry.update(bank_item={'name': '题库', 'origin': 'private', 'item_id': 'core-x',
+                                'item_sha256': 'a' * 64, 'content_sha256': 'b' * 64},
+                     wiki={'id': str(uuid4()), 'version': 2, 'topic_key': 'requirement-x'},
+                     generated={'kind': 'scenario', 'difficulty': 'intermediate',
+                                'target_quote': '状态恢复与回填重放'},
+                     public_reference={'id': 'langgraph-checkpoints', 'quote': 'x' * 120},
+                     experience_reference={'id': 'src-1', 'url': 'https://example.invalid/1',
+                                           'quote': 'y' * 120, 'title': '面经'},
+                     pack_version='ja05-role-pack-v1', project_focus=None)
+    state['prior_observations'] = [
+        {'id': f'obs-{index}', 'source_session_id': 'session-prior',
+         'answer_id': f'answer-{index}',
+         'answer_quote': f'原答引文 {index}：' + '对账与去重细节。' * 3,
+         'topic_id': 'java-concurrency', 'label': 'needs_probe', 'pack_version': 'pack-old',
+         'summary': ('HANDOFF-MARKER：上一阶段留下的高信号缺口。' if index == 5
+                     else f'观察 {index}') + '摘要' * 20,
+         'origin': 'this_session_observation', 'assisted': False,
+         'stage_assessment': {'stage_key': 'tech-1', 'assessment_type': 'technical_basics',
+                              'dimension': 'basics_accuracy', 'status': 'covered'},
+         'reference': {'id': 'ref-1', 'text': '观察引用' * 20}}
+        for index in range(6)]
+    state['jd_coverage'] = [
+        {'id': f'r{index}', 'quote': f'岗位要求 {index}：状态恢复、回填重放、分区倾斜与幂等。',
+         'section': 'required', 'importance': 'core',
+         'candidates': {f'g-wiki-{index}': 'wiki', 'java-concurrency': 'role_pack'},
+         'adjacent': {'sql-isolation': 'role_pack'}}
+        for index in range(4)]
+    state['facts'] = [{'id': str(uuid4()), 'quote': '事实引用：用户确认的检查点与对账细节。' * 10,
+                       'verification': 'user_confirmed_not_external_verified'} for _ in range(3)]
+    state['answer'] = {'id': str(uuid4()),
+                       'text': 'EXACT-ANSWER-QUOTE：' + '这是当前回答的完整原文。' * 8,
+                       'assisted': False}
+    state['current_question'] = dict(state['question_history'][-1])
+    state['current_question'].update(
+        bank_item={'name': '题库', 'origin': 'private', 'item_id': 'core-x',
+                   'item_sha256': 'c' * 64, 'content_sha256': 'd' * 64},
+        wiki={'id': str(uuid4()), 'version': 3, 'topic_key': 'requirement-current'},
+        public_reference={'id': 'langgraph-checkpoints', 'title': 'Checkpoints',
+                          'url': 'https://example.invalid/checkpoints',
+                          'quote': 'EXACT-EVIDENCE-QUOTE：当前题面的出处原文。'},
+        pack_version='ja05-role-pack-v1', parent_question_id=None, project_focus=None)
+    state['strategies'] = [
+        {'id': f'strategy-{index}', 'title': f'验证策略 {index}',
+         'applies_to': ['project'], 'trigger': ['answer'],
+         'dimensions': ['verification'], 'example_question': '你怎样验证恢复不重复？' * 4}
+        for index in range(2)]
+    state['answers'] = [{'id': str(uuid4()), 'question_id': q['id'], 'topic_id': q['topic_id'],
+                         'text': '早期原答 ' + '细节。' * 40, 'assisted': False}
+                        for q in state['question_history'][:3]]
+    state['target'] = {'kind': 'user_jd',
+                       'jd_text': '数据平台 JD：' + 'Kafka、Outbox、Schema、状态恢复。' * 10}
+    state['training_context'] = {'jd_text': state['target']['jd_text'], 'direction': '数据平台'}
+    return state
+
+
+def test_stage_two_wiki_request_fits_the_default_payload_limit(project_root):
+    state = heavy_stage_two()
+    bodies = model_requests(state, project_root)
+    sizes = [len(body.encode('utf-8')) for body in bodies]
+    assert sizes and max(sizes) <= 32768, sizes
+    joined = '\n'.join(bodies)
+    assert state['answer']['text'] in joined
+    assert 'EXACT-EVIDENCE-QUOTE' in joined
+    # The real W2 failure was 34,387 B against 32,768 B: the scope message could not be
+    # compacted by the 1,619 B excess. Recover that exact excess without losing the
+    # protected evidence or the high-signal handoff entry.
+    view = compile_interview_context(state, budget_bytes=FULL_SCOPE_BUDGET_BYTES)
+    text = json.dumps(view, ensure_ascii=False)
+    excess = 34387 - 32768
+    limit = len(text.encode('utf-8')) - excess
+    compact = compact_scope_message(text, excess)
+    assert compact is not None, (len(text.encode('utf-8')), limit,
+                                 view['model_view_truncation'])
+    assert len(compact.encode('utf-8')) <= limit
+    assert state['answer']['text'] in compact
+    assert 'EXACT-EVIDENCE-QUOTE' in compact
+    assert 'HANDOFF-MARKER' in compact
 
 
 @pytest.mark.parametrize('mode,cross_visible', [('interview', False), ('coaching', True)])

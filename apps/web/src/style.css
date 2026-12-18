@@ -96,3 +96,16 @@ button.primary:disabled,button.secondary:disabled{opacity:.55;cursor:not-allowed
 .d-review-retest{margin-top:.7rem;padding:.6rem .75rem;border:1px solid #d8ded6;border-radius:.5rem;background:#fbfdfa}
 .d-review-retest-question{margin:.25rem 0 .4rem;font-weight:600;line-height:1.55}
 .d-review-retest a{font-size:.8rem}
+
+/* Multi-stage stage trail (node 4) */
+.d-stage-trail{margin:8px 0 12px;padding:10px 12px;border:1px solid var(--line,#e5e2da);border-radius:10px;background:var(--surface-2,#faf9f6)}
+.d-stage-trail-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px}
+.d-stage-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.d-stage{display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-top:1px dashed var(--line,#e5e2da)}
+.d-stage:first-child{border-top:0}
+.d-stage-index{flex:0 0 22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--surface-3,#efece4);font-size:12px}
+.d-stage-body{flex:1;min-width:0}
+.d-stage-title{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.d-stage-actions{display:flex;gap:6px;margin-top:4px;flex-wrap:wrap}
+.d-stage.is-in_progress .d-stage-index{background:var(--brand,#c8553d);color:#fff}
+@media (max-width:560px){.d-stage-trail{margin:6px 0}.d-stage-actions button{flex:1 1 auto}}

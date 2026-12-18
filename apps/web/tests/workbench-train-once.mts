@@ -11,7 +11,7 @@ import {randomUUID} from 'node:crypto';
 const root = resolve(import.meta.dirname, '../../..');
 const base = process.env.TRAIN_BASE ?? 'http://127.0.0.1:5174';
 const out = resolve(process.env.TRAIN_OUT ?? join(root, '.private/f07z166/train-once'));
-const python = process.env.TRAIN_PYTHON ?? 'E:/codex/myagent/outputs/python-interview/.venv/Scripts/python.exe';
+const python = process.env.TRAIN_PYTHON ?? 'python';
 mkdirSync(out, {recursive: true});
 const runId = randomUUID();
 const execute = promisify(execFile);

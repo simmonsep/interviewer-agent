@@ -8,6 +8,7 @@ from .contracts import ConfirmPreparation, CreatePreparation
 from .repository import PreparationRepository
 from .views import PreparationView
 from interview_agent.api.dependencies import errors
+from interview_agent.storage.errors import ApiError
 
 
 def mount(router):
@@ -19,6 +20,9 @@ def mount(router):
                             **errors(400, 401, 404, 409)})
     async def create(goal_id: UuidString, value: CreatePreparation, request: Request,
                      response: Response, user:PrincipalDep,key:IdempotencyKeyDep):
+        # The documented rollback closes the multi-stage entry including its preparation context.
+        if value.process_id and not request.app.state.settings.multistage_enabled:
+            raise ApiError('multistage_disabled', 404)
         pid, created = await repo(request).create(user, goal_id, key, value)
         response.status_code = 202 if created else 200
         return await repo(request).get(user, goal_id, pid)

@@ -11,7 +11,7 @@
  */
 import {chromium} from '@playwright/test';
 
-const dir = 'E:/codex/myagent/workbuddy-d01/docs/records/desktop-handoff/style-samples';
+const dir = 'fixtures/desktop-style-samples';
 const file = `file:///${dir}/index.html`;
 
 const [vw, vh] = (process.env.D01_STYLE_VIEWPORT ?? '1280x860').split('x').map(Number);

@@ -17,7 +17,7 @@ def main():
     args = parser.parse_args()
     source = args.bundle.resolve()
     assert source.is_relative_to((ROOT / '.private/d-00/portable').resolve())
-    external = Path('E:/codex/toolchains/desktop-previews') / uuid4().hex
+    external = Path('.private/desktop-previews') / uuid4().hex
     app = external / 'app'
     shutil.copytree(source, app)
     # Configuration is separately provisioned test data, never assembled into the app.

@@ -15,7 +15,7 @@ import {randomUUID} from 'node:crypto';
 const root=resolve(import.meta.dirname,'../../..');
 const output=resolve(process.env.D01_OUTPUT??join(root,'docs/records/desktop-handoff/F02-research'));
 const base=process.env.D01_BASE_URL??'http://127.0.0.1:5174';
-const python=process.env.D01_PYTHON??'E:/codex/myagent/outputs/python-interview/.venv/Scripts/python.exe';
+const python=process.env.D01_PYTHON??'python';
 const executable=['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
  'C:/Program Files/Google/Chrome/Application/chrome.exe'].find(existsSync);
 assert.ok(executable,'installed_browser_required');

@@ -20,8 +20,8 @@ const repo = resolve(here, '../..');
 const appBinary = process.env.TAURI_APP_BINARY
   ?? resolve(repo, 'apps/desktop/src-tauri/target/debug/interview-desktop-probe.exe');
 const tauriDriver = process.env.TAURI_DRIVER_PATH
-  ?? 'E:\\codex\\toolchains\\cargo\\bin\\tauri-driver.exe';
-const edgeDriverDir = process.env.MSEDGEDRIVER_DIR ?? 'E:\\codex\\toolchains\\msedgedriver';
+  ?? 'tauri-driver.exe';
+const edgeDriverDir = process.env.MSEDGEDRIVER_DIR ?? 'msedgedriver';
 
 // tauri-driver looks for msedgedriver.exe on PATH. Keep it out of the repo: the driver
 // version must match the installed WebView2 runtime, so it is a machine tool, not source.
@@ -40,7 +40,7 @@ export const config = {
     appBinaryPath: appBinary,
     driverProvider: 'official',
     tauriDriverPath: tauriDriver,
-    // msedgedriver is pinned in E:\codex\toolchains\msedgedriver (matching the installed
+    // msedgedriver is pinned in msedgedriver (matching the installed
     // WebView2 runtime) and placed on PATH by the config below. The service's own copy step
     // is enabled only as a fallback: its version probe does not recognise the current
     // msedgedriver banner ("Microsoft Edge WebDriver x.y.z"), so it reports "unknown".

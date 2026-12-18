@@ -38,6 +38,13 @@ def build_plan(frozen):
         'steps': ['load_inputs', 'plan', 'review', 'start_interview'],
         'on_approve': 'opens exactly one interview session; approving twice returns the same session',
         'on_reject': 'nothing is created; the preparation ends as REJECTED',
+        **({'business_profile': frozen['business_profile']}
+           if frozen.get('business_profile') else {}),
+        **({'stage': {key: frozen['stage'][key] for key in
+                      ('stage_key', 'assessment_type', 'display_name', 'stage_goal', 'policy',
+                       'history_policy')
+                      if key in frozen['stage']}} if frozen.get('stage') else {}),
+        **({'stage_handoff': frozen['stage_handoff']} if frozen.get('stage_handoff') else {}),
         **({'generated_question_count': 0, 'generation_status': 'not_attempted'}
            if frozen.get('question_basis') else {}),
         **({'jd_input_scope': frozen['jd_input_scope']} if frozen.get('jd_input_scope') else {}),
@@ -97,6 +104,21 @@ def build(pool, repo, claim, tracer=None, planner=None):
         if coverage:
             document['jd_coverage'] = include_generated(
                 coverage, document.get('generated_questions', []), frozen['target']['kind'])
+            # Deterministic stage focus: top candidate topics of the coverage, so the
+            # stage-fit metric and the workbench have a value without a model.
+            if not document.get('focus_topic_ids'):
+                document['focus_topic_ids'] = list(dict.fromkeys(
+                    topic for row in document['jd_coverage']
+                    for topic in (row.get('candidates') or [])))[:6]
+        # A stage-type round focuses on its own authored topics: the HR plan must not read
+        # as a technical quiz, and 三面 must read as a business conversation.
+        stage_context = frozen.get('stage') or {}
+        if stage_context.get('assessment_type') == 'hr':
+            from interview_agent.interviews.catalog import hr_pack
+            document['focus_topic_ids'] = list(hr_pack()['topic_order'])
+        elif stage_context.get('assessment_type') == 'business_judgement':
+            from interview_agent.interviews.catalog import business_pack
+            document['focus_topic_ids'] = list(business_pack(frozen.get('target'))['topic_order'])
         if wiki:
             document['wiki_question_count'] = len(wiki)
             document['generated_questions'] = [*wiki, *document.get('generated_questions', [])]
@@ -136,7 +158,8 @@ def build(pool, repo, claim, tracer=None, planner=None):
                 jd_coverage=plan.get('jd_coverage') or [],
                 experience_selection=frozen.get('experience_selection'),
                 saved_experiences=frozen.get('saved_experiences', []),
-                preparation_intake=frozen.get('preparation_intake'))
+                preparation_intake=frozen.get('preparation_intake'),
+                stage=frozen.get('stage'))
             return {'session_id': session_id}
 
     graph = StateGraph(State)

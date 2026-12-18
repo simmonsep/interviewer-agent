@@ -40,6 +40,16 @@ class CreatePreparation(Contract):
     # F07Z-166: omitting draft_id means "use the bound resume", so an explicit "no resume" needs
     # its own flag; both this repository and the session repository honour it.
     use_resume: bool = True
+    # Multi-stage node 1: optional stage context. The server reads the process by account and
+    # goal, so a client cannot address another user's process. Both are set together.
+    process_id: UuidString | None = None
+    stage_id: UuidString | None = None
+
+    @model_validator(mode='after')
+    def stage_scope(self):
+        if (self.process_id is None) != (self.stage_id is None):
+            raise ValueError('process_and_stage_together')
+        return self
 
     @model_validator(mode='after')
     def resume_scope(self):

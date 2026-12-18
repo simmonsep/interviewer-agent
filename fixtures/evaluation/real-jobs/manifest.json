@@ -1,0 +1,59 @@
+{
+  "schema": "real-job-eval-package-v1",
+  "archived_at": "2026-12-13",
+  "source_platform": "国家大学生就业服务平台 ncss.cn",
+  "fingerprint": "sha256 of the UTF-8 text file (CRLF normalized to LF)",
+  "jobs": [
+    {
+      "id": "real-a-agent-dev",
+      "split": "dev",
+      "company": "广州通易科技有限公司",
+      "title": "Agent 开发工程师实习生（暑假实习）",
+      "source_url": "https://www.ncss.cn/student/jobs/6QX4SBR1sDur3Q3mh3JRiR/detail.html",
+      "text_file": "real-a-agent-dev.txt",
+      "text_sha256": "fa5fda26ce2704a005317f569230315dd4c9c5bb6ad4d2ced05b56f92fa0ad23",
+      "note": "职位已下线；正文按抓取时的「职位详情」逐字归档。",
+      "company_public_facts": [
+        {"fact": "所属行业：计算机软件", "source": "ncss.cn 职位页公司信息"},
+        {"fact": "公司性质：民营企业；规模 50-99 人", "source": "ncss.cn 职位页公司信息"},
+        {"fact": "工作地点：广东省广州市天河区", "source": "ncss.cn 职位页"}
+      ],
+      "simulated_conditions": [
+        {"condition": "假设团队正在做智能客服/工单类 Agent，需要工具调用与知识库问答", "label": "模拟（非企业现状）"}
+      ],
+      "reference_points": [
+        "Agent 工作流与 Prompt Engineering",
+        "Function Calling / MCP",
+        "RAG 与向量数据库",
+        "多 Agent 协同",
+        "后端接口、工具插件与数据处理",
+        "Python 优先，或 Java/Kotlin/Go"
+      ]
+    },
+    {
+      "id": "real-b-ai-app-java",
+      "split": "holdout",
+      "company": "广东亿迅科技有限公司",
+      "title": "AI应用开发",
+      "source_url": "https://ncss.cn/student/jobs/3fRyFS4gR8YcQnj5gZffK8/detail.html",
+      "text_file": "real-b-ai-app-java.txt",
+      "text_sha256": "a36a9b3c16ed63cd0aff77dca0a729d8e947261cb38af7476ca5706b5eeaa243",
+      "note": "发布来源为中国地质大学(武汉)；网申地址 https://eshore.zhiye.com/Campus。",
+      "company_public_facts": [
+        {"fact": "所属行业：计算机软件", "source": "ncss.cn 职位页公司信息"},
+        {"fact": "公司性质：国有企业；规模 1000-4999 人", "source": "ncss.cn 职位页公司信息"},
+        {"fact": "工作地点：广东省广州市", "source": "ncss.cn 职位页"}
+      ],
+      "simulated_conditions": [
+        {"condition": "假设审核团队要把退款审核接入 LLM 审核流，需要高并发下的幂等与审计", "label": "模拟（非企业现状）"}
+      ],
+      "reference_points": [
+        "Java 核心、JVM 与并发编程",
+        "Spring Boot/Cloud、MyBatis、PostgreSQL、Redis",
+        "大模型 API 对接、Prompt 工程、RAG 与 Agent",
+        "AI 应用的设计、部署、监控",
+        "高可用与高并发稳定性"
+      ]
+    }
+  ]
+}

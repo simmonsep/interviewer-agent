@@ -81,14 +81,16 @@ export interface InterviewRun {
   id:string;status:string;error_code:string|null;model_requests:number;origin:string|null;
   tool_log:Record<string,unknown>[];diagnostic:Record<string,unknown>|null;
 }
-export interface InterviewSession {
-  id:string;version:number;revision:number;status:string;goal_version:number;
+export interface InterviewSession {  id:string;version:number;revision:number;status:string;goal_version:number;
   policy:{role:string;mode:string;max_questions:number;duration_seconds:number;
     minimum_questions?:number;allow_project_questions?:boolean;
     // F07Z-65: persisted at creation, so a paused session can restore the checkbox even when
     // no question event exists yet (the first question may never have been generated).
     include_practice_mistakes?:boolean;practice_mistake_count?:number};
   pack_version:string;deadline_at:string;question_banks:BankSummary[];
+  // Multi-stage: present when the session was opened from a process stage.
+  stage?:{stage_key:string;assessment_type:string;display_name:string;stage_goal?:string;
+    policy?:{focus?:string[];allow_project?:boolean;carry_prior?:boolean};history_policy?:string};
   target?:{kind:string;title?:string;direction?:string;snapshot_id?:string};
   application?:{id:string;title?:string}|null;
   skills?:SessionSkill[];

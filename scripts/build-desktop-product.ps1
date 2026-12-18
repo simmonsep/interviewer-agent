@@ -4,7 +4,7 @@
 # configuration, and no writes outside .private/f05 and the chosen destination.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop-product.ps1 `
-#     -NodeExe 'E:/codex/myagent/node24-local/node_modules/node/bin/node.exe'
+#     -NodeExe 'node'
 #
 # The result is a self-contained directory that can be copied outside the source tree:
 #   <dest>/interview-desktop-probe.exe   host (window, startup, sidecar supervision)
@@ -15,8 +15,8 @@
 param(
     [string]$Destination,
     [string]$NodeExe = 'node',
-    [string]$PythonExe = 'E:/codex/myagent/outputs/python-interview/.venv/Scripts/python.exe',
-    [string]$PyInstallerPath = 'E:/codex/myagent/outputs/python-interview/.bootstrap/d00-build-tools',
+    [string]$PythonExe = 'python',
+    [string]$PyInstallerPath = $env:PYINSTALLER_PATH,
     [switch]$SkipWeb,
     [switch]$SkipSidecar,
     [switch]$SkipHost
@@ -30,11 +30,11 @@ $Destination = [IO.Path]::GetFullPath($Destination)
 if (Test-Path -LiteralPath $Destination) { throw "Destination already exists; no overwrite performed: $Destination" }
 
 # ---------------------------------------------------------------- process-scoped toolchain
-$env:RUSTUP_HOME = 'E:/codex/toolchains/rustup'
-$env:CARGO_HOME = 'E:/codex/toolchains/cargo'
+if (-not $env:RUSTUP_HOME) { $env:RUSTUP_HOME = Join-Path $HOME '.rustup' }
+if (-not $env:CARGO_HOME) { $env:CARGO_HOME = Join-Path $HOME '.cargo' }
 $env:CARGO_TARGET_DIR = Join-Path $projectRoot '.private/d-01-02/tauri-target'
 $env:CARGO_NET_OFFLINE = 'true'
-$msvc = 'E:/codex/toolchains/VSBuildTools/VC/Tools/MSVC/14.51.36231'
+$msvc = $env:MSVC_TOOLSET
 $sdk = 'E:/Windows Kits/10'
 $sdkVersion = '10.0.26100.0'
 $kernel32 = Join-Path $sdk "Lib/$sdkVersion/um/x64/kernel32.Lib"
@@ -133,7 +133,7 @@ if (-not $SkipHost) {
     # F07Z-105: release, because `windows_subsystem = "windows"` only strips the console in
     # non-debug builds. The debug host is fine for development but shows a terminal window
     # when a user starts the product from Explorer.
-    Invoke-Native 'E:/codex/toolchains/cargo/bin/cargo.exe' @('build','--release','--locked','--offline',
+    Invoke-Native '(Join-Path $env:CARGO_HOME 'bin/cargo.exe')' @('build','--release','--locked','--offline',
         '--manifest-path',(Join-Path $projectRoot 'apps/desktop/src-tauri/Cargo.toml'),
         '--features','custom-protocol') 'Tauri build'
 }

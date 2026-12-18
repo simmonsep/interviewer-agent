@@ -36,6 +36,13 @@ RECENT_QUESTIONS = 6
 RECENT_OBSERVATIONS = 6
 QUESTION_TEXT_LIMIT = 50
 OBSERVATION_TEXT_LIMITS = (('summary', 90), ('answer_quote', 60))
+# Only the stable identity of a past turn enters the model view: the source metadata
+# (bank item, Wiki version, generated/reference blocks) is replay material, not a clue
+# the model can act on, and it dominated the stage-2 request.
+HISTORY_KEYS = ('id', 'topic_id', 'question_id', 'kind', 'text', 'assisted', 'fact_id',
+                'parent_question_id')
+OBSERVATION_KEYS = ('id', 'topic_id', 'label', 'summary', 'answer_quote', 'answer_id',
+                    'origin', 'assisted', 'source_session_id')
 # F07Z-167 Phase 2: the earliest answered rounds leave the recent window but must stay
 # traceable by id. Anchors carry a bounded excerpt of the user's own answer, never a summary.
 EARLY_ANCHORS = 3
@@ -70,8 +77,7 @@ def this_session(scope):
 def _history_view(scope, truncated):
     history = []
     for question in (scope['question_history'] or [])[-RECENT_QUESTIONS:]:
-        copied = dict(question)
-        copied.pop('adaptive_followup', None)
+        copied = {key: question[key] for key in HISTORY_KEYS if key in question}
         if isinstance(copied.get('text'), str) and len(copied['text']) > QUESTION_TEXT_LIMIT:
             copied['text'] = copied['text'][:QUESTION_TEXT_LIMIT]
             truncated.append('question_history.' + str(question.get('id')) + '.text')
@@ -84,7 +90,7 @@ def _history_view(scope, truncated):
 def _observation_view(observations, truncated, prefix):
     memory = []
     for item in observations[-RECENT_OBSERVATIONS:]:
-        copied = dict(item)
+        copied = {key: item[key] for key in OBSERVATION_KEYS if key in item}
         for key, limit in OBSERVATION_TEXT_LIMITS:
             if isinstance(copied.get(key), str) and len(copied[key]) > limit:
                 copied[key] = copied[key][:limit]
@@ -370,12 +376,22 @@ def _fit(view, budget_bytes, *, size=_size, mark_fit=True):
             if 'budget.question_history.text' not in view['model_view_truncation']:
                 view['model_view_truncation'].append('budget.question_history.text')
     # Older previews can go; working_state and early_anchors still expose stable event IDs.
-    for key in ('prior_observations', 'question_history'):
-        rows = view[key]
-        if rows and size(view) > budget_bytes:
-            view['model_view_truncation'].append('budget.' + key + '.oldest_first')
-            while rows and size(view) > budget_bytes:
-                rows.pop(0)
+    # A handoff or unresolved-probe observation is the high-signal part of the stage-2
+    # context, so low-signal rows are dropped first and probes last.
+    rows = view['prior_observations']
+    if rows and size(view) > budget_bytes:
+        view['model_view_truncation'].append('budget.prior_observations.low_signal_first')
+        while rows and size(view) > budget_bytes:
+            index = next((position for position, row in enumerate(rows)
+                          if row.get('label') != 'needs_probe'), 0)
+            if len(rows) == 1 and rows[0].get('label') == 'needs_probe':
+                break  # keep the last high-signal handoff entry
+            rows.pop(index)
+    rows = view['question_history']
+    if rows and size(view) > budget_bytes:
+        view['model_view_truncation'].append('budget.question_history.oldest_first')
+        while rows and size(view) > budget_bytes:
+            rows.pop(0)
     for candidate in reversed(view.get('generated_candidates', [])):
         if size(view) <= budget_bytes:
             break
@@ -383,6 +399,60 @@ def _fit(view, budget_bytes, *, size=_size, mark_fit=True):
             marker = 'budget.generated_candidates.reference_target_quote'
             if marker not in view['model_view_truncation']:
                 view['model_view_truncation'].append(marker)
+
+    def cut(marker):
+        if marker not in view['model_view_truncation']:
+            view['model_view_truncation'].append(marker)
+
+    # Inactive candidate previews: identity and order are enough to act on; their titles
+    # are duplicated by the topic map.
+    if size(view) > budget_bytes and view.get('alternatives'):
+        view['alternatives'] = []
+        cut('budget.alternatives.dropped')
+    for key in ('preferred_candidates', 'suggested_topics'):
+        for item in view.get(key) or ():
+            if size(view) <= budget_bytes:
+                break
+            if item.pop('title', None) is not None:
+                cut('budget.' + key + '.title')
+    # JD previews keep the quote; secondary routing fields go first.
+    for row in view.get('unasked_jd_requirements') or ():
+        if size(view) <= budget_bytes:
+            break
+        if row.pop('adjacent_topic_ids', None) is not None:
+            cut('budget.unasked_jd_requirements.adjacent_topic_ids')
+        if size(view) > budget_bytes and isinstance(row.get('quote'), str) and len(row['quote']) > 60:
+            row['quote'] = row['quote'][:60]
+            cut('budget.unasked_jd_requirements.quote')
+    current = view.get('current_topic') or {}
+    for key in ('submission_note', 'question_text_policy'):
+        if size(view) <= budget_bytes:
+            break
+        if current.pop(key, None) is not None:
+            cut('budget.current_topic.' + key)
+    for reference in current.get('references') or ():
+        if size(view) <= budget_bytes:
+            break
+        if reference.pop('url', None) is not None:
+            cut('budget.current_topic.references.url')
+    # Previews whose identity is already in the topic map/working state.
+    for key in ('preferred_candidates', 'suggested_topics'):
+        if size(view) <= budget_bytes:
+            break
+        if view.get(key):
+            view[key] = []
+            cut('budget.' + key + '.dropped')
+    # The target JD is context for decoding, not the evidence under judgement.
+    for key, limit in (('text', 120), ('jd_text', 120), ('requirements', 120), ('title', 60)):
+        if size(view) <= budget_bytes:
+            break
+        target = view.get('target') or {}
+        if isinstance(target.get(key), str) and len(target[key]) > limit:
+            target[key] = target[key][:limit]
+            cut('budget.target.' + key)
+    # The truncation log is metadata; bound it like the compile step does.
+    if len(view['model_view_truncation']) > 10:
+        view['model_view_truncation'] = view['model_view_truncation'][:10] + ['truncated_more']
     if mark_fit:
         view['model_view_truncation'].append('budget.exhausted' if size(view) > budget_bytes else 'budget.fitted')
 
@@ -390,10 +460,15 @@ def _fit(view, budget_bytes, *, size=_size, mark_fit=True):
 def compact_scope_message(text, excess_bytes):
     """Recover space from a tool result already measured in the whole SDK request."""
     def string_bytes(content):
-        return len(json.dumps(content, ensure_ascii=False).encode('utf-8'))
+        # A string is already serialized: measuring it must count its own UTF-8 bytes,
+        # not re-encode it (the old form escaped every quote and over-counted by ~1 KiB).
+        value = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
+        return len(value.encode('utf-8'))
 
     def encode(view):
-        return json.dumps(view, ensure_ascii=False)
+        # Whitespace is pure overhead in a model request: the same JSON parses either way,
+        # and the spaced form was spending ~1 KiB of the 32 KiB budget.
+        return json.dumps(view, ensure_ascii=False, separators=(',', ':'))
 
     original_bytes = string_bytes(text)
     target_bytes = original_bytes - excess_bytes
@@ -410,6 +485,15 @@ def compact_scope_message(text, excess_bytes):
             anchor.pop('text', None)
             anchor.pop('text_truncated', None)
         cuts.append('budget.early_anchors.ids_only')
+    if string_bytes(encode(view)) > target_bytes:
+        # Last resort: the identity lists stay traceable by count plus a bounded tail.
+        state = view.get('working_state') or {}
+        for key in ('asked_question_ids', 'asked_candidate_question_ids'):
+            values = state.get(key) or []
+            if len(values) > 5:
+                state[key] = values[-5:]
+                state[key + '_count'] = len(values)
+                cuts.append('budget.working_state.' + key)
     result = encode(view)
     if string_bytes(result) <= target_bytes:
         return result

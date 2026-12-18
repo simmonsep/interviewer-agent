@@ -101,7 +101,27 @@ pnpm --dir apps/web dev
 | 准备与面试 | LangGraph／LangChain 编排，后端约束工具、状态与用量。题库、岗位文本和可选公共正文帮助出题 |
 | 评测 | 模拟传输、场次回放、按考点覆盖、成对真实评测。评测样例使用合成数据 |
 
-源码入口位于 `backend/src/interview_agent`、`apps/web`、`apps/desktop`。测试、SQL 迁移（当前至 `054_interview_public_source_provenance.sql`，从旧版升级与首次初始化均执行同一 `interview_agent.storage` 迁移命令）、依赖锁文件和内置样例随源码提供。
+源码入口位于 `backend/src/interview_agent`、`apps/web`、`apps/desktop`。测试、SQL 迁移（当前至 `056_business_profile.sql`，从旧版升级与首次初始化均执行同一 `interview_agent.storage` 迁移命令）、依赖锁文件和内置样例随源码提供。
+
+### 目录结构概览
+
+| 目录 | 说明 |
+| --- | --- |
+| `backend/` | FastAPI API、PostgreSQL 迁移（`001`–`056`）、Redis Streams Worker、LangGraph 编排与 E1/E2 评测模块（`backend/src/interview_agent/evaluation/`） |
+| `apps/web/` | React + TypeScript + Vite H5 三端通用前端（Editorial Pine / 曜石雾松主题）与 Playwright 验收测试 |
+| `apps/desktop/` | Windows Tauri 桌面宿主与 sidecar 集成 |
+| `benchmarks/` | 离线评测基准集（含 `interview-recall-v0.2` 108 题多岗位语料与 `wiki-replay-holdout-v0.1`） |
+| `fixtures/` | 合成测试夹具、题库样例与评估输入（含 `evaluation/real-jobs/sealed/` 留出样本） |
+| `scripts/` | 本机环境初始化、桌面构建/打包与联调校验脚本 |
+| `docs/` | 路线图（`ROADMAP.md`）与第三方开源许可证声明（`third-party/`） |
+
+## 版本演进
+
+| 版本 / Tag | 节点摘要 |
+| --- | --- |
+| `v0.6.0` | 初始公开桌面预览版，包含单场模拟面试、简历材料整理、岗位研究、题库与预算账本基础能力 |
+| `v0.6.1` | 桌面预览升级：公开面经来源追溯（迁移 `054`）、LangGraph Checkpointer、单 Worker 空闲退避优化与 H5 三端前端改版 |
+| `v0.7.0`（当前 `main`） | **多阶段面试主线 + E2（RAG & Wiki）评测加固**：新增一面 → 二面 → 三面 → 综合复盘（迁移 `055`–`056`）、服务端跨面主问去重（`question_already_asked_in_process`）、二面深度场景能力路由、高信号跨轮交接（≤3 条）、8 节点 Wiki 复用漏斗与 S01–S12 安全/撤回竞态回归、冻结题面修复载荷与 32 KiB 上下文裁剪。默认检索策略保持 `R2`（词面+别名+考点准入），外部业务画像保持可关闭实验开关 |
 
 ## 验证和后续
 

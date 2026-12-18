@@ -1,0 +1,93 @@
+{
+  "schema": "controlled-answers-v1",
+  "note": "One controlled answer set shared by the browser walk and the Python export. Key = stage topic, then question variant (main/followup/retest). No catch-all: a topic or variant outside this file is a missing sample.",
+  "topics": {
+    "agent-tools": {
+      "main": "工具参数通过 JSON Schema 后，服务端还要校验资源归属、权限、预算和最终提交。",
+      "followup": "跨用户读取时我会先按登录身份校验资源归属，不合法就拒绝，并记录拒绝原因。",
+      "retest": "旧任务带着合法格式提交时，我会用目标版本与资源归属双重校验，过期就拒绝。"
+    },
+    "sql-isolation": {
+      "main": "Read Committed 下每条语句取一次快照，同一事务两次查询之间可能有新提交。",
+      "followup": "报表事务要一致结果时，我会用 Repeatable Read 或在一个快照里完成两次查询。",
+      "retest": "先查总数再查明细出现不一致时，我会说明是隔离级别导致，并选择可串行化或单快照。"
+    },
+    "redis-lock": {
+      "main": "锁值要标识持有者，释放时原子比较再删除，并设置过期时间。",
+      "followup": "锁过期后旧持有者可能删掉新锁：释放时用 Lua 比较锁值再删，并给业务加续期。",
+      "retest": "业务超过租期时，我会让旧执行者检测到失锁并停止写入，新持有者继续。"
+    },
+    "http-idempotency": {
+      "main": "HTTP 幂等指重复请求的预期效果相同；业务去重还要幂等键和事务。",
+      "followup": "同一幂等键带不同请求体时，我会返回 409，而不是直接复用第一次的结果。",
+      "retest": "支付已提交但响应丢失时，客户端重试应命中同一业务结果，我会用请求身份加结果表保证。"
+    },
+    "java-concurrency": {
+      "main": "volatile 只保证可见性，count++ 是复合操作，需要原子类或同步。",
+      "followup": "两个线程读到同一旧值再写回会丢更新，我会用 AtomicInteger 或加锁。",
+      "retest": "限流器的计数与阈值检查要一起在锁内完成，否则并发下仍会超限。"
+    },
+    "project": {
+      "main": "我在项目里用唯一索引保证重复请求只落一条，并用并发测试验证过。",
+      "followup": "验证方式是并发提交同一请求，检查数据库只有一行且返回一致。",
+      "retest": "如果数据量变大，我会保留唯一索引并加分区，避免全表扫描。"
+    },
+    "hr-motivation": {
+      "main": "我想做 Agent 工程，希望承担工具链与评测的工作。",
+      "followup": "我在社团推进过跨组活动，负责协调时间表。",
+      "retest": "如果方向与预期不同，我会先找导师确认职责再决定是否调整。"
+    },
+    "hr-collaboration": {
+      "main": "我和同学在社团里分工推进过跨组活动，我负责协调时间表。",
+      "followup": "有分歧时我会先对齐事实和依据，再按截止时间做决定。",
+      "retest": "同时推进两件事时，我会按影响面和依赖排序，并提前告知相关人。"
+    },
+    "hr-growth": {
+      "main": "导师指出我只报了结果，之后我会补充验证过程和数据。",
+      "followup": "我用是否解决问题、是否可复现来判断自己做得如何。",
+      "retest": "如果三周后发现不喜欢方向，我会先沟通职责，再决定是否调整目标。"
+    },
+    "hr-availability": {
+      "main": "我每周可以到岗四天，可以持续六个月。",
+      "followup": "如果团队希望下周到岗，我会先和学校协调课程安排。",
+      "retest": "学校有集中安排时，我会提前沟通并在其他时间补足交付。"
+    },
+    "biz-priority": {
+      "main": "我会先做工具越权防护这一项，用拦截率和误拦截率验证后再扩大。",
+      "followup": "如果时间只够做一项，我会放弃体验优化，优先保证越权不被放过。",
+      "retest": "两周后指标没有改善，我会先查埋点与样本，再决定是否调整方案。"
+    },
+    "biz-tradeoff": {
+      "main": "上线先保留人工确认，等越权拦截稳定后再考虑自动化。",
+      "followup": "小流量出现越权漏放或大量误拦截，我会立刻回滚。",
+      "retest": "如果只能看一个指标，我会先看越权漏放数，因为它决定是否敢继续放大。"
+    },
+    "biz-metric": {
+      "main": "我用越权拦截率、误拦截率和平均处理时长一起判断 Agent 是否有效。",
+      "followup": "拦截率上升但用户投诉也上升时，我会拆解误拦截样本再决定。",
+      "retest": "指标组合要能两周内验证，且不奖励 Agent 过度拒绝。"
+    },
+    "depth-scale": {
+      "main": "我会给每个下游设独立超时和有限重试，超时就降级排队并记录指标。",
+      "followup": "如果重试把下游打满，我会先减少重试并加熔断，代价是部分请求排队。",
+      "retest": "我用错误率、P99 和排队长度一起验证降级是否有效。"
+    },
+    "depth-failure": {
+      "main": "我会用请求身份和结果表保证只退一次：先查结果，没有再执行并记录。",
+      "followup": "没有下游幂等接口时，我用订单号对账；对不上就标为不确定并人工处理。",
+      "retest": "恢复时只认请求身份对应的结果，旧执行者的写入会被拒绝。"
+    },
+    "depth-consistency": {
+      "main": "我会把业务提交与结果落库放进同一事务，或先落结果再提交。",
+      "followup": "如果分属两个事务，我会先落结果并让恢复读它；失败窗口是业务已做但结果未存。",
+      "retest": "我用请求身份加唯一结果表证明恢复不会重复提交。"
+    }
+  },
+  "counterfactual": {
+    "note": "Same first question, one key difference. The gap answer must change the next stage evidence; the control answer needs no strategy change.",
+    "first_topic": "redis-lock",
+    "variant": "main",
+    "answer_with_gap": "锁只用 SET NX，不知道还要处理过期。",
+    "answer_control": "锁值标识持有者，释放时原子比较再删除，并给业务设置过期与续期。"
+  }
+}

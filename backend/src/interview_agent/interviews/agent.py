@@ -81,11 +81,47 @@ def system_prompt_for(scope, *, prefill_scope=False,max_rounds=DEFAULT_OPERATION
             '剩余题量接近 unasked_core_with_candidates 时，换题优先补核心缺口。'
             '当前回答有具体可追问点时可继续追问；遵守私有题优先及题数时间约束。'
         )
+    if any(item.get('bank_item') for item in scope.get('pack', {}).get('topics', {}).values()):
+        generated_rules += (
+            '\n私有题库候选的题面已冻结：选中题库原题时 question_text 必须留空，'
+            '题面只能逐字使用 questions[].text 的冻结原文，不得改写、缩写或补充。'
+            '若被拒绝 bank_question_text_is_frozen，按 bank_submission_options 的 expected_text '
+            '和 submission 原样重提。')
     if any(row.get('importance') for row in scope.get('jd_coverage') or []):
         generated_rules += (
             '\nimportance=core 是岗位核心考点，换题优先补其未覆盖项。'
             'importance=optional 是加分项，按剩余题量与回答适度提问，可跳过。'
             '明确写「任选其一」或「或」的技术按一个能力组选适合的代表技术。'
+        )
+    if isinstance(scope.get('stage'), dict):
+        # Multi-stage: the stage's own examination goal shapes what this round may ask and how
+        # it is judged. HR is not a technical quiz.
+        stage = scope['stage']
+        focus = {
+            'technical_basics': '本场是一面：考察岗位基础、个人贡献、实现细节与验证经历。',
+            'technical_depth': '本场是二面：考察技术深度与陌生约束下的迁移，追问实现、选型、异常和边界。'
+                                '主问必须给出目标业务中的具体陌生场景，并至少包含一项明确约束'
+                                '（故障边界、规模峰值、一致性或成本取舍）；资料不足时标注为模拟条件，'
+                                '不得虚构企业内部架构。',
+            'business_judgement': '本场是三面：考察业务判断、优先级、取舍与协作，先澄清目标再给方案。',
+            'hr': '本场是 HR 面：考察动机、角色匹配、协作实例与到岗安排；不做技术测验，不给技术题打分。',
+        }.get(stage.get('assessment_type'), '')
+        if focus:
+            goal = (stage.get('stage_goal') or '').strip()
+            generated_rules += ('\n阶段目标：' + focus
+                                + (f' 本阶段重点：{goal}。' if goal else '')
+                                + ' 评价只针对本阶段的考察目标。')
+    if any(item.get('label') in ('needs_probe', 'inconclusive')
+           for item in scope.get('prior_observations') or ()):
+        generated_rules += (
+            '\nprior_observations 里有未解决的缺口（needs_probe/inconclusive）：'
+            '优先在原主题追问或验证，除非本阶段目标明确要求换主题；'
+            '换主题时要在选择理由里说明依据。'
+        )
+    if scope.get('prior_questions'):
+        generated_rules += (
+            '\n跨面去重：prior_questions 是前场已问过的原题（含规范化题面）。不要原样重复；'
+            '同一主题可以换一道题，或就前场原答追问并加入新条件或失败场景；确需重复时说明理由。'
         )
     if scope['policy'].get('bonus_familiarity') == FAMILIARITY_VERSION:
         generated_rules += (
@@ -304,7 +340,7 @@ async def interview(scope,provider,cancel,*,tracer=None,prefill_scope=False,max_
             except (ValueError,TypeError,KeyError) as error:
                 safe={'answer_citation_required','reference_citation_required','coaching_policy_violation','question_limit_finish_required','minimum_coverage_not_met','question_coverage_required','question_already_asked','followup_requires_same_topic_answer','read_topics_before_submission','scope_unread','read_scope_then_separate_submission','topic_not_in_pack','question_has_no_reference_for_assessment','bank_question_text_is_frozen','project_question_not_enabled',
                       'observation_required','answer_missing','invalid_finish','summary_only_at_finish','invalid_project_question','fact_not_in_scope','project_focus_already_asked','question_not_in_pack','retest_requires_prior_topic','explanation_not_allowed','new_question_required','invalid_topic_scope','interview_tool_not_allowed','practice_mistake_first','practice_mistake_needs_explanation','private_candidate_preferred','answer_not_in_session',
-                      'strategy_not_frozen','strategy_only_for_project_questions','strategy_requires_project_questions','strategy_requires_anchor','bank_declared_not_relevant_but_used','material_required_for_project','generated_question_preferred','source_question_not_matched_to_jd'}
+                      'strategy_not_frozen','strategy_only_for_project_questions','strategy_requires_project_questions','strategy_requires_anchor','bank_declared_not_relevant_but_used','material_required_for_project','generated_question_preferred','source_question_not_matched_to_jd','question_already_asked_in_process'}
                 if isinstance(error,ValidationError):
                     fields=set()
                     for item in error.errors(include_input=False,include_context=False,include_url=False):
@@ -330,9 +366,12 @@ async def interview(scope,provider,cancel,*,tracer=None,prefill_scope=False,max_
                             if any(p['question_id']==q['id'] for p in scope['question_history']):continue
                             if q['kind']=='probe' and (not scope['answer'] or scope['current_question']['topic_id']!=identity):continue
                             if q['kind']=='retest' and not any(p['topic_id']==identity for p in scope['question_history']):continue
-                            questions.append({'id':q['id'],'submission':q['submission']})
+                            questions.append({'id':q['id'],'submission':q['submission'],
+                                              'expected_text':q['text']})
                         options.append({'topic_id':identity,'questions':questions})
                     observation['bank_submission_options']=options
+                    observation['resubmit']=('copy questions[].submission verbatim; question_text stays empty; '
+                                             'expected_text is the frozen wording the question must keep')
                 if observation['error']=='generated_question_preferred':
                     observation['generated_candidate_ids'] = [
                         key for key, item in scope['pack']['topics'].items() if item.get('generated')]
@@ -353,6 +392,15 @@ async def interview(scope,provider,cancel,*,tracer=None,prefill_scope=False,max_
                         'rounds_still_required':max(0,minimum-len(scope.get('question_history') or [])),
                         'resubmit':('只能提交 ask_question；finish 需要已问回合达到 minimum_questions，'
                                     '且 topic_id/question_id/question_text/fact_id/explanation 全为空')}
+                if observation['error']=='question_already_asked_in_process':
+                    # The repeat is refused, not just discouraged: name what is still available so
+                    # one resubmission can succeed instead of spending the round limit.
+                    asked={str(item.get('question_id')) for item in scope.get('prior_questions') or ()}
+                    options=[identity for identity in (scope.get('pack') or {}).get('topic_order') or []
+                             if f'{identity}-base' not in asked]
+                    observation['repair']={'unasked_topics':options[:4],
+                        'resubmit':'this question was asked in an earlier stage; choose another topic '
+                                   'or a different question id (a retest is explicit)'}
                 if observation['error']=='question_not_in_pack':
                     # If the read topics have no unasked authored question, name the unread topics so
                     # the model can read one instead of inventing an id.
@@ -433,6 +481,10 @@ async def interview(scope,provider,cancel,*,tracer=None,prefill_scope=False,max_
                 entry['new_topics']=new_topics
             if call.name=='submit_interview_action':
                 entry['submission_hash']=submission_hash(args)
+                if args.get('opening_order'):
+                    entry['opening_order']=args['opening_order']
+                if args.get('diagnostic'):
+                    entry['diagnostic']=args['diagnostic']
                 if ok and args.get('adaptive_followup') is not None:
                     entry['adaptive_followup']='accepted' if candidate.adaptive_followup else 'fallback'
                     if candidate.adaptive_followup is None:
@@ -542,7 +594,10 @@ class ScriptedInterviewer:
                 need_probe=len(past)+unasked_bases < minimum
             if current['topic_id']!='project' and (weak or wiki_coverage or need_probe):
                 kind='retest' if s['policy']['mode']=='coaching' else 'probe';qid=current['topic_id']+'-'+kind
-                if qid not in {p['question_id'] for p in past} and any(q['id']==qid for q in topic(s,current['topic_id'])['questions']):
+                # A probe already asked in an earlier stage of this process is not repeated.
+                from .candidates import _prior_question_keys
+                if (qid not in {p['question_id'] for p in past} and qid not in _prior_question_keys(s)
+                        and any(q['id']==qid for q in topic(s,current['topic_id'])['questions'])):
                     return Decision(action='teach_and_retest' if kind=='retest' else 'ask_question',topic_id=current['topic_id'],question_id=qid,observation=o,explanation=ref['text'] if kind=='retest' else '')
         elif not past and s['facts'] and s['policy'].get('allow_project_questions',True) and not first_practice_topic(s):return Decision(action='ask_question',topic_id='project',question_id='project-contribution',fact_id=s['facts'][0]['id'])
         preferred=s.get('material_alignment',{}).get('preferred_topic_ids',[])
@@ -550,33 +605,139 @@ class ScriptedInterviewer:
         if not any(q['topic_id']!='project' for q in past):
             from .candidates import opening_candidate_ids
             preferred = opening_candidate_ids(s)
+            # An offered, active Wiki question competes at the opening; the scripted
+            # opener must not walk past it just because a role topic ranks first.
+            wiki_first = [key for key in preferred if (topics.get(key) or {}).get('wiki')]
+            if wiki_first:
+                preferred = [*wiki_first, *[key for key in preferred if key not in wiki_first]]
         if s.get('jd_coverage'):
             from .jd_coverage import next_topics
             uncovered=next_topics(s['jd_coverage'],past)
             preferred=[*preferred,*(identity for row in uncovered for identity in row['candidates'])]
         asked = {p['question_id'] for p in past}
-        from .candidates import unmatched_source_ids
+        from .candidates import (_opening_asked, _prior_question_keys, allowed_candidate_ids,
+                                 scenario_qualified, unmatched_source_ids)
         unmatched = unmatched_source_ids(s)
-        for k in dict.fromkeys([*preferred,*s['pack']['topic_order']]):
-            if k in unmatched:
-                continue
+        # The scripted agent respects the same admission as the server: it never submits a
+        # topic the stage does not allow (an HR round is HR-only).
+        allowed = set(allowed_candidate_ids(s))
+        order = [k for k in dict.fromkeys([*preferred, *s['pack']['topic_order']])
+                 if k not in unmatched and not (allowed and k not in allowed)]
+        prior = _prior_question_keys(s)
+        topics = s['pack']['topics']
+        if prior and any(_opening_asked(topics.get(k), prior, k) for k in order):
+            # Prefer an original question not asked in an earlier stage, but keep the rest
+            # as a bounded fallback: a later stage must not run out of choices.
+            fresh = [k for k in order if not _opening_asked(topics.get(k), prior, k)]
+            order = [*fresh, *[k for k in order if k not in fresh]]
+        import os as _os
+        if _os.environ.get('MS_DEBUG_SCRIPTED'):
+            with open('/tmp/ms-choice.log', 'a', encoding='utf-8') as _handle:
+                _handle.write(f"choose n={self.n} stage={(s.get('stage') or {}).get('stage_key')} "
+                              f"prior={len(prior)} order={order[:6]} "
+                              f"asked_now={sorted(x for x in asked if x)[:4]}\n")
+        for k in order:
             candidate=next((q for q in topic(s,k)['questions'] if (is_familiarity(q) or q['kind']=='base') and q['id'] not in asked),None)
-            if candidate:return Decision(action='ask_question',topic_id=k,question_id=candidate['id'],observation=o)
+            if candidate:
+                # Bounded degradation is recorded, not silent: a depth round that cannot
+                # offer a scenario question says so on the decision.
+                degraded = (((s.get('stage') or {}).get('assessment_type')) == 'technical_depth'
+                            and not scenario_qualified(s, k))
+                return Decision(action='ask_question',topic_id=k,question_id=candidate['id'],observation=o,
+                                opening_order=order[:8],
+                                **({'fallback_reason': 'no_scenario_candidate'} if degraded else {}))
+        # Bounded fallback before finishing: a full simulation has a minimum coverage,
+        # so any still-unasked question of an allowed topic is preferred to finish.
+        for k in [*order, *[t for t in s['pack']['topic_order'] if t not in order]]:
+            for q in topic(s, k)['questions']:
+                if q['id'] not in asked:
+                    return Decision(action='ask_question', topic_id=k, question_id=q['id'],
+                                    observation=o, fallback_reason='minimum_coverage')
         return Decision(action='finish',observation=o,summary='已覆盖本岗位包的首轮主题，后续应另做复测。')
+    def _next_unasked(self):
+        """A remaining question, allowed topics first, for the minimum-coverage case."""
+        from .candidates import allowed_candidate_ids
+        asked = {p.get('question_id') for p in self.scope.get('question_history') or ()}
+        allowed = set(allowed_candidate_ids(self.scope))
+        order = [*[k for k in self.scope['pack']['topic_order'] if k in allowed],
+                 *[k for k in self.scope['pack']['topic_order'] if k not in allowed]]
+        for key in dict.fromkeys(order):
+            for question in topic(self.scope, key)['questions']:
+                if question['id'] not in asked:
+                    return Decision(action='ask_question', topic_id=key,
+                                    question_id=question['id'],
+                                    fallback_reason='minimum_coverage')
+        return None
+
+    def _admissible(self):
+        """The decided action, corrected to what admission requires.
+
+        A full simulation has a minimum coverage, and an observation must quote the
+        current answer verbatim - the scripted demo satisfies both instead of
+        looping on a rejection until the round limit.
+        """
+        decision = self.decision
+        answer = self.scope.get('answer') or {}
+        if decision.observation is not None and answer.get('id'):
+            decision = decision.model_copy(update={'observation': decision.observation.model_copy(
+                update={'answer_id': answer['id'],
+                        'answer_quote': (answer.get('text') or '')[:300]})})
+        minimum = int((self.scope.get('policy') or {}).get('minimum_questions') or 0)
+        asked = len(self.scope.get('question_history') or [])
+        replaced = False
+        if decision.action == 'finish' and asked < minimum:
+            fallback = self._next_unasked()
+            if fallback is not None:
+                decision, replaced = fallback, True
+        from .candidates import allowed_candidate_ids
+        # Diagnostic only: the state that decided which path ran (stored on the decision).
+        decision = decision.model_copy(update={'diagnostic': {
+            'answer_present': bool(answer.get('id')),
+            'allowed': sorted(allowed_candidate_ids(self.scope))[:6],
+            'replaced': replaced,
+            'chosen_before': self.decision.question_id,
+            'opening_first': (self.decision.opening_order or [None])[0]}})
+        return decision
+
     async def complete(self,messages,specs):
         await self.admit();self.n+=1
+        last = messages[-1] if messages else None
+        import os
+        if os.environ.get('MS_DEBUG_SCRIPTED'):
+            with open('/tmp/ms-scripted.log', 'a', encoding='utf-8') as handle:
+                handle.write(f"n={self.n} prefill={self.prefill_scope} last={type(last).__name__} "
+                             f"role={getattr(last, 'role', None)} "
+                             f"is_error={getattr(last, 'is_error', None)} "
+                             f"text={str(getattr(last, 'text', ''))[:200]}\n")
+        rejected = getattr(last, 'is_error', False) and self.n >= 4
+        decision = self._admissible()
         if self.prefill_scope:
-            next_topic = self.decision.topic_id
+            next_topic = decision.topic_id
             current = (self.scope.get('current_question') or {}).get('topic_id') if self.scope['answer'] else None
-            if self.n == 1 and self.decision.action != 'finish' and next_topic != current:
+            if self.n == 1 and decision.action != 'finish' and next_topic != current:
                 name,args='read_topics',{'topic_ids':[next_topic]}
+            elif rejected:
+                # A rejected submission is not retried verbatim until the round limit.
+                closing = Decision(action='finish',
+                                   summary='脚本面试官在提案被重复拒绝后结束本场；不做语义判分。')
+                name,args='submit_interview_action',closing.model_dump(exclude={'tool_log'})
             else:
-                name,args='submit_interview_action',self.decision.model_dump(exclude={'tool_log'})
+                name,args='submit_interview_action',decision.model_dump(exclude={'tool_log'})
         elif self.n==1:name,args='read_interview_scope',{}
         elif self.n==2:
             needed=[]
             if self.scope['answer']:needed.append(self.scope['current_question']['topic_id'])
-            if self.decision.action!='finish':needed.append(self.decision.topic_id)
+            if decision.action!='finish':needed.append(decision.topic_id)
             name,args='read_topics',{'topic_ids':list(dict.fromkeys(needed))}
-        else:name,args='submit_interview_action',self.decision.model_dump(exclude={'tool_log'})
+        else:
+            if rejected:
+                closing = Decision(action='finish',
+                                   summary='脚本面试官在提案被重复拒绝后结束本场；不做语义判分。')
+                name,args='submit_interview_action',closing.model_dump(exclude={'tool_log'})
+            else:
+                name,args='submit_interview_action',decision.model_dump(exclude={'tool_log'})
+        if __import__('os').environ.get('MS_DEBUG_SCRIPTED') and isinstance(args, dict):
+            with open('/tmp/ms-choice.log', 'a', encoding='utf-8') as handle:
+                handle.write(f"submit n={self.n} name={name} topic={args.get('topic_id')} "
+                             f"qid={args.get('question_id')}\n")
         return AssistantResponse(tool_calls=[ToolCall(id=f'interview-{self.n}',name=name,arguments=args)])

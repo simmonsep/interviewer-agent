@@ -1,0 +1,18 @@
+{
+  "schema": "sealed-holdout-v1",
+  "sealed": true,
+  "note": "SEALED holdout: never tune prompts, topics or policy against it. Only a fingerprint check reads it until the first formal evaluation is separately authorized.",
+  "archived_at": "2026-12-15",
+  "source_url": "https://ncss.cn/student/jobs/5MTimTpB1wnFrtRDi55rWJ/detail.html",
+  "source_platform": "国家大学生就业服务平台 ncss.cn",
+  "company": "重庆沐晨人工智能科技有限公司",
+  "title": "数据研发实习生",
+  "split": "sealed-holdout",
+  "text_file": "holdout-c-data-rd.txt",
+  "text_sha256": "3d506a90c6f924feaaace9cf3e3e5971b9da8d062f01620fa3e5c8c7b26f7aec",
+  "deduplicated_against": ["real-a-agent-dev (广州通易科技)", "real-b-ai-app-java (广东亿迅科技)"],
+  "company_public_facts": [
+    "成立于 2024 年，总部重庆两江新区，聚焦大模型数据工程",
+    "公司规模 1000-4999 人（ncss.cn 职位页）"
+  ]
+}

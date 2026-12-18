@@ -1,6 +1,6 @@
 // Run both desktop frontend versions at the same time against one local API.
 //   PI_NODE=<node24.exe> node scripts/run-dual-frontend.mjs
-//   A: ../workbuddy-d01              Vite 5174 (F06B, 3-entry Agent rail)
+//   A: ../frontend-a (or PI_V2_A_ROOT) Vite 5174 (F06B, 3-entry Agent rail)
 //   B: this copy                    Vite 5175 (8 entries + three Agent interfaces)
 // Both proxies rewrite their own Origin to http://127.0.0.1:3100, which is the
 // only origin ApiBoundary accepts for writes. No API, database or worker is
@@ -13,8 +13,8 @@ import {dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const bRoot=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const aRoot=resolve(process.env.PI_V2_A_ROOT??resolve(bRoot,'../workbuddy-d01'));
-const node=process.env.PI_NODE??'E:/codex/myagent/node24-local/node_modules/node/bin/node.exe';
+const aRoot=resolve(process.env.PI_V2_A_ROOT??resolve(bRoot,'../frontend-a'));
+const node=process.env.PI_NODE??'node';
 if(!existsSync(node))throw new Error('node24_missing: set PI_NODE');
 const vite=(root)=>resolve(root,'apps/web/node_modules/vite/bin/vite.js');
 for(const [name,root] of [['A',aRoot],['B',bRoot]]){

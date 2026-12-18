@@ -7,6 +7,31 @@ from interview_agent.storage.auth import require_session
 from interview_agent.storage.errors import ApiError
 from interview_agent.storage.operations import Claim,duration
 from interview_agent.career.repository import CareerRepository,digest
+
+# What a later stage may inherit: unresolved gaps only, one per topic, bounded.
+HANDOFF_LIMIT = 3
+UNRESOLVED_LABELS = ('needs_probe', 'inconclusive')
+
+
+def select_handoff(rows, limit=HANDOFF_LIMIT):
+    """Keep only unresolved gaps, newest per topic, bounded.
+
+    A supported answer is not a gap, and several entries of one topic add nothing
+    to the next stage (they made the D arm noisier without changing its questions).
+    Rows may carry topic/label as columns or inside the observation ``payload``.
+    """
+    selected, seen = [], set()
+    for row in rows or ():
+        payload = row.get('payload') or {}
+        topic = row.get('topic_id') or payload.get('topic_id')
+        label = row.get('label') or payload.get('label')
+        if label not in UNRESOLVED_LABELS or topic in seen:
+            continue
+        seen.add(topic)
+        selected.append(dict(row))
+        if len(selected) >= limit:
+            break
+    return selected
 from interview_agent.materials.repository import MaterialRepository
 from interview_agent.applications.repository import ApplicationRepository
 from .catalog import pack,topic
@@ -92,6 +117,10 @@ class InterviewRepository:
         await conn.execute('UPDATE app.career_interviews SET status=%s,stop_reason=%s,model_summary=%s,version=version+1,revision=revision+1 WHERE id=%s',(status,reason,summary,s['id']))
         await conn.execute("""UPDATE app.career_interview_runs SET status='CANCELLED',lease_until=NULL,fencing_token=fencing_token+1,revision=revision+1,error_code=%s
             WHERE session_id=%s AND status IN ('PENDING','RUNNING','WAITING_CREDENTIALS')""",(reason,s['id']))
+        # Multi-stage node 1: a linked stage closes in the same transaction as the session, so a
+        # redelivered terminal event cannot advance it twice (the attempt row becomes terminal).
+        from interview_agent.multistage.repository import stage_terminal
+        await stage_terminal(conn, s['id'], status, reason)
         from interview_agent.career.handoffs import pause_tool_parent
         await pause_tool_parent(conn,s['goal_id'],s['input_payload'],reason,'interview')
         if status == 'COMPLETED' and user_id is not None:
@@ -161,21 +190,22 @@ class InterviewRepository:
 
     async def create_for_owner(self,user_id,gid,key,value,*,generated_questions=(),generated_target_sha256=None,
                                jd_coverage=(),experience_selection=None,saved_experiences=None,
-                               preparation_intake=None):
+                               preparation_intake=None,stage=None):
         """Worker-only path: the caller already proved ownership (preparation row + goal lock).
 
         `_root` still filters the goal by `user_id`, so a wrong owner gets 404 like the API.
+        `stage` is the frozen multi-stage context (process/stage assessment/history policy).
         """
         async with self.pool.connection() as conn,conn.transaction():
             return await self._create(conn,user_id,gid,key,value,None,
                                       generated_questions=generated_questions,
                                       generated_target_sha256=generated_target_sha256,jd_coverage=jd_coverage,
                                       experience_selection=experience_selection,saved_experiences=saved_experiences,
-                                      preparation_intake=preparation_intake)
+                                      preparation_intake=preparation_intake,stage=stage)
 
     async def _create(self,conn,user_id,gid,key,value,confirmation_step,*,generated_questions=(),
                       generated_target_sha256=None,jd_coverage=(),experience_selection=None,saved_experiences=None,
-                      preparation_intake=None):
+                      preparation_intake=None,stage=None):
         if confirmation_step:
             from uuid import UUID
             confirmation_step=str(UUID(confirmation_step))
@@ -377,6 +407,26 @@ class InterviewRepository:
         project_allowed=(False if experience_only else
                          value.allow_project_questions if value.allow_project_questions is not None
                          else not bool(value.question_banks))
+        # Multi-stage node 3: the stage policy narrows what this round may examine. A stage
+        # that forbids project questions (depth, business, HR) wins over the caller default.
+        if stage and (stage.get('policy') or {}).get('allow_project') is False:
+            project_allowed = False
+        if stage and stage.get('assessment_type') in ('hr', 'business_judgement', 'technical_depth'):
+            # HR and 三面 have their own examination goal, and a depth round gets the
+            # authored scenario topics: under profile=quick there are no generated ones.
+            from interview_agent.interviews.catalog import business_pack, depth_pack, hr_pack
+            kind = stage['assessment_type']
+            extra_pack = (hr_pack() if kind == 'hr'
+                          else business_pack(target) if kind == 'business_judgement'
+                          else depth_pack())
+            selected_pack = {**selected_pack,
+                             'topics': {**extra_pack['topics'], **selected_pack['topics']},
+                             'topic_order': (
+                                 list(extra_pack['topic_order'])
+                                 if kind == 'hr'
+                                 else [*extra_pack['topic_order'], *selected_pack['topic_order']])}
+            selected_pack['sha256'] = digest({key: entry for key, entry in selected_pack.items()
+                                              if key != 'sha256'})
         alignment=None
         if value.alignment_run_id and not experience_only:
             from interview_agent.materials.alignment_repository import current_alignment
@@ -390,9 +440,15 @@ class InterviewRepository:
                         ref=data.get('bank_item',{})
                         if tid==identity or (ref.get('origin')=='builtin' and ref.get('item_id')==identity):preferred.append(tid)
             alignment['preferred_topic_ids']=list(dict.fromkeys(preferred))
-        prior=await self._prior_observations(conn,gid,user_id,value.role,value.mode,selected_pack)
+        prior=await self._prior_observations(conn,gid,user_id,value.role,value.mode,selected_pack,
+                                             stage=stage)
+        prior_questions = (await self._prior_questions(conn, gid, stage)
+                           if stage and stage.get('history_policy') == 'continuous'
+                           and (stage.get('policy') or {}).get('carry_prior', True) else [])
         payload={'policy':{'role':value.role,'mode':value.mode,'version':'ja05-policy-v1','max_questions':max_questions,'duration_seconds':duration_seconds},
                  'target':target,'facts':facts,'draft_id':draft_id,'application':application,'pack':selected_pack,
+                 **({'stage':stage} if stage else {}),
+                 **({'prior_questions':prior_questions} if prior_questions else {}),
                  **({'focus':focus} if focus else {}),
                  'prior_observations':[{'id':str(r['id']),'source_session_id':str(r['session_id']),'answer_id':str(r['answer_id']),
                                        'answer_quote':r['payload']['answer_quote'],'pack_version':r['payload']['pack_version'],
@@ -471,7 +527,30 @@ class InterviewRepository:
                        interview_run_id=run_id,question_count=0)
         return str(s['id']),True
 
-    async def _prior_observations(self,conn,gid,user_id,role,mode,pack):
+    async def _prior_questions(self,conn,gid,stage):
+        """Questions already asked in EARLIER completed stages of the same process.
+
+        Stable identity is the question id plus the normalized text; the topic is not
+        banned, so a different question of the same topic stays available.
+        """
+        rows=await (await conn.execute(
+            '''SELECT e.payload->>'question_id' AS question_id,
+                      e.payload->>'topic_id' AS topic_id,
+                      e.payload->>'text' AS text
+               FROM app.career_interview_events e
+               JOIN app.career_interviews s ON s.id=e.session_id
+               JOIN app.interview_process_stage prior
+                 ON prior.id=(s.input_payload#>>'{stage,stage_id}')::uuid
+               JOIN app.interview_process_stage here ON here.id=%s
+               WHERE s.goal_id=%s AND s.status='COMPLETED' AND e.kind='question'
+                 AND s.input_payload#>>'{stage,process_id}'=%s
+                 AND prior.process_id=here.process_id AND prior.ordinal<here.ordinal
+               ORDER BY e.seq DESC LIMIT 20''',
+            (stage['stage_id'], gid, stage['process_id']))).fetchall()
+        return [{'question_id': row['question_id'], 'topic_id': row['topic_id'],
+                 'text': (row['text'] or '')[:200]} for row in rows]
+
+    async def _prior_observations(self,conn,gid,user_id,role,mode,pack,stage=None):
         """Cross-session evidence a new session may start from.
 
         S02b: a formal interview starts from nothing but its own session (S02A mode contract).
@@ -479,8 +558,22 @@ class InterviewRepository:
         supplies the topic-relevant candidate ids and SQL still re-validates every one of them
         (exists, completed, same role, not retracted). Any Store problem degrades to the same
         SQL query with the same filters and records why.
+
+        Multi-stage node 3: a stage of a process with history_policy='continuous' may start
+        from the valid observations of *earlier completed stages of the same process and
+        account* - never from another process, another account, a half-finished session or a
+        retracted observation. 'independent' keeps the formal-interview isolation.
         """
-        if mode!='coaching':return []
+        process_id = (stage or {}).get('process_id')
+        continuous = (bool(stage) and stage.get('history_policy') == 'continuous'
+                      and (stage.get('policy') or {}).get('carry_prior', True))
+        if stage:
+            # Inside a process, no round inherits unless the stage policy allows it -
+            # coaching included (coaching is a legal mode of a stage preparation).
+            if not continuous:
+                return []
+        elif mode != 'coaching':
+            return []
         where='''SELECT o.id,o.session_id,o.answer_id,o.payload,s.goal_version,s.input_payload->'application' AS application
             FROM app.career_interview_observations o
             JOIN app.career_interviews s ON s.id=o.session_id AND s.goal_id=o.goal_id
@@ -489,6 +582,16 @@ class InterviewRepository:
             AND s.input_payload#>>'{policy,role}'=%s AND NOT EXISTS(SELECT 1 FROM app.career_interview_corrections c WHERE c.observation_id=o.id)'''
         tail=' ORDER BY o.created_at DESC,o.id DESC LIMIT 6'
         params = (gid, user_id, role)
+        if continuous:
+            # Same process only, and only stages that already reached a terminal state and
+            # come BEFORE this one: retesting an early stage must not see a later stage.
+            where += (""" AND s.input_payload#>>'{stage,process_id}'=%s
+                AND EXISTS (SELECT 1 FROM app.interview_process_stage prior
+                            JOIN app.interview_process_stage here ON here.id=%s
+                            WHERE prior.id=(s.input_payload#>>'{stage,stage_id}')::uuid
+                              AND prior.process_id=here.process_id
+                              AND prior.ordinal < here.ordinal)""")
+            params = (*params, process_id, (stage or {}).get('stage_id'))
         topics = pack.get('topic_order') or []
         ids=None
         if self.projector is not None:
@@ -502,7 +605,7 @@ class InterviewRepository:
             rows=await (await conn.execute(where+' AND o.id=ANY(%s::uuid[])'+tail,(*params,ids))).fetchall()
             if rows:
                 order={str(identity):index for index,identity in enumerate(ids)}
-                return sorted(rows,key=lambda row:order.get(str(row['id']),len(order)))
+                return select_handoff(sorted(rows,key=lambda row:order.get(str(row['id']),len(order))))
             self.tracer.record('memory.degraded', stage='memory', reason_code='store_candidates_invalid',
                                goal_id=str(gid))
         if self.projector is not None and topics:
@@ -510,8 +613,8 @@ class InterviewRepository:
                 where+" AND o.payload->>'topic_id'=ANY(%s::text[])"+tail, (*params, topics),
             )).fetchall()
             if rows:
-                return rows
-        return await (await conn.execute(where+tail,params)).fetchall()
+                return select_handoff(rows)
+        return select_handoff(await (await conn.execute(where+tail,params)).fetchall())
 
     async def _event(self,conn,sid,kind,payload,key=None,hashed=None):
         return await (await conn.execute('''INSERT INTO app.career_interview_events(session_id,seq,kind,payload,request_id,request_hash)
@@ -630,6 +733,20 @@ class InterviewRepository:
                     # 收尾 01: the same observations, resolved to the authored retest question for
                     # that topic. Derived here so the client never guesses a question by keyword.
                     'retest':suggest_retest(observations,s['input_payload'].get('pack'))} if terminal else None
+            if report is not None and s['input_payload'].get('stage'):
+                # The review separates what was asked (trusted question mapping) from what
+                # this answer actually supported (qualifying observations).
+                from .stage_assessment import dimension_for, status as stage_status
+                assessment = s['input_payload']['stage'].get('assessment_type')
+                history = [{'id': str(event['id']), **event['payload']}
+                           for event in events if event['kind'] == 'question']
+                asked = {dimension_for(assessment, item, history) for item in history} - {None}
+                supported = {item.get('stage_assessment', {}).get('dimension')
+                             for item in observations
+                             if not item.get('correction')
+                             and item.get('stage_assessment', {}).get('status') == 'covered'}
+                report['stage_dimensions'] = stage_status(assessment, asked, supported)
+                report['stage_key'] = s['input_payload']['stage'].get('stage_key')
             if report is not None:
                 if adaptive_count := sum(is_adaptive(q['payload']) for q in questions):
                     report['adaptive_followup_count'] = adaptive_count
@@ -684,6 +801,10 @@ class InterviewRepository:
                 report['jd_coverage'] = project(s['input_payload']['jd_coverage'],
                                                 (event['payload'] for event in questions))
             return {'id':str(s['id']),'goal_version':s['goal_version'],'material_revision':s['material_revision'],'version':s['version'],'revision':s['revision'],'status':s['status'],
+                **({'stage': {key: s['input_payload']['stage'][key] for key in
+                              ('stage_key', 'display_name', 'assessment_type', 'history_policy')
+                              if key in s['input_payload']['stage']}}
+                   if s['input_payload'].get('stage') else {}),
                     'policy':s['input_payload']['policy'],'pack_version':s['input_payload']['pack']['version'],'target':s['input_payload']['target'],
                     'application':s['input_payload'].get('application'),
                     'material_fact_ids':[f['id'] for f in s['input_payload']['facts']],'draft_id':s['input_payload']['draft_id'],'deadline_at':s['deadline_at'],
@@ -901,6 +1022,10 @@ class InterviewRepository:
             rows=await self._owned(conn,claim)
             if not rows:raise BillingUnavailable('model_execution_expired')
             root,s,r=rows
+            # Same usage rule as the live ledger: an unsettled (non-KNOWN) call blocks
+            # the run instead of being silently retried.
+            prior=await (await conn.execute('SELECT state FROM app.model_http_calls WHERE operation_id=%s',(r['id'],))).fetchall()
+            if any(row['state']!='KNOWN' for row in prior):raise BillingUnavailable('model_usage_unknown')
             if legacy_budget_exhausted(root[0]) or root[0]['training_model_requests']>=80 or s['model_requests']>=80 or r['model_requests']>=DEFAULT_OPERATION_ATTEMPTS:raise BillingUnavailable('model_budget_exhausted')
             await self._increment(conn,root[0],s,r)
 
@@ -947,9 +1072,27 @@ class InterviewRepository:
                     payload['summary_origin']='server_unscored_answer'
                 elif current['topic_id']=='project' and project_summary_enabled(scope):
                     payload['summary_origin']='server_answer_excerpt'
+                if scope.get('stage'):
+                    # Node 8: the server tags the observation with the stage dimension it
+                    # covers. A retracted observation does not count as covered.
+                    from .stage_assessment import annotate
+                    covered = {row['d'] for row in await (await conn.execute(
+                        "SELECT o.payload#>>'{stage_assessment,dimension}' AS d "
+                        'FROM app.career_interview_observations o '
+                        "WHERE o.session_id=%s AND o.payload#>>'{stage_assessment,status}'='covered' "
+                        'AND NOT EXISTS (SELECT 1 FROM '
+                        'app.career_interview_corrections c WHERE c.observation_id=o.id)',
+                        (s['id'],))).fetchall() if row['d']}
+                    annotate(scope, payload, current, covered,
+                             history=scope.get('question_history') or [],
+                             answer_text=scope['answer'].get('text') or '')
                 await conn.execute('INSERT INTO app.career_interview_observations(goal_id,session_id,answer_id,payload) VALUES(%s,%s,%s,%s)',(s['goal_id'],s['id'],scope['answer']['id'],Jsonb(payload)))
             if d.action=='finish':
-                await conn.execute("UPDATE app.career_interviews SET status='COMPLETED',stop_reason=%s,model_summary=%s,revision=revision+1 WHERE id=%s",('question_limit' if s['question_count']>=scope['policy']['max_questions'] else 'agent_finished',d.summary,s['id']))
+                reason = 'question_limit' if s['question_count']>=scope['policy']['max_questions'] else 'agent_finished'
+                await conn.execute("UPDATE app.career_interviews SET status='COMPLETED',stop_reason=%s,model_summary=%s,revision=revision+1 WHERE id=%s",(reason,d.summary,s['id']))
+                # The same stage close as _end: a natural finish must advance the process too.
+                from interview_agent.multistage.repository import stage_terminal
+                await stage_terminal(conn, s['id'], 'COMPLETED', reason)
                 await self._retain_unasked_public_question(conn, root[0]['user_id'], s)
             else:
                 if d.action=='teach_and_retest':await self._event(conn,s['id'],'explanation',{'topic_id':d.topic_id,'text':d.explanation,'evidence_id':d.observation.evidence_id,'evidence_quote':d.observation.evidence_quote,'origin':r['origin']})
@@ -990,6 +1133,10 @@ class InterviewRepository:
                 from interview_agent.career.handoffs import pause_tool_parent
                 await pause_tool_parent(conn,rows[0][0]['id'],rows[1]['input_payload'],'admission_wait','interview')
             elif status=='FAILED':
+                # A failed session must not leave the stage stuck IN_PROGRESS with no
+                # actions: it becomes STOPPED, so retest and skip are offered.
+                from interview_agent.multistage.repository import stage_terminal
+                await stage_terminal(conn, rows[1]['id'], 'FAILED')
                 from interview_agent.career.handoffs import continue_after
                 resumed=await continue_after(conn,rows[0][0],rows[1]['input_payload'],'interview',rows[1]['id'],'FAILED')
                 if not resumed:

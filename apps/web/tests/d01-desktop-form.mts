@@ -21,7 +21,7 @@ const root=resolve(import.meta.dirname,'../../..');
 const output=resolve(process.env.D05B_OUTPUT??join(root,'docs/records/desktop-handoff/F05B-form'));
 const base=process.env.D05B_BASE_URL??'http://127.0.0.1:5174';
 const modelFile=resolve(process.env.D05B_MODEL_FILE??join(root,'.private/f05b/model.json'));
-const pythonExe=process.env.D05B_PYTHON??'E:/codex/myagent/outputs/python-interview/.venv/Scripts/python.exe';
+const pythonExe=process.env.D05B_PYTHON??'python';
 const fixture=JSON.parse(readFileSync(join(root,'fixtures/question-banks/agent-developer-trial.json'),'utf8'));
 mkdirSync(join(root,'.private/f05b'),{recursive:true});
 mkdirSync(output,{recursive:true});

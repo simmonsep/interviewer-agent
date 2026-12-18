@@ -174,6 +174,11 @@ class Decision(Contract):
     observation:Observation|None=None
     explanation:Annotated[str,Field(max_length=600)]=''
     summary:Annotated[str,Field(max_length=400)]=''
+    # Diagnostic only: the deduped candidate order the interviewer considered. A real
+    # model never sets it; it is bounded and carries no free text.
+    opening_order:Annotated[list[Annotated[str,Field(max_length=40)]],Field(max_length=12)]=[]
+    # Diagnostic only (never set by a real model): what the fallback saw.
+    diagnostic:dict={}
     # 新增业务 1: the interviewer says whether the selected bank was relevant to this JD. It is a
     # declaration about its own choice, not a scoring field; 'unknown' keeps older callers valid.
     bank_use:Literal['used','not_relevant','unknown']='unknown'
@@ -213,6 +218,25 @@ def question_coverage(scope):
     asked={'project' if q['topic_id']=='project' else 'technical' for q in scope['question_history'] if not is_familiarity(q)}
     return {'required':['project','technical'],'missing':[k for k in ('project','technical') if k not in asked],
             'remaining_questions':scope['policy']['max_questions']-len(scope['question_history'])}
+
+
+def _asked_in_process(scope, question):
+    """Whether a main question was already asked in an earlier stage of this process.
+
+    Stable identity is the question id or the normalized text; an independent stage
+    has no prior_questions, so it is never refused by this rule.
+    """
+    prior = scope.get('prior_questions') or []
+    if not prior:
+        return False
+    identity = str(question.get('id') or '')
+    text = ' '.join(str(question.get('text') or '').split()).casefold()
+    for item in prior:
+        if identity and str(item.get('question_id') or '') == identity:
+            return True
+        if text and ' '.join(str(item.get('text') or '').split()).casefold() == text:
+            return True
+    return False
 
 
 def validate_decision(scope,value):
@@ -359,10 +383,13 @@ def validate_decision(scope,value):
     continued_bonus = is_familiarity(current) and current['topic_id']==d.topic_id
     first_technical = q['kind']=='base' and not continued_bonus and not any(
         p['topic_id']!='project' and not is_familiarity(p) for p in past)
+    # An HR round is HR-only: every base question is checked against its allowed set, not
+    # just the opening technical one (two reviewers scored the technical mix 0).
+    hr_round = (scope.get('stage') or {}).get('assessment_type') == 'hr'
     # An enabled practice mistake already owns the opening question (rule above), so it must not be
     # blocked by this preference; every other rule (retest, probe, old sessions without a JD) is
     # handled by the checks that follow.
-    if first_technical and not (not past and first_practice_topic(scope)==d.topic_id):
+    if (first_technical or hr_round) and not (not past and first_practice_topic(scope)==d.topic_id):
         from .candidates import allowed_candidate_ids, preferred_candidate_ids, source_of
         allowed = allowed_candidate_ids(scope)
         preferred = preferred_candidate_ids(scope)
@@ -375,6 +402,7 @@ def validate_decision(scope,value):
                         else 'generated_question_preferred')
                 raise ValueError(code)
     if any(p['question_id']==q['id'] for p in past):raise ValueError('question_already_asked')
+    if q['kind']=='base' and _asked_in_process(scope,q):raise ValueError('question_already_asked_in_process')
     if q['kind']=='probe' and (not answer or current['topic_id']!=d.topic_id):raise ValueError('followup_requires_same_topic_answer')
     if q['kind']=='retest' and not any(p['topic_id']==d.topic_id for p in past):raise ValueError('retest_requires_prior_topic')
     if d.action=='teach_and_retest':

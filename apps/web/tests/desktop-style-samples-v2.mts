@@ -8,7 +8,7 @@ import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import {mkdirSync, writeFileSync} from 'node:fs';
 
-const dir='E:/codex/myagent/workbuddy-d01/docs/records/desktop-handoff/style-samples/v2';
+const dir='fixtures/desktop-style-samples/v2';
 const [w,h]=(process.env.SAMPLE_VIEWPORT??'1280x860').split('x').map(Number);
 const browser=await chromium.launch({executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true});
 const results:Record<string,unknown>[]=[];

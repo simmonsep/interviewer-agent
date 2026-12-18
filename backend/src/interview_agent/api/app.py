@@ -96,6 +96,8 @@ def create_app(settings: Settings | None = None, static_dir: Path | None = None,
     if settings is not None:
         app.include_router(routes())
         app.include_router(career_routes())
+        from interview_agent.multistage.routes import routes as multistage_routes
+        app.include_router(multistage_routes())
         app.include_router(bank_routes())
         # Local site progress sync reads a page the user already has open in a
         # browser window on this machine; it needs a signed-in local session.

@@ -1,8 +1,8 @@
 # D-00 minimum-validation probe only. The RELEASE sidecar comes from
 # build-desktop-product.ps1; this script exists for the D-00 probe artifact.
 param(
-    [string]$PythonExe = 'E:/codex/myagent/outputs/python-interview/.venv/Scripts/python.exe',
-    [string]$PyInstallerPath = 'E:/codex/myagent/outputs/python-interview/.bootstrap/d00-build-tools'
+    [string]$PythonExe = 'python',
+    [string]$PyInstallerPath = $env:PYINSTALLER_PATH
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
