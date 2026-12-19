@@ -37,7 +37,9 @@ TOOLS = (
 LOW_RISK = frozenset({'read_goal', 'read_application', 'prepare_job_research'})
 # F07Z-162: read-only connectors are a separate axis from coordinator actions; they are stored in
 # the same local file so the settings page has one host-policy surface. Off unless enabled.
-CONNECTORS = ('reference-check', PREPARATION_REFERENCE, PREPARATION_EXPERIENCES)
+# The literal keeps this module importable without the connector settings module.
+CONNECTORS = ('reference-check', PREPARATION_REFERENCE, PREPARATION_EXPERIENCES,
+              'bosshunter-local')
 
 MODE_INFO = (
     {'id': 'smart_approve', 'label': '智能确认（默认）',
@@ -55,6 +57,8 @@ TOOL_INFO = {tool: {'risk': 'low' if tool in LOW_RISK else 'high'} for tool in T
 class PolicyInput(Contract):
     mode: str | None = None
     grants: dict[str, str] | None = None
+    # Experimental style reference; absent keeps the stored value.
+    style_profile_mode: str | None = None
 
 
 class DecisionInput(Contract):
@@ -66,8 +70,12 @@ class ResolveInput(Contract):
     tool: str = Field(max_length=60)
 
 
+STYLE_MODES = ('off', 'shadow', 'on')
+
+
 def _empty() -> dict:
-    return {'version': 1, 'mode': 'smart_approve', 'grants': {}, 'connectors': {}}
+    return {'version': 1, 'mode': 'smart_approve', 'grants': {}, 'connectors': {},
+            'style_profile_mode': 'off'}
 
 
 def _path(request: Request) -> Path:
@@ -81,6 +89,21 @@ def policy_path(model_config=None) -> Path:
     return Path(override) if override else Path('.private') / 'agent-policy.json'
 
 
+def runtime_style_mode(request=None) -> str | None:
+    """The explicitly saved style mode, or None when the user never chose one.
+
+    None lets each caller keep its explicit parameter (a config file or a test)
+    while a saved choice from the settings page wins.
+    """
+    target = _path(request) if request is not None else policy_path()
+    try:
+        value = json.loads(target.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    mode = value.get('style_profile_mode') if isinstance(value, dict) else None
+    return mode if mode in STYLE_MODES else None
+
+
 def _read(target: Path) -> dict:
     try:
         value = json.loads(target.read_text(encoding='utf-8'))
@@ -91,9 +114,11 @@ def _read(target: Path) -> dict:
     mode = value.get('mode')
     grants = value.get('grants')
     connectors = value.get('connectors')
+    style = value.get('style_profile_mode')
     return {
         'version': 1,
         'mode': mode if mode in MODES else 'smart_approve',
+        'style_profile_mode': style if style in STYLE_MODES else 'off',
         'grants': {k: v for k, v in grants.items() if k in TOOLS and v in ('always', 'reject')}
         if isinstance(grants, dict) else {},
         'connectors': {k: v is True for k, v in connectors.items() if k in CONNECTORS}
@@ -143,6 +168,13 @@ def routes():
         mode = request.app.state.settings.assessment_mode
         return {'mode': value['mode'], 'grants': value['grants'],
                 'connectors': value.get('connectors', {}),
+                'style_profile_mode': value.get('style_profile_mode', 'off'),
+                'style_profile_modes': [
+                    {'id': 'off', 'label': '关闭'},
+                    {'id': 'shadow', 'label': '仅记录建议（shadow）'},
+                    {'id': 'on', 'label': '启用加权与模板（on）'}],
+                'style_profile_note': ('实验功能：按公开面经统计的常见问法小幅排序并提示追问模板，'
+                                       '不携带任何第三方原帖正文，随时可关闭回退。'),
                 'modes': list(MODE_INFO), 'tools': TOOL_INFO,
                 'effects': {tool: decide(value, tool) for tool in TOOLS},
                 'storage': _path(request).name,
@@ -175,6 +207,10 @@ def routes():
                     raise ApiError('agent_policy_grant_invalid', 400)
             current['grants'] = {tool: grant for tool, grant in value.grants.items()
                                  if grant in ('always', 'reject')}
+        if value.style_profile_mode is not None:
+            if value.style_profile_mode not in STYLE_MODES:
+                raise ApiError('agent_policy_style_mode_invalid', 400)
+            current['style_profile_mode'] = value.style_profile_mode
         _write(_path(request), current)
         return view(request, current)
 

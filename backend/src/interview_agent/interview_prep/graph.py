@@ -66,7 +66,7 @@ class State(TypedDict, total=False):
     session_id: str | None
 
 
-def build(pool, repo, claim, tracer=None, planner=None):
+def build(pool, repo, claim, tracer=None, planner=None, style_mode='off'):
     """Compile the graph for one attempt; DB/ownership objects are injected, not global.
 
     `planner` is optional: without it the `plan` node stays the deterministic v1 plan (0 yuan).
@@ -75,7 +75,7 @@ def build(pool, repo, claim, tracer=None, planner=None):
     """
     tracer = tracer if tracer is not None else observability.current()
     prep_id = claim.message.operation_id
-    interviews = InterviewRepository(pool, tracer=tracer)
+    interviews = InterviewRepository(pool, tracer=tracer, style_mode=style_mode)
 
     async def load_inputs(state):
         row = await repo.context(claim)

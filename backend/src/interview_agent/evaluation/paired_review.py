@@ -23,15 +23,15 @@ def split_left_right(cases, seed):
     return {'Left': order[0], 'Right': order[1]}
 
 
-def pair_sheet(left_right, private_truth, *, missing=()):
+def pair_sheet(left_right, private_truth, *, missing=(), rubric=None):
     """Blank paired sheet; the private mapping is written separately, never here."""
     positions = ('Left', 'Right')
     sheet = {'schema': 'multistage-pair-v1',
              'allowed_verdicts': list(VERDICTS),
-             'cases': {position: {'case': left_right[position],
+             'cases': {position: {'case': position,
                                   'missing': left_right[position] in set(missing),
                                   'scores': {item: {'score': None, 'reason': ''}
-                                             for item in RUBRIC}} for position in positions},
+                                             for item in (rubric or RUBRIC)}} for position in positions},
              'verdict': None,
              'note': ''}
     mapping = {'positions': dict(left_right), 'truth': dict(private_truth)}

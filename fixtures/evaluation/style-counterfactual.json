@@ -1,0 +1,13 @@
+{
+  "schema": "style-counterfactual-v1",
+  "note": "Same first question, two synthetic answers that differ in one clue; each should trigger a different original template under mode=on. No company claim is made.",
+  "first_question": {
+    "topic_id": "redis-lock",
+    "kind": "base",
+    "text": "用Redis保护一段业务，只使用SET NX拿锁还需要考虑什么？"
+  },
+  "answers": [
+    {"id": "answer-a", "text": "我用 Lua 脚本实现了锁的原子释放", "expected_template": "impl-failure-verify"},
+    {"id": "answer-b", "text": "我比较了 SET NX 与 Lua 两种方案", "expected_template": "compare-constraint-tradeoff"}
+  ]
+}

@@ -11,14 +11,14 @@
 
 <p>
   <a href="https://github.com/simmonsep/interviewer-agent/releases">
-    <img src="https://img.shields.io/badge/release-v0.7.0-115e59?style=flat-square" alt="Release v0.7.0" />
+    <img src="https://img.shields.io/badge/release-v0.8.0-115e59?style=flat-square" alt="Release v0.8.0" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/license-MIT-0f766e?style=flat-square" alt="MIT License" />
   </a>
   <img src="https://img.shields.io/badge/backend-FastAPI%20%7C%20LangGraph%20%7C%20PostgreSQL%20%7C%20Redis-2563eb?style=flat-square" alt="Backend Stack" />
   <img src="https://img.shields.io/badge/frontend-React%2019%20%7C%20Vite%20%7C%20Tauri%20%7C%20H5-7c3aed?style=flat-square" alt="Frontend Stack" />
-  <img src="https://img.shields.io/badge/E2%20gates-217%20passed%20%7C%200%20failed-15803d?style=flat-square" alt="E2 Gates 217 passed" />
+  <img src="https://img.shields.io/badge/full%20gates-257%20passed%20%7C%200%20failed-15803d?style=flat-square" alt="Full Gates 257 passed" />
 </p>
 
 <p>
@@ -101,7 +101,7 @@ Interview Workbench 不是一个套壳聊天框，而是一套**状态归 SQL、
 
 - **三张清晰 L1 主卡片**：顶部「岗位简报」呈现已选目标、顶部单行「待核验提示」条、等高双栏「岗位要求 & JD 技能词」以及默认折叠的「来源与完整原文」；下方提供标准网格**条件对照表**（绿色 `符合声明` / 琥珀 `缺证/待核验` / 珊瑚红 `冲突`）。
 - **弹窗式自建 JD 编辑与手风琴岗位列表**：候选岗位默认折叠不刷屏，编辑 JD 采用居中模态弹窗，支持绑定不同简历版本并一键开练。
-- **连接器显式开关**：公开面经（含面栈匿名目录）、官方文档核验等均在「设置 → 连接器」独立授权开关，默认关闭。
+- **连接器显式开关**：公开面经（含面栈匿名目录）、官方文档核验、**本机 BossHunter 只读岗位源**（仅限 `127.0.0.1` / `localhost` 环回对接外部运行的 `bosshunter web`，零源码拷贝、零自动投递）与 **面经出题形式参考（Beta）** 均在「设置 → 连接器」独立授权开关，默认关闭。
 
 <div align="center">
   <img alt="岗位研究与条件对照界面" src="docs/assets/screenshots/04-job-research.png" width="96%" />
@@ -144,7 +144,8 @@ Interview Workbench 不是一个套壳聊天框，而是一套**状态归 SQL、
 | **E1 · 多阶段与跨轮交接** | 同版本 A/B/D 实模 + 人工双评：`B vs D`（高信号未解决缺口交接 ≤3 条）两位评审 **3/3 一致判 D 2 胜 1 平**；独立留出岗位 C 终评：跨面主问重复 **0/11**、阶段真实性 **11/11 一致** | 多阶段与高信号交接启用；外部业务画像保持可关闭实验开关 |
 | **E2 · RAG 七臂离线消融** | 108 题多岗位语料（25.9% 强干扰负例）+ 24 正 / 12 语料外 Zero-Relevant 负查询 + 锁定 INT8 E5（ONNX CPU）：纯向量无准入误报 86 次，准入+混合（R4A）将 NDCG@5 提升 +15.7pp 且 0 误报，但 Recall@5 增量（+0.0301）未达预注册 +0.05 门槛 | **诚实保留 `R2`（词面+别名+考点准入）为默认** |
 | **E2 · 8 节点 Wiki 漏斗与三臂实模** | `L1 语料 → L8 完整出处回指` 全链路血缘追踪；W0 空库 / W1 私有库 / W2 已发布 Wiki 三臂实模与人工双评 **4/4 全票判 W2 胜**，`L8` 完整度 **1.0**、跨面重复 **0**、传输层与账本 **0 未匹配 HTTP** | Wiki 放行为合法候选（不赋予无条件优先权） |
-| **可靠性与 FinOps 护栏** | S01–S12 安全/撤回竞态回归（撤回禁召、Redis 残余、Checkpoint 权限、跨账号 404、`UNKNOWN` 用量即停）、冻结题面修复载荷、32 KiB 确定性上下文裁剪；E2 32 文件套件 **217 passed / 0 failed** | 单 Worker 16 场短突发 P95 压降至 `11.56 s`；严格预算硬闸 |
+| **面经出题形式画像（Beta）** | 确定性聚合 Schema + 原创问法模板；`off vs on` 实模人工双评 **`win + tie`**（零倒退、费用略省 3.7%）；支持设置页三档切换（`off / shadow / on`）与 5 类自动回退 | 默认保持 `off`（Beta 可手动开启） |
+| **可靠性与 FinOps 护栏** | S01–S12 安全/撤回竞态回归、冻结题面修复载荷、32 KiB 确定性上下文裁剪、BossHunter 环回 SSRF 护栏；全量 38 文件套件 **257 passed / 0 failed** | 单 Worker 16 场短突发 P95 压降至 `11.56 s`；严格预算硬闸 |
 
 ---
 
@@ -153,7 +154,7 @@ Interview Workbench 不是一个套壳聊天框，而是一套**状态归 SQL、
 ```mermaid
 flowchart LR
     U["Web H5 / Tauri Desktop<br/>(React 19 + Vite)"] --> API["FastAPI API<br/>(Auth / Boundary / Routes)"]
-    API --> PG[("PostgreSQL<br/>(001–056 Migrations + Ledger)")]
+    API --> PG[("PostgreSQL<br/>(001–057 Migrations + Ledger)")]
     API --> RD[("Redis Streams<br/>(Queue / Lease / Wakeup)")]
     RD --> WK["Async Workers<br/>(Prep / Interview / Career / Materials)"]
     WK --> LG["LangGraph Harness<br/>(Checkpointer / Store / Context Trim)"]
@@ -163,7 +164,7 @@ flowchart LR
 
 | 目录 | 说明 |
 | --- | --- |
-| `backend/` | FastAPI API、PostgreSQL 迁移（`001`–`056`）、Redis Streams Worker、LangGraph 编排与 E1/E2 评测模块（`backend/src/interview_agent/evaluation/`） |
+| `backend/` | FastAPI API、PostgreSQL 迁移（`001`–`057`）、Redis Streams Worker、LangGraph 编排、连接器适配器与 E1/E2 评测模块（`backend/src/interview_agent/evaluation/`） |
 | `apps/web/` | React + TypeScript + Vite H5 三端通用前端（Editorial Pine / Warm Obsidian 主题）与 Playwright 验收测试 |
 | `apps/desktop/` | Windows Tauri 桌面宿主与 Python sidecar 集成 |
 | `benchmarks/` | 离线评测基准集（含 `interview-recall-v0.2` 108 题多岗位语料与 `wiki-replay-holdout-v0.1`） |
@@ -175,14 +176,14 @@ flowchart LR
 
 ## 📦 Windows x64 桌面预览与数据库升级
 
-安装包、SHA-256 和第三方声明随 [GitHub Release](https://github.com/simmonsep/interviewer-agent/releases) 发布（桌面安装包当前预览为 `0.6.1`，源码主线已演进至 `v0.7.0`）。安装程序为当前用户安装，依赖 WebView2 和本机 PostgreSQL / Redis，使用外置配置。
+安装包、SHA-256 和第三方声明随 [GitHub Release](https://github.com/simmonsep/interviewer-agent/releases) 发布（桌面安装包当前预览为 `0.6.1`，源码主线已演进至 `v0.8.0`）。安装程序为当前用户安装，依赖 WebView2 和本机 PostgreSQL / Redis，使用外置配置。
 
 <details>
 <summary>🛠️ 首次初始化、从旧版本升级数据库及 <code>42501</code> 权限排障（点击展开）</summary>
 
 ### 首次初始化与升级数据库
 
-**安装包不自带迁移文件，宿主启动时也不会自动迁移**。首次使用或升级前，请在源码目录执行以下两条幂等命令（可将库升至最新迁移 `056_business_profile.sql` 并初始化 LangGraph `checkpoint` schema）：
+**安装包不自带迁移文件，宿主启动时也不会自动迁移**。首次使用或升级前，请在源码目录执行以下两条幂等命令（可将库升至最新迁移 `057_bosshunter_job_source.sql` 并初始化 LangGraph `checkpoint` schema）：
 
 ```powershell
 $py = ".\.venv\Scripts\python.exe"
@@ -270,11 +271,10 @@ pnpm --dir apps/web build
 
 | 版本 / Tag | 核心里程碑 |
 | --- | --- |
-| **`v0.7.0`**（当前 `main`） | **多阶段面试主线 + E2（RAG & Wiki）评测与主链加固**：新增一面 → 二面 → 三面 → 综合复盘（迁移 `055`–`056`）、服务端跨面主问去重、二面深度场景能力路由、高信号跨轮交接（≤3 条）、8 节点 Wiki 复用漏斗、S01–S12 安全竞态回归、冻结题面修复载荷与 32 KiB 确定性上下文裁剪（32 文件 pytest **217 passed / 0 failed**）。默认检索策略保持 `R2`，外部业务画像保持可关闭实验开关。 |
+| **`v0.8.0`**（当前 `main`） | **BossHunter 本机环回连接器 + 面栈出题形式画像（Beta）合入正式主线**：新增默认关闭的 `bosshunter-local` 只读环回连接器（迁移 `057`、严格 `127.0.0.1`/`localhost` SSRF 护栏、零外部源码拷贝、岗位快照自动去重并打通多阶段面试）；正式合入面栈出题形式画像并在设置页提供「面经出题形式参考（Beta）」三档开关（`off / shadow / on`，默认 `off`）。全量 38 文件 pytest **257 passed / 0 failed**。 |
+| **`v0.7.0`** | **多阶段面试主线 + E2（RAG & Wiki）评测与主链加固**：新增一面 → 二面 → 三面 → 综合复盘（迁移 `055`–`056`）、服务端跨面主问去重、二面深度场景能力路由、高信号跨轮交接（≤3 条）、8 节点 Wiki 复用漏斗、S01–S12 安全竞态回归、冻结题面修复载荷与 32 KiB 确定性上下文裁剪（32 文件 pytest **217 passed / 0 failed**）。默认检索策略保持 `R2`，外部业务画像保持可关闭实验开关。 |
 | **`v0.6.1`** | 桌面预览升级：公开面经来源追溯（迁移 `054`）、LangGraph Checkpointer、单 Worker 16 场短突发空闲退避优化（P95 `23.3 s → 11.56 s`）与 Editorial Pine H5 三端前端改版。 |
 | **`v0.6.0`** | 初始公开桌面预览版：单场模拟面试、材料整理与零编造简历草稿、岗位研究、题库与强预算账本基础能力。 |
-
-> 其他专题分支：`mianstack-style-v1`（面栈出题形式画像实验分支，默认 `style_profile_mode=off`）、`multistage-v2`（多阶段里程碑快照）。
 
 ---
 

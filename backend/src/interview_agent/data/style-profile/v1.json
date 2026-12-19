@@ -1,0 +1,6 @@
+{
+  "schema": "mianstack-style-profile-v1",
+  "version": "pilot-disabled",
+  "note": "No complete annotated session exists yet, so the profile is disabled. The aggregation script (interview_agent.evaluation.mianstack_profile) regenerates this file from reviewed JSONL; shadow mode only records suggestions.",
+  "groups": {}
+}

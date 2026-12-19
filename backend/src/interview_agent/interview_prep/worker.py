@@ -28,7 +28,8 @@ from .repository import PreparationNotConfirmed, PreparationRepository
 STALE_CODES = {'version_conflict', 'draft_stale', 'context_changed', 'wiki_source_withdrawn', 'experience_source_changed'}
 
 
-def worker_for(repo, queue, *, pool, saver_factory, tracer=None, planner_factory=None):
+def worker_for(repo, queue, *, pool, saver_factory, tracer=None, planner_factory=None,
+               style_mode='off'):
     tracer = tracer if tracer is not None else observability.current()
 
     async def prepare(claim, lost):
@@ -39,7 +40,8 @@ def worker_for(repo, queue, *, pool, saver_factory, tracer=None, planner_factory
         planner = planner_factory(claim) if planner_factory is not None else None
         try:
             async with saver_factory() as saver:
-                compiled = build(pool, repo, claim, tracer, planner).compile(checkpointer=saver)
+                compiled = build(pool, repo, claim, tracer, planner,
+                                style_mode=style_mode).compile(checkpointer=saver)
                 snapshot = await compiled.aget_state(config)
                 row = await repo.context(claim)
                 parked = bool(snapshot.next) and any(task.interrupts for task in snapshot.tasks)
@@ -138,8 +140,12 @@ async def run(args):
                 return LivePlanner(pool, repo, claim, policy, args.authorization, args.credentials,
                                    reference_lookup=lookup, experience_lookup=experiences,
                                    mcp_frozen_evidence=getattr(args, 'mcp_frozen_evidence', False))
+        from interview_agent.desktop.agent_policy import runtime_style_mode
+        # The settings-page choice is read from the same local policy file; old
+        # sessions keep their frozen style block either way.
         worker = worker_for(repo, queue, pool=pool, saver_factory=lambda: checkpointer.saver(settings.database),
-                            planner_factory=planner_factory)
+                            planner_factory=planner_factory,
+                            style_mode=runtime_style_mode() or getattr(settings, 'style_profile_mode', 'off'))
         while True:
             await OutboxDispatcher(repo, queue).dispatch()
             await worker.once()

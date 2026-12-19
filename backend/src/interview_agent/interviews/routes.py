@@ -8,8 +8,15 @@ from interview_agent.api.dependencies import errors
 
 
 def mount(router):
-    def repo(request):return InterviewRepository(request.app.state.pool,
-                                                projector=getattr(request.app.state,'memory',None))
+    def repo(request):
+        settings = getattr(request.app.state, 'settings', None)
+        from interview_agent.desktop.agent_policy import runtime_style_mode
+        # A saved choice on the settings page wins; otherwise the explicit config value.
+        style_mode = runtime_style_mode(request) or getattr(settings, 'style_profile_mode', 'off')
+        return InterviewRepository(request.app.state.pool,
+                                   projector=getattr(request.app.state, 'memory', None),
+                                   style_mode=style_mode,
+                                   style_profile_path=getattr(settings, 'style_profile_path', None))
     @router.get('/{goal_id}/interviews',response_model=InterviewListView,responses=errors(401,404))
     async def listing(goal_id:UuidString,request:Request,user:PrincipalDep):
         return {'items':await repo(request).listing(user,goal_id)}

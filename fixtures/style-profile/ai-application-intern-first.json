@@ -1,0 +1,58 @@
+{
+  "schema": "mianstack-style-profile-v1",
+  "version": "cdcba1020081",
+  "note": "Synthetic development group (ai-application intern, first round). The holdout group is kept separate in holdout.jsonl and never aggregated here.",
+  "templates": [
+    {
+      "id": "impl-failure-verify",
+      "from_style": "implementation",
+      "next_styles": [
+        "failure_boundary",
+        "verification"
+      ],
+      "requires_answer_cue": "原答提到具体实现或调用链",
+      "applies_when": "主问为实现细节，且原答没有失败边界或验证"
+    },
+    {
+      "id": "compare-constraint-tradeoff",
+      "from_style": "solution_compare",
+      "next_styles": [
+        "failure_boundary",
+        "extension_performance"
+      ],
+      "requires_answer_cue": "原答比较了两个方案",
+      "applies_when": "方案比较后，用约束变化逼出取舍"
+    },
+    {
+      "id": "troubleshoot-evidence",
+      "from_style": "troubleshooting",
+      "next_styles": [
+        "verification"
+      ],
+      "requires_answer_cue": "原答给出排查步骤或日志证据",
+      "applies_when": "排查类回答需要落到可核对的验证"
+    }
+  ],
+  "groups": {
+    "ai-application||intern": {
+      "enabled": true,
+      "hints": [
+        {
+          "style": "basics",
+          "applies_when": "常见问法：basics",
+          "version": "cdcba1020081"
+        },
+        {
+          "style": "extension_performance",
+          "applies_when": "常见问法：extension_performance",
+          "version": "cdcba1020081"
+        },
+        {
+          "style": "failure_boundary",
+          "applies_when": "常见问法：failure_boundary",
+          "version": "cdcba1020081"
+        }
+      ]
+    }
+  }
+}

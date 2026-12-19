@@ -29,7 +29,7 @@ class ResearchRepository:
             VALUES(%s,%s,%s,%s,%s,'agent',%s) ON CONFLICT(parent_step_id) DO NOTHING''',
             (goal['id'],goal['version'],'parent-'+str(step['id']),digest(payload),Jsonb(payload),step['id']))
 
-    async def enqueue(self,principal,identity,key,value):
+    async def enqueue(self,principal,identity,key,value,bosshunter_base_url=None):
         hashed=digest(value.model_dump(mode='json'))
         async with self.pool.connection() as conn,conn.transaction():
             await require_session(conn,principal)
@@ -46,6 +46,11 @@ class ResearchRepository:
             active=await (await conn.execute("SELECT id FROM app.career_research_runs WHERE goal_id=%s AND goal_version=%s AND status IN ('PENDING','RUNNING','WAITING_CREDENTIALS')",(identity,goal['version']))).fetchone()
             if active: raise ApiError('research_in_progress',409)
             payload={'request':value.model_dump(mode='json'),'conditions':goal['conditions'],'jd_text':goal['jd_text']}
+            if value.kind=='bosshunter':
+                # The endpoint is resolved by the server from the connector settings, never
+                # taken from the request body; revalidate before it is frozen into the run.
+                from interview_agent.connectors.bosshunter_settings import validate_base_url
+                payload['bosshunter_base_url']=validate_base_url(bosshunter_base_url)
             row=await (await conn.execute('''INSERT INTO app.career_research_runs(goal_id,goal_version,request_id,request_hash,input_payload)
                 VALUES(%s,%s,%s,%s,%s) RETURNING id''',(identity,goal['version'],key,hashed,Jsonb(payload)))).fetchone()
             return str(row['id']),True

@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Request, Response
 from interview_agent.api.dependencies import IdempotencyKeyDep, PrincipalDep, errors
 from interview_agent.contracts.practice import UuidString
+from interview_agent.storage.errors import ApiError
 from interview_agent.contracts.resources import DeleteTarget
 from .contracts import GoalInput,GoalReply,ManualJobInput,ManualJobRevision,BindingInput,SelectJob
 from .research_repository import ResearchRepository
@@ -121,7 +122,16 @@ def routes():
     @router.post('/{goal_id}/research')
     async def research(goal_id:UuidString,value:ResearchInput,request:Request,response:Response,user:PrincipalDep,key:IdempotencyKeyDep):
         repo=ResearchRepository(request.app.state.pool)
-        identity,created=await repo.enqueue(user,goal_id,key,value)
+        bosshunter_base_url=None
+        if value.kind=='bosshunter':
+            from interview_agent.connectors import bosshunter,bosshunter_settings
+            from interview_agent.desktop.agent_policy import _path,_read
+            path=_path(request)
+            policy=_read(path)
+            if (policy.get('connectors') or {}).get(bosshunter.CONNECTOR_ID) is not True:
+                raise ApiError('connector_disabled',409)
+            bosshunter_base_url=bosshunter_settings.load(bosshunter_settings.settings_path(path))
+        identity,created=await repo.enqueue(user,goal_id,key,value,bosshunter_base_url=bosshunter_base_url)
         response.status_code=202 if created else 200
         return {'run_id':identity,**await repo.listing(user,goal_id),'sources':CAPABILITIES}
     @router.post('/{goal_id}/selection')

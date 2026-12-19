@@ -38,6 +38,10 @@ class Settings(Contract):
     # Multi-stage entry. Off keeps the single-session entry and every stored result readable;
     # it only closes the new process endpoints (documented rollback).
     multistage_enabled: bool = True
+    # Mianstack style profile: off (default) or shadow (record suggestions only).
+    style_profile_mode: Literal['off', 'shadow', 'on'] = 'off'
+    # Optional explicit profile file; the shipped package profile is used when unset.
+    style_profile_path: str | None = None
 
     @classmethod
     def load(cls, path: Path | str):

@@ -7,7 +7,7 @@ import type {ResearchProgress} from './workbenchCopy.ts';
 
 interface Check{field:string;status:string;hard:boolean;source_path:string;source_quote:string|null;user_ref:{goal_version:number;field:string;value:unknown};note:string}
 interface Match{snapshot_id:string;outcome:string;checks:Check[];agent_reviewed:boolean}
-interface RequestInfo{kind:string;keyword:string;source_id:string;job_id:string;
+interface RequestInfo{kind:string;keyword:string;source_id:string;job_id:string;limit?:number;
  // Present only on a self-added job: what the user typed, nothing fetched.
  company?:string;title?:string;cities?:string[];url?:string}
 interface Run{id:string;goal_version:number;status:string;revision:number;stale:boolean;created_at:string;error_code:string|null;mode:'manual'|'agent';agent_origin:string|null;model_requests:number;source_requests:number;request:RequestInfo;result:{origin:string;readable:number;included:number;coverage:string;failures:{job_id?:string;status:string}[];search:{total:number|null;observed_at:string}|null;matches?:Match[];agent?:{action:string;question:string;read_job_ids:string[];tool_log:{tool:string;status:string}[];query_observations?:{keyword:string;status:string;job_ids:string[]}[]}|null;executed_request?:RequestInfo|null}|null}
@@ -21,7 +21,8 @@ const status:Record<string,string>={PENDING:'等待读取',RUNNING:'正在读取
 const cityLabels:Record<string,string>={match:'符合已确认城市',conflict:'与已确认城市冲突',unknown:'城市待核验',not_requested:'未设置城市条件'};
 const originLabels:Record<string,string>={source_live:'真实来源读取',offline_fixture:'合成来源演示',user_provided:'用户提供，未官网核验'};
 // Source failures carry internal codes; say what happened without leaking them.
-const failureLabels:Record<string,string>={rate_limited:'来源限流，请稍后再试',http_error:'来源返回错误',timeout:'来源响应超时',parse_error:'来源页面结构无法解析',blocked:'来源拒绝访问',unknown:'来源读取失败'};
+const failureLabels:Record<string,string>={rate_limited:'来源限流，请稍后再试',http_error:'来源返回错误',timeout:'来源响应超时',parse_error:'来源页面结构无法解析',blocked:'来源拒绝访问',unknown:'来源读取失败',
+ bosshunter_unreachable:'本机 BossHunter 不可达',bosshunter_timeout:'本机 BossHunter 响应超时',bosshunter_invalid_payload:'本机 BossHunter 返回格式不符',bosshunter_response_too_large:'本机 BossHunter 响应过大',bosshunter_redirect_refused:'本机 BossHunter 发生重定向（已拒绝）',bosshunter_endpoint_missing:'未配置本机地址'};
 function claimValue(field:string,value:unknown){
  if(value==null)return '未声明';
  // Some goal fields arrive as a JSON string of an array ("[\"上海市\"]"); show the
@@ -49,6 +50,8 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
 }){
  const storageKey=`py-career:${userId}:research:${goalId}:${version}`;
  const [view,setView]=useState<View|null>(null),[keyword,setKeyword]=useState(direction),[source,setSource]=useState('tme-campus'),[jobId,setJobId]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ // The loopback connector stays off until the user enables it in Settings -> Connectors.
+ const [bossEnabled,setBossEnabled]=useState(false),[bossKeyword,setBossKeyword]=useState(''),[bossLimit,setBossLimit]=useState(5);
  const [ack,setAck]=useState<Record<string,boolean>>({});
  const [expandedJobs,setExpandedJobs]=useState<Record<string,boolean>>({});
  const isJobExpanded=(snapshotId:string,index:number,isSelected:boolean)=>{
@@ -71,7 +74,7 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
  const pending=useRef<{key:string;body:Record<string,unknown>}|null>(null);
  function failure(e:unknown){
   if(e instanceof ApiError&&e.status===401)onAuthLost();
-  else if(e instanceof ApiError&&e.status===400)setError('查询参数不适用。小米当前只支持数字岗位ID详情；腾讯音乐支持关键词首屏查询。');
+  else if(e instanceof ApiError&&e.status===400)setError('查询参数不适用。小米当前只支持数字岗位ID详情；腾讯音乐支持关键词首屏查询；本机 BossHunter 只接受环回地址与 1–10 条。');
   else if(e instanceof ApiError&&e.status===409)setError('目标已更新、条件冲突、缺少确认或已有任务在进行，请核对后重试。');
   else setError(describeError(e));
  }
@@ -83,6 +86,11 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
   if(value.goal_status!==goalStatus)onGoalRefresh();
  }
  async function refresh(){const n=++sequence.current;try{const result=await api<View>(`/api/career-goals/${goalId}/jobs`);if(alive.current&&n===sequence.current)accept(result);}catch(e){if(alive.current)failure(e);}}
+ useEffect(()=>{let current=true;
+  void api<{connectors:{id:string;enabled:boolean}[]}>('/api/runtime/connectors')
+   .then(value=>{if(current)setBossEnabled(value.connectors.some(item=>item.id==='bosshunter-local'&&item.enabled));})
+   .catch(()=>{if(current)setBossEnabled(false);});
+  return()=>{current=false;};},[goalId]);
  useEffect(()=>{
   alive.current=true;
   try{const saved=JSON.parse(sessionStorage.getItem(storageKey)??'null');if(saved?.key&&saved?.body){pending.current=saved;setKeyword(saved.body.keyword??direction);setSource(saved.body.source_id??'tme-campus');setJobId(saved.body.job_id??'');}}
@@ -92,9 +100,13 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
  useEffect(()=>{void refresh();},[goalStatus]);
  const active=view?.runs.some(r=>!r.stale&&['PENDING','RUNNING'].includes(r.status))??false;
  useEffect(()=>{if(!active)return;const timer=setInterval(()=>void refresh(),1000);return()=>clearInterval(timer);},[active]);
- async function submit(kind:'search'|'detail'|'import_jd',suggestedKeyword?:string){
+ async function submit(kind:'search'|'detail'|'import_jd'|'bosshunter',suggestedKeyword?:string){
   if(lock.current)return;lock.current=true;setBusy(true);setError('');
-  const body={expected_version:version,kind,source_id:kind==='import_jd'||suggestedKeyword?'tme-campus':source,keyword:kind==='search'?(suggestedKeyword??keyword):'',job_id:kind==='detail'?jobId:''};
+  const body={expected_version:version,kind,
+   source_id:kind==='bosshunter'?'bosshunter-local':kind==='import_jd'||suggestedKeyword?'tme-campus':source,
+   keyword:kind==='search'?(suggestedKeyword??keyword):kind==='bosshunter'?bossKeyword.trim():'',
+   job_id:kind==='detail'?jobId:'',
+   ...(kind==='bosshunter'?{limit:bossLimit}:{})};
   if(!pending.current||JSON.stringify(pending.current.body)!==JSON.stringify(body))pending.current={key:crypto.randomUUID(),body};
   sessionStorage.setItem(storageKey,JSON.stringify(pending.current));
   const n=++sequence.current;
@@ -224,6 +236,8 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
     </div>
    </header>
    <PositionBriefCard brief={brief}/>
+   {briefItem?.source_id==='bosshunter-local'&&<p className="fine-print" data-testid="bosshunter-brief-note">
+    来源：本机 BossHunter（只读导入，在招状态以原平台为准）。</p>}
    {view?.selected&&applicationIntent&&onOpenApplications&&<div className="notice d-position-next" role="status"
     data-testid="position-to-application">
     <strong>岗位已选定</strong>
@@ -254,6 +268,23 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
       <button type="button" className="secondary" disabled={disabled||source!=='tme-campus'||!keyword.trim()} onClick={()=>void submit('search')}>查询岗位</button>
      </div>
      {view?.sources.find(x=>x.source_id===source)?.coverage&&<p className="fine-print">{view?.sources.find(x=>x.source_id===source)?.coverage}</p>}
+    </div>
+
+    <div className="d-sub-box" data-testid="bosshunter-import">
+     <div className="d-card-head"><h3>从本机 BossHunter 拉取</h3><span className="tag">只读 · 本机环回</span></div>
+     {!bossEnabled
+      ?<p className="fine-print">本机 BossHunter 连接器未启用。需要时到「设置 → 连接器」开启，并先在本机运行 <code>bosshunter web</code>。</p>
+      :<div className="d-research-row-fields">
+        <label>关键词<input aria-label="BossHunter 关键词" maxLength={80} value={bossKeyword}
+         onChange={e=>setBossKeyword(e.target.value)}/></label>
+        <label>条数<select aria-label="BossHunter 条数" value={bossLimit}
+         onChange={e=>setBossLimit(Number(e.target.value))}>
+         {Array.from({length:10},(_,index)=>index+1).map(value=><option key={value} value={value}>{value}</option>)}
+        </select></label>
+        <button type="button" className="secondary" disabled={disabled}
+         onClick={()=>void submit('bosshunter')}>拉取岗位</button>
+       </div>}
+     <p className="fine-print">来源：本机 BossHunter（只读导入，在招状态以原平台为准）；不会发招呼、投递或修改其配置。</p>
     </div>
 
     <div className="d-sub-box">
@@ -302,7 +333,7 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
      <span className={`tag ${currentRun.status==='SUCCEEDED'?'done':currentRun.status==='FAILED'?'bad':'warn'}`}>{status[currentRun.status]??currentRun.status}</span>
      <span>{currentRun.result?originLabels[currentRun.result.origin]:'请求已保存，等待后台处理'} · 目标版本 {currentRun.goal_version}</span>
      {currentRun.result&&<span>· 读取 {currentRun.result.readable} 条，保留 {currentRun.result.included} 条</span>}
-     {executed&&<span>· {executed.kind==='search'?`关键词：${executed.keyword}`:executed.kind==='detail'?`岗位 ID：${executed.job_id}`:executed.kind==='manual'?`自建：${currentRun?.request?.company??''}`:'已保存 JD'}</span>}
+     {executed&&<span>· {executed.kind==='search'?`关键词：${executed.keyword}`:executed.kind==='detail'?`岗位 ID：${executed.job_id}`:executed.kind==='manual'?`自建：${currentRun?.request?.company??''}`:executed.kind==='bosshunter'?`本机 BossHunter：${executed.keyword||'全部'}（${executed.limit??''} 条）`:'已保存 JD'}</span>}
     </div>
     {currentRun.mode==='agent'&&<p className="fine-print">岗位研究 Agent · {currentRun.agent_origin==='real_model'?'真实模型':currentRun.agent_origin==='scripted_protocol'?'脚本Agent演示':'等待执行'} · 工具读取 {currentRun.source_requests} 次</p>}
     {currentRun.result?.agent?.question&&<p className="notice">研究需要补充：{currentRun.result.agent.question} 请在上方补充目标；等待时不会继续调用模型。</p>}

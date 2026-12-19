@@ -97,7 +97,9 @@ try {
   const beforeReload = await (await page.request.get(reloadPath)).json();
   const lastQuestion = beforeReload.events.filter((event: {kind: string}) => event.kind === 'question').at(-1);
   await page.reload();
-  await expect(page.getByTestId('interview-question')).toBeVisible({timeout: 30_000});
+  // After a reload the session may also have ended: either state is legal.
+  await expect(page.getByTestId('interview-question')
+    .or(page.getByTestId('interview-review'))).toBeVisible({timeout: 30_000});
   await expect.poll(async () => {
     const value = await (await page.request.get(reloadPath)).json();
     // History only grows: the earlier question must still be there in the same session.
@@ -105,7 +107,11 @@ try {
       && value.events.some((event: {kind: string; id: string}) =>
         event.kind === 'question' && event.id === lastQuestion?.id);
   }, {timeout: 30_000}).toBe(true);
-  await page.getByTestId('interview-stop').click();
+  // The reload may land after the server already ended the session: stop only if active.
+  const afterReload = await (await page.request.get(reloadPath)).json();
+  if (afterReload.status === 'WAITING_FOR_USER') {
+    await page.getByTestId('interview-stop').click();
+  }
   await expect(page.getByTestId('interview-review')).toBeVisible({timeout: 30_000});
   // Retest keeps the old attempt readable; skip removes a not-started stage from the path.
   await page.goto(`${base}/?shell=desktop&goal=${goal.id}`);

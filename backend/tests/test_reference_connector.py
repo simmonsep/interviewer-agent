@@ -106,14 +106,16 @@ def test_the_connector_is_off_until_enabled_and_gates_the_request(pg_settings, p
         assert enabled.status_code == 200 and enabled.json()['connectors'][0]['enabled'] is True
         assert json.loads(policy_file.read_text(encoding='utf-8'))['connectors'] == {'reference-check': True}
         both = client.put('/api/runtime/connectors/preparation-reference', json={'enabled': True}).json()
-        assert [item['enabled'] for item in both['connectors']] == [True, True, False]
+        values = [item['enabled'] for item in both['connectors']]
+        assert values[:3] == [True, True, False] and values[3] is False
         experiences = client.put('/api/runtime/connectors/preparation-interview-experiences',
                                  json={'enabled': True})
         assert experiences.status_code == 200
 
         # Changing the autonomy mode must not drop the connector choice.
         client.put('/api/runtime/agent-policy', json={'mode': 'approve'})
-        assert [item['enabled'] for item in client.get('/api/runtime/connectors').json()['connectors']] == [True, True, True]
+        values = [item['enabled'] for item in client.get('/api/runtime/connectors').json()['connectors']]
+        assert values[:3] == [True, True, True] and values[3] is False
 
         refused = client.post('/api/runtime/connectors/reference-check',
                               json={'url': 'https://example.com/docs'})

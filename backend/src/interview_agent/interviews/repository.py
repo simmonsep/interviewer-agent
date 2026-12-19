@@ -61,11 +61,14 @@ def _bank_declaration(run):
 
 
 class InterviewRepository:
-    def __init__(self,pool,tracer=None,projector=None):
+    def __init__(self,pool,tracer=None,projector=None,style_mode='off',style_profile_path=None):
         self.pool=pool;self.tracer=tracer if tracer is not None else observability.current()
         # Optional, best-effort Store projection of finished sessions (S02). Off unless the
         # running Worker constructs a projector, so tests and one-off scripts stay SQL-only.
         self.projector=projector
+        # Mianstack style profile: 'off' (default, old behaviour) or 'shadow' (record only).
+        self.style_mode=style_mode
+        self.style_profile_path=style_profile_path
 
     async def _memory_state(self,conn,gid):
         await conn.execute('INSERT INTO app.career_interview_memory_state(goal_id) VALUES(%s) ON CONFLICT DO NOTHING',(gid,))
@@ -445,8 +448,45 @@ class InterviewRepository:
         prior_questions = (await self._prior_questions(conn, gid, stage)
                            if stage and stage.get('history_policy') == 'continuous'
                            and (stage.get('policy') or {}).get('carry_prior', True) else [])
+        style_block=None
+        if self.style_mode!='off':
+            # Shadow only: the block records what the profile suggests and why it did or
+            # did not apply. It never feeds the question order.
+            from .style_profile import (carrier_for, compact_hints, load_profile, reason_for,
+                                        select_group, shadow_ranking)
+            profile=load_profile(self.style_profile_path)
+            round_key={'tech-1':'first','tech-2':'second','tech-3':'third','hr':'hr'}.get(
+                (stage or {}).get('stage_key',''),'')
+            group_key,group=select_group(profile,role=value.role,round_key=round_key,recruitment='intern')
+            gate={'policy':{'max_questions':max_questions},'question_history':[],
+                  'target':target,
+                  'jd_coverage':jd_coverage or [],'facts':facts,'draft_id':draft_id,
+                  'experience_selection':experience_selection}
+            reason=reason_for(self.style_mode,group=(group_key if group else None),scope=gate)
+            carrier=carrier_for(gate)
+            hints=compact_hints(group) if group and not reason else []
+            if hints and carrier=='jd_scenario':
+                # No resume: carry the question with a JD technical scenario, matched
+                # to the JD text - never a project-experience premise.
+                from .style_profile import matching_styles
+                jd_text=(target.get('requirements') or target.get('text')
+                         or target.get('direction') or '')
+                matched=matching_styles(jd_text,hints)
+                hints=[hint for hint in hints if hint['style'] in matched] or hints[:1]
+            style_block={'mode':self.style_mode,'version':(profile or {}).get('version'),
+                         'group':group_key if hints else None,'hints':hints,
+                         'carrier':carrier if not reason else None,
+                         'fallback':reason or None,
+                         'templates':((profile or {}).get('templates') or [])[:5]}
+            if hints:
+                from .candidates import opening_candidate_ids
+                opening_scope={**gate,'pack':selected_pack,'stage':stage,
+                               'prior_questions':prior_questions,'prior_observations':prior}
+                style_block['shadow_order']=shadow_ranking(
+                    opening_scope,opening_candidate_ids(opening_scope)[:6])
         payload={'policy':{'role':value.role,'mode':value.mode,'version':'ja05-policy-v1','max_questions':max_questions,'duration_seconds':duration_seconds},
                  'target':target,'facts':facts,'draft_id':draft_id,'application':application,'pack':selected_pack,
+                 **({'style_profile':style_block} if style_block else {}),
                  **({'stage':stage} if stage else {}),
                  **({'prior_questions':prior_questions} if prior_questions else {}),
                  **({'focus':focus} if focus else {}),
@@ -1053,6 +1093,15 @@ class InterviewRepository:
             rows=await self._owned(conn,claim)
             if not rows:return False
             root,s,r=rows;scope=r['input_payload'];d=validate_decision(scope,r['candidate'])
+            style=scope.get('style_profile') or {}
+            if style.get('mode')=='shadow':
+                # Shadow only: what the profile would suggest for this answer, and why.
+                from .style_profile import shadow_followup
+                suggestion=shadow_followup({**scope,'style_profile_mode':'shadow'},style.get('templates') or [])
+                self.tracer.record('style_profile.shadow_followup',stage='interview',
+                                   outcome='hit' if suggestion else 'no_template',
+                                   reason_code=style.get('fallback'),
+                                   template=(suggestion or {}).get('template'))
             question = question_payload(scope, d) if d.action != 'finish' else None
             reference = (question or {}).get('experience_reference') or {}
             if reference.get('frozen_excerpt_sha256'):

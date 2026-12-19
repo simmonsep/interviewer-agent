@@ -196,6 +196,18 @@ def compile_interview_context(scope, budget_bytes=None):
                                     if key != 'adaptive_followup'}
     view['context_version'] = CONTEXT_VERSION
     view['mode'] = mode_of(scope)
+    style = scope.get('style_profile') or {}
+    if style.get('mode') in ('shadow', 'on'):
+        # At most three compact hints (style, applicability, version) - no source text.
+        view['style_profile'] = {'version': style.get('version'),
+                                 'hints': (style.get('hints') or [])[:3]}
+        if style.get('mode') == 'on':
+            # `on` also injects one matching original template as a prompt hint.
+            from .style_profile import shadow_followup
+            suggestion = shadow_followup({**scope, 'style_profile_mode': 'on'},
+                                          style.get('templates') or [])
+            if suggestion:
+                view['style_profile']['followup_template'] = suggestion['template']
 
     view['prior_written_results'] = [
         {key: item[key] for key in ('id', 'session_id', 'source_id', 'goal_version', 'topic_id', 'outcome',

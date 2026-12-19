@@ -7,7 +7,8 @@ from interview_agent.contracts.common import Contract
 from interview_agent.storage.errors import ApiError
 
 from ..desktop.agent_policy import _path, _read, _write
-from . import experience_settings, interview_experiences, public_reference, reference_check
+from . import (bosshunter, bosshunter_settings, experience_settings, interview_experiences,
+               public_reference, reference_check)
 
 CONNECTOR_INFO = {
     'reference-check': {
@@ -27,6 +28,14 @@ CONNECTOR_INFO = {
         'description': '完整模拟有考点缺口时，先查面栈匿名公开目录并读一篇游客题块；没有合格题再按需使用已配置的搜索服务。面栈不需要账号或 Key。',
         'data_scope': '只发送受支持的岗位类别、招聘类型和技术关键词。面栈与公开帖子只接收公开地址与标准 HTTP 头；不发送 JD 全文、简历、回答或凭据。',
         'domains': [interview_experiences.POST_HOST, interview_experiences.MIANSTACK_HOST],
+    },
+    bosshunter.CONNECTOR_ID: {
+        'label': '本机 BossHunter 岗位源',
+        'description': '仅对接用户本机独立运行的 BossHunter 环回只读接口，不包含其源码；'
+                       '使用需遵守其 PolyForm 非商业许可。本产品只做只读拉取，不发招呼、不投递、不改配置。',
+        'data_scope': '只向 127.0.0.1 / localhost 的本机地址发送关键词与条数；'
+                      '不外发简历、回答、Cookie 或任何 API Key。',
+        'domains': ['127.0.0.1', 'localhost'],
     },
 }
 
@@ -57,6 +66,9 @@ def routes():
         service = experience_settings.selected_service(settings_path)
         if service:
             search['domains'] = [urlsplit(service.endpoint).hostname, *search['domains']]
+        boss = next(item for item in connectors if item['id'] == bosshunter.CONNECTOR_ID)
+        boss['base_url_settings'] = bosshunter_settings.view(
+            bosshunter_settings.settings_path(path))
         return {'connectors': connectors, 'storage': path.name}
 
     @router.get('', responses=errors(401))
@@ -80,6 +92,21 @@ def routes():
         path = _path(request)
         experience_settings.save(experience_settings.settings_path(path), value)
         return view(request, _read(path))
+
+    @router.put('/bosshunter/settings', responses=errors(400, 401))
+    async def configure_bosshunter(value: bosshunter_settings.BossHunterSettingsInput,
+                                   request: Request, user: PrincipalDep):
+        path = _path(request)
+        bosshunter_settings.save(bosshunter_settings.settings_path(path), value)
+        return view(request, _read(path))
+
+    @router.post('/bosshunter/check', responses=errors(400, 401, 409))
+    async def check_bosshunter(request: Request, user: PrincipalDep):
+        policy = _read(_path(request))
+        if not enabled(policy, bosshunter.CONNECTOR_ID):
+            raise ApiError('connector_disabled', 409)
+        base_url = bosshunter_settings.load(bosshunter_settings.settings_path(_path(request)))
+        return await bosshunter.check_health(base_url)
 
     @router.post('/reference-check', responses=errors(400, 401, 409))
     async def run_check(value: CheckInput, request: Request, user: PrincipalDep):

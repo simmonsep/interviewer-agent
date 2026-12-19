@@ -57,7 +57,7 @@ def test_left_right_is_seeded_and_the_mapping_stays_private(tmp_path):
     sheet, mapping = pair_sheet(first, {'arm-A': 'A', 'arm-B': 'B'})
     public, private = dump(sheet, mapping, tmp_path)
     text = public.read_text(encoding='utf-8')
-    assert 'arm-A' in text  # the case ids are visible ...
+    assert 'arm-A' not in text and 'arm-B' not in text  # the sheet never names the arms
     assert json.loads(private.read_text(encoding='utf-8'))['truth'] == {'arm-A': 'A', 'arm-B': 'B'}
     with pytest.raises(ValueError):
         split_left_right(['only-one'], seed=1)

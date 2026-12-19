@@ -54,7 +54,8 @@ def worker_for(repo,queue,*,inner_factory=None,origin='source_live',provider='di
                 finally:
                     if model is not None and hasattr(model,'aclose'):await model.aclose()
                 return
-            task=asyncio.create_task(collect(ResearchInput.model_validate(context['request']),context['jd_text'],client,origin=origin))
+            task=asyncio.create_task(collect(ResearchInput.model_validate(context['request']),context['jd_text'],client,origin=origin,
+                                            bosshunter_base_url=context.get('bosshunter_base_url')))
             stop=asyncio.create_task(lost.wait())
             try:
                 done,_=await asyncio.wait({task,stop},return_when=asyncio.FIRST_COMPLETED)

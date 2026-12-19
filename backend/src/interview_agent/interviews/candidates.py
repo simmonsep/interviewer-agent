@@ -173,6 +173,10 @@ def ranked_candidates(scope, *, preferred_only=False):
         # A depth round prefers a concrete scenario with a JD link over a generic
         # definition; the rest keeps its order (bounded fallback when none qualifies).
         result.sort(key=lambda item: 0 if scenario_qualified(scope, item['id']) else 1)
+    if scope.get('style_profile_mode') == 'on':
+        # Style profile on: a small deterministic weight inside one priority group only.
+        from .style_profile import apply_style_weight
+        result = apply_style_weight(scope, result)
     return result
 
 
