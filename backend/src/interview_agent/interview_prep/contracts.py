@@ -20,7 +20,7 @@ class CreatePreparation(Contract):
     expected_version: PositiveInt
     # F07Z-166: the workbench no longer hard-codes a role; omitting it lets the server
     # resolve one deterministically from the goal's direction/selected job.
-    role: Literal['java-backend', 'ai-application'] | None = None
+    role: Literal['java-backend', 'ai-application', 'general'] | None = None
     mode: Literal['interview', 'coaching'] = 'interview'
     # F07Z-167: 'full' is the 45-minute, 10-12 round simulation; the server owns its numbers.
     # Omitting it (old clients) or 'quick' keeps the caller's own max_questions/duration.

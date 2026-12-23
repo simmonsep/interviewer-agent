@@ -1,0 +1,39 @@
+# Local development infrastructure only: PostgreSQL + Redis.
+# The API, web and workers are started separately by scripts/dev-up.py.
+# Credentials here are local development defaults and can be overridden by environment
+# variables; nothing in this file is a production secret.
+name: interview-workbench-dev
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-py_interview_owner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-password}
+      POSTGRES_DB: ${POSTGRES_DB:-py_interview}
+    ports:
+      - "${POSTGRES_PORT:-25433}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-py_interview_owner} -d ${POSTGRES_DB:-py_interview}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-local-dev-password}"]
+    ports:
+      - "${REDIS_PORT:-26380}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a '${REDIS_PASSWORD:-local-dev-password}' ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres-data:
+  redis-data:

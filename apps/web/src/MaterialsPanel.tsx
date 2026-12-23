@@ -54,12 +54,12 @@ const materialErrorText:Record<string,string>={
  material_pdf_content_limit:'PDF 内容过多，请拆分后再导入。',
  material_file_text_unreadable:'读到了文件，但提取不出文字（可能是扫描件、特殊字体或受保护内容）。',
  material_file_text_limit:'提取的文字超过 20000 字上限，请删减后再导入。',
- material_file_no_text:'这个文件里没有读到文字；扫描版 PDF 需要先做 OCR。',
+ material_file_no_text:'这个文件里没有读到文字：若是图片/扫描型 PDF，请导出文字版 PDF，或改传 DOCX / Markdown(.md) / 纯文本(.txt)，也可以直接把正文粘贴到下方文本框。',
  material_docx_unsupported_content:'DOCX 含暂不支持的内容（图片、文本框、宏等），请另存为纯文字后再导入。',
  material_docx_archive_limit:'DOCX 压缩包异常（文件可能被伪装或损坏）。',
  material_docx_xml_limit:'DOCX 内部结构过大，请精简后再导入。',
  material_docx_paragraph_limit:'DOCX 段落过多，请删减后再导入。',
- unsupported_material_format:'只支持 .pdf 和 .docx。',
+ unsupported_material_format:'支持 .pdf、.docx、.md 和 .txt。',
  material_file_parse_timeout:'文件解析超时，换成文本粘贴或更小的文件再试。',
  material_file_parser_unavailable:'文件解析器暂时不可用，请稍后重试。',
  material_file_preview_limit:'这个目标的文件预览已达 20 份上限，请先导入或清理。',
@@ -219,12 +219,15 @@ export function MaterialsPanel({goalId,version,goalStatus,cancelled,resumeFocus=
   if(!file||!view)return;
   setFileBusy(true);setError('');setNotice('');
   try{
-   const docx=file.name.toLowerCase().endsWith('.docx');
+   const name=file.name.toLowerCase();
+   const contentType=name.endsWith('.docx')
+    ?'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    :name.endsWith('.md')?'text/markdown; charset=utf-8'
+    :name.endsWith('.txt')?'text/plain; charset=utf-8':'application/pdf';
    const value=await api<FilePreview>(
     `/api/career-goals/${goalId}/materials/file-previews?filename=${encodeURIComponent(file.name)}`+
     `&expected_version=${version}&expected_revision=${view.material_revision}`,
-    {method:'POST',body:file,headers:{'Content-Type':docx
-     ?'application/vnd.openxmlformats-officedocument.wordprocessingml.document':'application/pdf',
+    {method:'POST',body:file,headers:{'Content-Type':contentType,
      'Idempotency-Key':crypto.randomUUID()}});
    if(alive.current)setFilePreview(value);
   }catch(e){
@@ -341,11 +344,11 @@ export function MaterialsPanel({goalId,version,goalStatus,cancelled,resumeFocus=
      <p className="d-source-body">{source.text.slice(0,140)}{source.text.length>140?'…':''}</p>
     </div>)}</div>}
    {!cancelled&&<div className="d-file-import">
-    <input ref={fileInput} type="file" accept=".pdf,.docx" hidden aria-label="选择简历文件"
+    <input ref={fileInput} type="file" accept=".pdf,.docx,.md,.txt" hidden aria-label="选择简历文件"
      onChange={event=>void uploadFile(event)}/>
     <button type="button" className="secondary" disabled={busy||fileBusy}
-     onClick={()=>fileInput.current?.click()}>从 PDF / DOCX 导入</button>
-    <span className="fine-print">最多 2 MB；只提取文字，扫描件读不出来。</span>
+     onClick={()=>fileInput.current?.click()}>从 PDF / DOCX / MD / TXT 导入</button>
+    <span className="fine-print">最多 2 MB；只提取文字。图片/扫描型 PDF 读不出来，可改传文字版 PDF、DOCX、Markdown(.md) 或纯文本(.txt)。</span>
    </div>}
    {filePreview&&<div className="d-file-preview" data-testid="file-preview">
     <div className="d-file-preview-head"><strong>{filePreview.filename}</strong>

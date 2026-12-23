@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "note": "Teaching-point concept groups. Every group of a concept must match the text. Extend with INTERVIEW_AGENT_CONCEPTS_PATH (same shape); invalid entries are ignored.",
+  "concepts": {
+    "java": ["\\bjava\\b"],
+    "go": ["\\b(?:(?-i:Go)|golang|goroutines?)\\b"],
+    "rest-api": ["\\brest(?:ful)?\\s+apis?\\b|REST接口"],
+    "python-async": ["\\b(?:coroutines?|asyncio|async(?:hronous)?\\s+Python|Python\\b[^.\\n]{0,75}\\basync(?:hronous)?)\\b|Python协程"],
+    "graph-workflow": ["\\blanggraph\\b", "\\b(?:application frameworks?|langgraph workflows?|agent orchestration)\\b|状态图编排|工作流编排"],
+    "retrieval-evaluation": ["\\b(?:retriev\\w*|rerank\\w*)\\b|检索|召回|重排", "\\b(?:evaluat\\w*|relevan\\w*|ndcg|precision@\\d+|recall@\\d+)\\b|评估|评测|相关性|召回率"],
+    "graph-memory": ["\\blanggraph\\b", "\\b(?:memory|checkpoints?|checkpointing|checkpointers?|thread_id|postgresstore|inmemorystore)\\b|会话状态|长期记忆|跨会话记忆|检查点"],
+    "graph-interrupt": ["\\blanggraph\\b", "\\b(?:human approval|human-in-the-loop|interrupts?|resume a paused)\\b|人工审批|人工确认|中断恢复"],
+    "workflow-recovery": ["\\b(?:workflows?|agents?|graphs?|tasks?|jobs?)\\b|工作流|图状态|本轮|任务|流程", "\\b(?:checkpoints?|checkpointing|resume|resuming|crash recovery)\\b|断点续[跑传]|持久化恢复|重启后继续|挂掉之后[^。！？]{0,20}接着"]
+  }
+}

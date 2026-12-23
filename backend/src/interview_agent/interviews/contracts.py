@@ -54,7 +54,7 @@ class CreateInterview(Contract):
     alignment_run_id:UuidString|None=None
     expected_version:PositiveInt
     # F07Z-166: omit to let the server resolve the role from the goal's confirmed context.
-    role:Literal['java-backend','ai-application']|None=None
+    role:Literal['java-backend','ai-application','general']|None=None
     mode:Literal['interview','coaching']='interview'
     # F07Z-167: 'full' freezes the 45-minute, 10-12 round simulation; the server owns the
     # numbers. Omitting it (old clients) or 'quick' keeps the caller's values.

@@ -1,9 +1,9 @@
 /* Find the Chromium family binary for the main-chain browser scripts.
  *
- * Order: PLAYWRIGHT_EXECUTABLE_PATH (validated) -> Windows/Linux installs the scripts
- * already used -> the full Chromium path `chromium.executablePath()` reports for the
- * pinned @playwright/test -> a headless-shell-only install
- * (`playwright install --only-shell chromium`).
+ * Order: PLAYWRIGHT_EXECUTABLE_PATH (validated) -> the full Chromium path
+ * `chromium.executablePath()` reports for the pinned @playwright/test -> a
+ * headless-shell-only install (`playwright install --only-shell chromium`) -> a
+ * Windows/Linux system install, used only when the Playwright registry is unavailable.
  *
  * The shell lives at the revision `chromium.executablePath()` reports, so no registry
  * text is parsed: its parent's parent is `<root>/chromium-<rev>`, and the shell is
@@ -108,28 +108,37 @@ function browserExecutable() {
     }
     return override;
   }
-  const installed = candidates.find(isFile);
-  if (installed) return installed;
   let bundled;
   try {
     bundled = chromium.executablePath();
   } catch {
     bundled = undefined;
   }
-  if (isFile(bundled)) return bundled;
-  const searched = [...candidates, bundled ?? '(bundled Chromium registry unavailable)'];
-  for (const root of roots(bundled)) {
-    for (const layout of layoutCandidates()) {
-      // Revisions come from installed directories; nothing is derived from error text.
-      for (const name of shellRevisions(root)) {
-        const shell = join(root, name, layout.dir, layout.binary);
-        searched.push(shell);
-        if (isFile(shell)) return shell;
+  const searched = [];
+  if (bundled !== undefined) {
+    // The Playwright install is the pinned, reproducible browser: use it first.
+    if (isFile(bundled)) return bundled;
+    searched.push(bundled);
+    for (const root of roots(bundled)) {
+      for (const layout of layoutCandidates()) {
+        // Revisions come from installed directories; nothing is derived from error text.
+        for (const name of shellRevisions(root)) {
+          const shell = join(root, name, layout.dir, layout.binary);
+          searched.push(shell);
+          if (isFile(shell)) return shell;
+        }
+        searched.push(join(root, 'chromium_headless_shell-<rev>', layout.dir, layout.binary));
       }
-      searched.push(join(root, 'chromium_headless_shell-<rev>', layout.dir, layout.binary));
     }
   }
-  throw missing([...new Set(searched)]);
+  // A system browser is a fallback only when no browsers root was pinned explicitly:
+  // an explicit PLAYWRIGHT_BROWSERS_PATH must never silently resolve to the OS install,
+  // while an ordinary dev machine without Playwright browsers keeps working.
+  if (bundled === undefined || !process.env[browsersPathVariable]?.trim()) {
+    const installed = candidates.find(isFile);
+    if (installed) return installed;
+  }
+  throw missing([...new Set([...searched, ...(bundled === undefined ? candidates : [])])]);
 }
 
 module.exports = {browserPathVariable, browsersPathVariable, browserExecutable};

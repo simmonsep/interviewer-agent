@@ -1181,3 +1181,13 @@
   border-radius:8px;background:var(--d-panel)}
 .desktop-shell .d-review-retest-question{margin:4px 0 6px;font-weight:600;line-height:1.6}
 .desktop-shell .d-review-retest a{font-size:12.5px}
+
+/* Release UX batch: first-run guide, preset row and review export actions. */
+.d-model-presets{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
+.d-stage-review-actions{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+.d-first-run{border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:16px 18px;margin:0 0 14px}
+.d-first-run-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.d-first-run-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;padding:0;margin:10px 0 0;list-style:none}
+.d-first-run-steps li{border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0}
+.d-first-run-steps p{margin:4px 0 6px;font-size:13px;color:var(--text-secondary)}
+@media(max-width:520px){.d-first-run{padding:12px}.d-first-run-steps{grid-template-columns:1fr}}

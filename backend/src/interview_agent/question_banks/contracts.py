@@ -5,7 +5,7 @@ from interview_agent.contracts.common import Contract
 from interview_agent.contracts.practice import UuidString
 from .programming import JavaProgramming
 
-Role=Literal['java-backend','ai-application']
+Role=Literal['java-backend','ai-application','general']
 Slug=Annotated[str,Field(min_length=1,max_length=40,pattern=r'^[a-zA-Z0-9][a-zA-Z0-9_-]*$')]
 QUESTIONS_PER_BANK = 20
 PRIVATE_BANK_LIMIT = 20
@@ -130,6 +130,11 @@ def normalized_document(value):
         if item['kind']!='java_programming':item.pop('programming')
         if item['kind'] not in ('single_choice','multiple_choice'):
             item.pop('options');item.pop('correct_option_ids')
+        # Sparse author tags get deterministic concept/technical additions. The
+        # author's own tags are kept first and the question text is never changed.
+        if len(item.get('tags') or []) < 3:
+            from .ranking import suggested_tags
+            item['tags']=suggested_tags(item.get('title'),item.get('question'),item.get('tags'))
         # F07Z-71: derived points are never written back into the document. Dropping the empty
         # field keeps every existing v1/v2 bank's content_sha256 byte-identical.
         if not item.get('reference_points'):item.pop('reference_points',None)

@@ -60,7 +60,8 @@ class LivePolicy(Contract):
     # The per-run ceiling is derived from the batch count (2 reads + batches + 4);
     # this field bounds it, and the monetary cap bounds spending.
     max_operation_attempts: Annotated[int, Field(ge=1, le=MAX_OPERATION_ATTEMPTS)]
-    timeout_seconds: Literal[45]
+    # Bounded per request; the default 45 keeps DEFAULT_LIVE_POLICY and its digest intact.
+    timeout_seconds: Annotated[int, Field(ge=15, le=300)] = 45
     input_miss_nano_cny_per_token: Literal[2000]
     input_hit_nano_cny_per_token: Literal[40]
     output_nano_cny_per_token: Literal[8000]
@@ -78,11 +79,20 @@ class LivePolicy(Contract):
 
     @field_validator("endpoint")
     @classmethod
-    def https_chat_completions(cls, value):
+    def chat_completions(cls, value):
         value = value.strip()
-        if not value.startswith("https://") or not value.endswith("/chat/completions"):
+        from urllib.parse import urlsplit
+        parts = urlsplit(value)
+        if not value.endswith("/chat/completions"):
             raise ValueError("policy_endpoint_invalid")
-        return value
+        if parts.scheme == "https":
+            return value
+        # Plain HTTP is only for a model the user runs on this machine (Ollama and
+        # similar). Public hosts, LAN addresses and metadata ranges stay refused.
+        loopback = (parts.hostname or "").lower() in ("127.0.0.1", "localhost", "::1")
+        if parts.scheme == "http" and loopback and parts.port:
+            return value
+        raise ValueError("policy_endpoint_invalid")
 
     @classmethod
     def load(cls, path):
@@ -101,7 +111,12 @@ class LivePolicy(Contract):
         if not base_url or not model:
             raise ValueError("model_settings_incomplete")
         endpoint = base_url.rstrip("/") + "/chat/completions"
-        return self.model_copy(update={"endpoint": endpoint, "model": model})
+        update = {"endpoint": endpoint, "model": model}
+        timeout = model_settings.get("timeout_seconds")
+        if timeout is not None:
+            # The saved personal timeout is bounded here as well (model_copy does not validate).
+            update["timeout_seconds"] = max(15, min(300, int(timeout)))
+        return self.model_copy(update=update)
 
     @property
     def digest(self):

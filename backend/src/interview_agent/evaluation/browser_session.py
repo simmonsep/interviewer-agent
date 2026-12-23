@@ -204,7 +204,34 @@ class Session:
         return result
 
     # -- stack ---------------------------------------------------------------
+    def _clear_worker_queues(self):
+        """Drop queue messages an earlier (or interrupted) run left for these workers.
+
+        The workers consume one shared stream per role; a stale message would be
+        processed instead of this run's job, which made the preparation never reach
+        WAITING_FOR_USER. The streams are test-only infrastructure.
+        """
+        import redis as sync_redis
+
+        from interview_agent.worker.config import WorkerSettings
+        try:
+            settings = WorkerSettings.load(self.worker_config)
+            client = sync_redis.Redis(host=settings.redis.host, port=settings.redis.port,
+                                      db=settings.redis.db,
+                                      password=settings.redis.password.get_secret_value())
+        except Exception:
+            return  # cleanup is best effort: it must never prevent the stack from starting
+        try:
+            suffixes = ('', ':career', ':materials', ':preparations', ':interviews',
+                        ':research', ':written', ':coding')
+            client.delete(*(settings.stream + suffix for suffix in suffixes))
+        except Exception:
+            pass
+        finally:
+            client.close()
+
     def start_stack(self):
+        self._clear_worker_queues()
         self.api_port = self.api_port or API_PORT
         self.api_listen = f'http://127.0.0.1:{self.api_port}'
         python = sys.executable

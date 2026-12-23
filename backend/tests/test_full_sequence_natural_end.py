@@ -151,11 +151,14 @@ def test_full_sequence_on_the_real_jd(two_accounts, worker_settings, pg_settings
         record.append(entry)
         assert not mismatches, entry
         if final['status'] != 'COMPLETED':
-            # Full simulation + scripted model: admission rejects the scripted proposal
-            # (minimum_coverage_not_met / answer_citation_required) until the round limit.
-            # Tracked separately; the three-stage quick flow is the supported regression.
-            pytest.xfail(f"{key} status={final['status']} "
-                         f"run_error={(final.get('run') or {}).get('error_code')}")
+            # Known scripted boundary: in a full simulation the stage can reach the pack
+            # capacity (after process dedup) before minimum_questions, so admission refuses
+            # the finish until the round limit. Only that exact outcome is an xfail - any
+            # other non-natural end is a real failure and must stay red.
+            run_error = (final.get('run') or {}).get('error_code')
+            reason = f"{key} status={final['status']} run_error={run_error}"
+            assert final['status'] == 'FAILED' and run_error == 'interview_model_limit', reason
+            pytest.xfail(reason)
         assert ended_by == 'server', {name: entry[name] for name in ('stage', 'status', 'ended_by', 'stop_reason', 'questions', 'answers')}
         assert entry['stop_reason'] in NATURAL, entry
 

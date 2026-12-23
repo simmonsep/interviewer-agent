@@ -31,8 +31,12 @@ from interview_agent.api.dependencies import PrincipalDep
 PRESETS = (
     {'id': 'deepseek', 'label': 'DeepSeek', 'provider': 'deepseek',
      'base_url': 'https://api.deepseek.com', 'model': 'deepseek-chat'},
+    {'id': 'openai', 'label': 'OpenAI', 'provider': 'openai',
+     'base_url': 'https://api.openai.com/v1', 'model': 'gpt-4o-mini'},
     {'id': 'openrouter', 'label': 'OpenRouter', 'provider': 'openrouter',
      'base_url': 'https://openrouter.ai/api/v1', 'model': 'openai/gpt-4o-mini'},
+    {'id': 'ollama', 'label': '本地 Ollama', 'provider': 'ollama',
+     'base_url': 'http://127.0.0.1:11434/v1', 'model': 'llama3.1'},
     {'id': 'self-hosted', 'label': '自建 / 兼容网关', 'provider': '', 'base_url': '', 'model': ''},
 )
 VAULT = 'windows_credential_manager'
@@ -54,14 +58,18 @@ class ModelSettingsInput(Contract):
     enabled: bool = False
     # F07Z-62: the explicit spending cap for desktop live mode. The table and the policy both
     # cap at 2 CNY; this is the user's own, lower choice.
-    live_cap_cny: float = Field(default=1.0, ge=0.2, le=2.0)
+    live_cap_cny: float = Field(default=1.0, ge=0.2, le=50.0)
     # F07Z-112: materials are a separate capability with their own policy (ja04) and cap.
     material_enabled: bool = False
-    material_live_cap_cny: float = Field(default=0.5, ge=0.2, le=2.0)
+    material_live_cap_cny: float = Field(default=0.5, ge=0.2, le=50.0)
     # S03c3: the planning Agent is the third capability; it has its own switch and cap so it can
     # never ride on the interview flag.
     prep_enabled: bool = False
-    prep_live_cap_cny: float = Field(default=0.2, ge=0.2, le=2.0)
+    prep_live_cap_cny: float = Field(default=0.2, ge=0.2, le=50.0)
+    # Personal guard rails for a user's own key: the request timeout and the overall cap.
+    # They replace the fixed development values (45 s, 2 CNY) for long practice.
+    timeout_seconds: int = Field(default=45, ge=15, le=300)
+    personal_cap_cny: float = Field(default=2.0, ge=0.2, le=50.0)
     # F07Z-165 (arbitration THIRD_OPTION): an explicit "enable live" is one authorization
     # instance. The client sends a request id it generated; the row id carries it, so retrying
     # the same request is idempotent while a new request gets a fresh cap. Callers that send
@@ -78,17 +86,35 @@ class ModelSettingsInput(Contract):
         model = self.model.strip()
         base_url = self.base_url.strip()
         api_key = self.api_key.strip()
-        if base_url and not base_url.startswith('https://'):
+        if base_url and not (base_url.startswith('https://') or loopback_base(base_url)):
             raise ApiError('model_base_url_requires_https', 400)
         if api_key and any(character.isspace() for character in api_key):
             raise ApiError('model_key_whitespace', 400)
+        personal = float(self.personal_cap_cny)
+        if max(float(self.live_cap_cny), float(self.material_live_cap_cny),
+               float(self.prep_live_cap_cny)) > personal:
+            raise ApiError('model_cap_above_personal_limit', 400)
         return {'provider': provider, 'base_url': base_url, 'model': model,
+                'timeout_seconds': int(self.timeout_seconds),
+                'personal_cap_cny': personal,
                 'api_key': api_key, 'enabled': bool(self.enabled),
                 'material_enabled': bool(self.material_enabled),
                 'prep_enabled': bool(self.prep_enabled),
                 'live_cap_nano': int(round(float(self.live_cap_cny) * 1_000_000_000)),
                 'material_live_cap_nano': int(round(float(self.material_live_cap_cny) * 1_000_000_000)),
                 'prep_live_cap_nano': int(round(float(self.prep_live_cap_cny) * 1_000_000_000))}
+
+
+def loopback_base(value: str) -> bool:
+    """True only for a plain http origin on this machine (Ollama and similar)."""
+    from urllib.parse import urlsplit
+    try:
+        parts = urlsplit(str(value or '').strip())
+        return (parts.scheme == 'http'
+                and (parts.hostname or '').lower() in ('127.0.0.1', 'localhost', '::1')
+                and bool(parts.port))
+    except ValueError:
+        return False
 
 
 def _mask(key: str) -> str:
@@ -140,7 +166,8 @@ def routes():
                                                       'material_enabled', 'material_live_authorization',
                                                       'material_live_cap_nano',
                                                       'prep_enabled', 'prep_live_authorization',
-                                                      'prep_live_cap_nano')}
+                                                      'prep_live_cap_nano', 'timeout_seconds',
+                                                      'personal_cap_cny')}
         result['key_storage'] = value.get('key_storage', '')
         return result
 
@@ -250,6 +277,8 @@ def routes():
                 'active': bool(value['enabled']) and settings.assessment_mode == 'live',
                 'material_active': bool(value.get('material_enabled')) and settings.material_live,
                 'assessment_mode': settings.assessment_mode,
+                'timeout_seconds': int(value.get('timeout_seconds') or 45),
+                'personal_cap_cny': float(value.get('personal_cap_cny') or 2.0),
                 'vault_available': key_vault.available()}
 
     @router.post('/model-settings/test', response_model=ProbeView,
@@ -266,6 +295,8 @@ def routes():
         base_url = (value.base_url or stored['base_url']).strip()
         model = (value.model or stored['model']).strip()
         key = (value.api_key or effective_key(stored)).strip()
+        if not key and loopback_base(base_url):
+            key = 'ollama'  # a local model ignores the key; the header still needs a shape
         try:
             result = await probe(base_url=base_url, model=model, key=key)
         except ProbeError as error:
@@ -281,8 +312,10 @@ def routes():
         incoming = merged['api_key']
         existing = effective_key(stored)
         final_key = incoming or existing
-        if (merged['enabled'] or merged['material_enabled'] or merged['prep_enabled']) and (not merged['provider'] or not merged['base_url']
-                                  or not merged['model'] or not final_key):
+        if (merged['enabled'] or merged['material_enabled'] or merged['prep_enabled']) and (
+                not merged['provider'] or not merged['base_url'] or not merged['model']
+                or (not final_key and not loopback_base(merged['base_url']))):
+            # A key is required for a public provider; a local loopback model needs none.
             raise ApiError('model_settings_incomplete', 400)
 
         if incoming:
@@ -310,8 +343,9 @@ def routes():
             # that send neither new field keep the old deterministic id, so an older model.json
             # keeps working exactly as before.
             from interview_agent.interviews.billing import default_interview_policy
-            policy = default_interview_policy().with_model_settings({'base_url': merged['base_url'],
-                                                                     'model': merged['model']})
+            policy = default_interview_policy().with_model_settings(
+                {'base_url': merged['base_url'], 'model': merged['model'],
+                 'timeout_seconds': merged.get('timeout_seconds')})
             cap_nano = int(merged.pop('live_cap_nano'))
             if not interview_explicit:
                 authorization = f'desktop-live-{policy.digest[:10]}-{cap_nano // 1_000_000}'
@@ -335,7 +369,8 @@ def routes():
             # authorization instance, created by the same rules as the interview one.
             from interview_agent.materials.billing import default_material_policy
             material_policy = default_material_policy().with_model_settings(
-                {'base_url': merged['base_url'], 'model': merged['model']})
+                {'base_url': merged['base_url'], 'model': merged['model'],
+                 'timeout_seconds': merged.get('timeout_seconds')})
             material_cap_nano = int(merged.pop('material_live_cap_nano'))
             if not material_explicit:
                 material_authorization = (f'desktop-material-live-{material_policy.digest[:10]}-'
@@ -362,8 +397,9 @@ def routes():
             # S03c3: the planning capability has its own authorization instance. Same policy
             # family as the interview role, separate id so its spend stays attributable.
             from interview_agent.billing.config import default_policy
-            prep_policy = default_policy().with_model_settings({'base_url': merged['base_url'],
-                                                                'model': merged['model']})
+            prep_policy = default_policy().with_model_settings(
+                {'base_url': merged['base_url'], 'model': merged['model'],
+                 'timeout_seconds': merged.get('timeout_seconds')})
             prep_cap_nano = int(merged.pop('prep_live_cap_nano'))
             if not prep_explicit:
                 prep_authorization = (f'desktop-prep-live-{prep_policy.digest[:10]}-'

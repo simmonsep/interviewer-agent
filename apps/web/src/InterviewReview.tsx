@@ -5,6 +5,7 @@
 // the end reason and the scripted note from there.
 import {useId,useState} from 'react';
 import {observationLabel,reviewStopReason,type ReviewPresentation,type ReviewRetest} from './reviewPresentation.ts';
+import {copyMarkdown,downloadMarkdown,interviewReviewMarkdown} from './reviewExport.ts';
 
 // F07Z-159/162: the same labels the interviewer used when the question was created.
 const sourceLabel:Record<string,string>={role_pack:'角色基础题',builtin_bank:'内置题库',private_bank:'你的题库',project_material:'项目材料',wiki_reused:'面试 Wiki',answer_followup:'临场追问',jd_generated:'按岗位生成',public_experience:'公开面经',jd_familiarity:'加分项了解度确认'};
@@ -28,6 +29,8 @@ export function InterviewReview({review,busy,desktop,onOpenApplications,onStartA
   }
   // F07Z-145 PART E: the full answer is always in the DOM; this only lifts the clamp.
   const [expanded,setExpanded]=useState<Record<string,boolean>>({});
+  const [copied,setCopied]=useState(false);
+  const markdown=()=>interviewReviewMarkdown(review);
   const answerPrefix=useId();
   const answerAnchor=(questionId:string)=>`${answerPrefix}-answer-${questionId}`;
   const toggle=(key:string)=>setExpanded(value=>({...value,[key]:!value[key]}));
@@ -56,6 +59,11 @@ export function InterviewReview({review,busy,desktop,onOpenApplications,onStartA
     <div className="d-review-badges">
      <span className="tag" data-testid="review-status">{review.statusLabel}</span>
      <span className="tag d-review-mode" data-mode={review.mode}>{review.modeLabel}</span>
+     <button type="button" className="text-button" data-testid="review-export"
+      onClick={()=>downloadMarkdown('interview-review.md',markdown())}>导出 Markdown</button>
+     <button type="button" className="text-button" data-testid="review-copy"
+      onClick={()=>void copyMarkdown(markdown()).then(ok=>setCopied(ok))}>
+      {copied?'已复制':'复制 Markdown'}</button>
     </div>
    </header>
    <p className="fine-print d-review-modenote" data-testid="review-mode-note">{review.modeNote}</p>

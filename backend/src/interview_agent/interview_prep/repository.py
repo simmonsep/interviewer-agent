@@ -557,7 +557,7 @@ class PreparationRepository:
                WHERE sel.goal_id=%s AND sel.goal_version=%s''',
             (goal['id'], goal['version']))).fetchone()
         role = resolve_role(direction=(goal['conditions'] or {}).get('direction') or '',
-                            title=(selected or {}).get('title') or '', message='')
+                            title=(selected or {}).get('title') or '', message='', allow_general=True)
         if role is None and fallback is None:
             raise ApiError('role_required', 409)
         return role or fallback

@@ -21,7 +21,8 @@ interface State{provider:string;base_url:string;model:string;key_masked:string;e
  material_enabled:boolean;material_active:boolean;material_live_authorization:string;material_live_cap_cny:number;
  material_state:string;material_spent_cny?:number|null;material_remaining_cny?:number|null;
  prep_enabled:boolean;prep_live_authorization:string;prep_live_cap_cny:number;prep_state:string;
- prep_spent_cny?:number|null;prep_remaining_cny?:number|null}
+ prep_spent_cny?:number|null;prep_remaining_cny?:number|null;
+ timeout_seconds:number;personal_cap_cny:number}
 
 // F07Z-165 (arbitration THIRD_OPTION): state/spent/remaining of one authorization instance.
 // `''` means nothing is bound; PAUSED means the row stopped after an uncertain call.
@@ -63,6 +64,8 @@ export function ModelSettingsSection(){
  const [missing,setMissing]=useState(false);
  const [provider,setProvider]=useState(''),[baseUrl,setBaseUrl]=useState(''),[model,setModel]=useState(''),[apiKey,setApiKey]=useState(''),[enabled,setEnabled]=useState(false);
  const [cap,setCap]=useState(1);
+ // Personal guard rails replace the fixed development values (45 s, 2 CNY).
+ const [timeoutSeconds,setTimeoutSeconds]=useState(45),[personalCap,setPersonalCap]=useState(2);
  const [materialEnabled,setMaterialEnabled]=useState(false),[materialCap,setMaterialCap]=useState(0.5);
  const [prepEnabled,setPrepEnabled]=useState(false),[prepCap,setPrepCap]=useState(0.2);
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('');
@@ -78,7 +81,11 @@ export function ModelSettingsSection(){
   const item=state?.presets.find(entry=>entry.id===id);
   if(!item)return;
   setProvider(item.provider);setBaseUrl(item.base_url);setModel(item.model);
-  setMessage(item.id==='self-hosted'?'已切到自建网关：请填入自己的服务地址、模型名和 Key。':'已填入常用配置；服务地址与模型名请按提供方实际文档核对，仓库未验证这些端点。');
+  const loopback=item.base_url.startsWith('http://');
+  setMessage(loopback
+   ?'已填入本地模型地址：API Key 可以留空，超时可按机器性能调大。'
+   :item.id==='self-hosted'?'已切到自建网关：请填入自己的服务地址、模型名和 Key。'
+   :'已填入常用配置；服务地址与模型名请按提供方实际文档核对，仓库未验证这些端点。');
  }
 
  useEffect(()=>{
@@ -88,6 +95,7 @@ export function ModelSettingsSection(){
     const value=await api<State>('/api/runtime/model-settings');
     if(!alive)return;
     setState(value);setProvider(value.provider);setBaseUrl(value.base_url);setModel(value.model);setEnabled(value.enabled);setCap(value.live_cap_cny||1);
+    setTimeoutSeconds(value.timeout_seconds||45);setPersonalCap(value.personal_cap_cny||2);
     setMaterialEnabled(value.material_enabled);setMaterialCap(value.material_live_cap_cny||0.5);
     setPrepEnabled(value.prep_enabled);setPrepCap(value.prep_live_cap_cny||0.2);
    }catch(e){
@@ -135,6 +143,7 @@ export function ModelSettingsSection(){
      material_enabled:materialEnabled,material_live_cap_cny:materialCap,
      material_new_authorization:materialNew,material_authorization_request_id:fresh.material,
       prep_enabled:prepEnabled,prep_live_cap_cny:prepCap,
+ timeout_seconds:timeoutSeconds,personal_cap_cny:personalCap,
       prep_new_authorization:prepNew,prep_authorization_request_id:fresh.prep})});
    setState(previous=>({...previous!,key_masked:result.key_masked,enabled,active:result.active,
     key_storage:result.key_storage,live_cap_cny:cap,material_enabled:materialEnabled,
@@ -210,6 +219,11 @@ export function ModelSettingsSection(){
      <option value="">不使用预设</option>
      {state.presets.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}
     </select></label>
+   <div className="d-model-presets" data-testid="model-presets" role="group" aria-label="常见兼容提供方快捷预设">
+    {state.presets.filter(item=>item.base_url).map(item=>
+     <button key={item.id} type="button" className="secondary" data-testid={`model-preset-${item.id}`}
+      onClick={()=>applyPreset(item.id)}>{item.label}</button>)}
+   </div>
    <div className="career-fields">
     <label>提供方<input maxLength={60} value={provider} onChange={e=>setProvider(e.target.value)} placeholder="例如 deepseek / openrouter / 自建网关"/></label>
     <label>服务地址（https）<input maxLength={300} value={baseUrl} onChange={e=>setBaseUrl(e.target.value)} placeholder="https://…"/></label>
@@ -219,18 +233,25 @@ export function ModelSettingsSection(){
     <label>API Key<input type="password" autoComplete="off" maxLength={400} value={apiKey} onChange={e=>setApiKey(e.target.value)}
      placeholder={state.key_masked?`已保存 ${state.key_masked}，留空则保留`:'尚未保存'}/></label>
    </div>
+   <div className="career-fields">
+    <label>请求超时（秒，15–300）<input type="number" min={15} max={300} value={timeoutSeconds}
+     onChange={e=>setTimeoutSeconds(Math.min(300,Math.max(15,Number(e.target.value)||45)))}/></label>
+    <label>个人费用保护上限（元，0.2–50）<input type="number" min={0.2} max={50} step={0.1} value={personalCap}
+     onChange={e=>setPersonalCap(Math.min(50,Math.max(0.2,Number(e.target.value)||2)))}/></label>
+   </div>
+   <p className="fine-print">本地 Ollama 等环回地址可以留空 API Key；公网提供方仍必须填 Key。个人上限只是你自己的保护线，不改变服务端账本纪律。</p>
    <label className="d-check-row"><input type="checkbox" checked={enabled} onChange={e=>toggleCapability('interview',e.target.checked)}/>
     <span>允许面试/教练使用真实模型（按实际用量计费，重启应用后生效）</span></label>
    <div className="career-fields">
-    <label>本机授权总额（元，仅这一次面试/教练授权）<input type="number" min={0.2} max={2} step={0.1} value={cap}
-     onChange={e=>setCap(Math.min(2,Math.max(0.2,Number(e.target.value)||0.2)))}/></label>
+    <label>本机授权总额（元，仅这一次面试/教练授权）<input type="number" min={0.2} max={personalCap} step={0.1} value={cap}
+     onChange={e=>setCap(Math.min(personalCap,Math.max(0.2,Number(e.target.value)||0.2)))}/></label>
    </div>
    <p className="fine-print">完整模拟（10–12 题、约 45 分钟）建议 ≥¥0.5；两题快练 0.2 起。金额上限是最终闸门，次数用满也会停；同一授权跑两场完整模拟需要点「新建授权」。</p>
    <label className="d-check-row"><input type="checkbox" checked={materialEnabled} onChange={e=>toggleCapability('material',e.target.checked)}/>
     <span>允许材料改写使用真实模型（每份草稿约 ¥0.04，按实际用量记账，重启应用后生效）</span></label>
    <div className="career-fields">
-    <label>材料本机授权总额（元，仅材料改写）<input type="number" min={0.2} max={2} step={0.1} value={materialCap}
-     onChange={e=>setMaterialCap(Math.min(2,Math.max(0.2,Number(e.target.value)||0.2)))}/></label>
+    <label>材料本机授权总额（元，仅材料改写）<input type="number" min={0.2} max={personalCap} step={0.1} value={materialCap}
+     onChange={e=>setMaterialCap(Math.min(personalCap,Math.max(0.2,Number(e.target.value)||0.2)))}/></label>
    </div>
    <p className="fine-print">每次调用会先按最坏情况预留约 ¥0.15，实际按用量结算、用不完不收费。
     最低档 ¥0.2 只保证放得下第一次预留：一次长材料改写实测约 ¥0.06–0.07，最低档跑不完；默认 ¥0.5 在钱上够用。
@@ -239,9 +260,9 @@ export function ModelSettingsSection(){
      onChange={e=>toggleCapability('prep',e.target.checked)}/>
      <span>允许规划 Agent 使用真实模型（每次准备约 ¥0.004，按实际用量记账，重启应用后生效）</span></label>
     <div className="career-fields">
-     <label>规划本机授权总额（元，仅规划）<input type="number" min={0.2} max={2} step={0.1} value={prepCap}
+     <label>规划本机授权总额（元，仅规划）<input type="number" min={0.2} max={personalCap} step={0.1} value={prepCap}
       data-testid="prep-live-cap"
-      onChange={e=>setPrepCap(Math.min(2,Math.max(0.2,Number(e.target.value)||0.2)))}/></label>
+      onChange={e=>setPrepCap(Math.min(personalCap,Math.max(0.2,Number(e.target.value)||0.2)))}/></label>
     </div>
    <div className="d-set-row"><span>面试/教练模式</span>
     <span className="val">{state.active?'真实模型已启用':state.enabled?'已保存，重启后生效':saved?'已保存，未启用':'免费脚本模式'}</span></div>

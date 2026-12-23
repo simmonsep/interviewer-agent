@@ -217,5 +217,5 @@ def test_material_policy_allows_twelve_attempts_and_interview_stays_four(project
     material = MaterialPolicy.load(project_root / 'configs/ja04-deepseek-flash.json')
     interview = InterviewPolicy.load(project_root / 'configs/ja05-deepseek-flash.json')
     assert material.max_operation_attempts == 12
-    assert interview.max_operation_attempts == 4
-    assert DEFAULT_LIVE_POLICY['max_operation_attempts'] == 4
+    assert interview.max_operation_attempts == 5
+    assert DEFAULT_LIVE_POLICY['max_operation_attempts'] == 5

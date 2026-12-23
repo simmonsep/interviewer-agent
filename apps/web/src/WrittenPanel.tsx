@@ -45,7 +45,7 @@ export function WrittenPanel({goalId,version,cancelled,onAuthLost,onGoalRefresh,
  openRequest?:string|null;
 }){
  const [banks,setBanks]=useState<Bank[]>([]),[sessions,setSessions]=useState<Summary[]>([]);
- const [session,setSession]=useState<Session|null>(null),[bankKey,setBankKey]=useState(''),[role,setRole]=useState<'java-backend'|'ai-application'>('java-backend');
+ const [session,setSession]=useState<Session|null>(null),[bankKey,setBankKey]=useState(''),[role,setRole]=useState<'java-backend'|'ai-application'|'general'>('java-backend');
  const [maxQuestions,setMaxQuestions]=useState(4),[drafts,setDrafts]=useState<Record<string,string>>({});
  const [choices,setChoices]=useState<Record<string,string[]>>({});
  const [catalog,setCatalog]=useState<Catalog|null>(null),[code,setCode]=useState<CodeSession|null>(null);
@@ -204,7 +204,7 @@ export function WrittenPanel({goalId,version,cancelled,onAuthLost,onGoalRefresh,
       {banks.map(item=><option key={`${item.bank_id}|${item.version}`} value={`${item.bank_id}|${item.version}`}>{item.name} · v{item.version} · {item.item_count} 题</option>)}
      </select></label>
      <label>角色<select aria-label="笔试角色" value={role} onChange={e=>setRole(e.target.value as typeof role)}>
-      <option value="java-backend">Java 后端</option><option value="ai-application">AI 应用</option>
+      <option value="java-backend">Java 后端</option><option value="ai-application">AI 应用</option><option value="general">通用 / 自建岗位</option>
      </select></label>
      <label>题数<input aria-label="笔试题数" type="number" min={1} max={20} value={maxQuestions} onChange={e=>setMaxQuestions(Number(e.target.value))}/></label>
     </div>

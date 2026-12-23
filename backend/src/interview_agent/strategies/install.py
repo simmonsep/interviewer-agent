@@ -36,7 +36,7 @@ def parse_document(document: dict) -> dict:
         if not isinstance(set_id, str) or not SLUG.match(set_id):
             raise ApiError('strategy_set_id_invalid', 400)
     role = document.get('role')
-    if role not in ('java-backend', 'ai-application'):
+    if role not in ('java-backend', 'ai-application', 'general'):
         raise ApiError('strategy_role_invalid', 400)
     cards = document.get('cards')
     if not isinstance(cards, list) or not 1 <= len(cards) <= MAX_CARDS:

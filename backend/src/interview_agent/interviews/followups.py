@@ -28,7 +28,8 @@ class AdaptiveFollowup(Contract):
 
 
 def can_propose(scope):
-    policy = scope['policy']
+    # A prompt-only scope (a skill preview, an old snapshot) may carry no policy.
+    policy = scope.get('policy') or {}
     current = scope.get('current_question')
     answer = scope.get('answer')
     if (policy.get('adaptive_followup_version') not in (LEGACY_ADAPTIVE_VERSION, *_COMPARISON_VERSIONS)
@@ -39,13 +40,14 @@ def can_propose(scope):
             or current.get('origin') == 'practice_record'
             or (scope.get('experience_selection') or {}).get('scope') == 'only'
             or is_closing(policy, scope.get('remaining_seconds'))
-            or len(scope['question_history']) >= policy['max_questions']):
+            or len(scope.get('question_history') or []) >= policy.get('max_questions', 0)):
         return False
     return True
 
 
 def compares_answer(scope):
-    return scope['policy'].get('adaptive_followup_version') in _COMPARISON_VERSIONS and can_propose(scope)
+    return ((scope.get('policy') or {}).get('adaptive_followup_version') in _COMPARISON_VERSIONS
+            and can_propose(scope))
 
 
 def comparison_options(scope, current_topic):

@@ -18,7 +18,7 @@ class DomainInput(Contract):
     source_text: Annotated[str, Field(max_length=4000)] = ''
     confirm_count: Annotated[int, Field(ge=0, le=12)] = 0
     append_source: bool = False
-    role: Literal['java-backend', 'ai-application'] = 'java-backend'
+    role: Literal['java-backend', 'ai-application', 'general'] = 'java-backend'
     mode: Literal['interview', 'coaching'] = 'interview'
     answers: Annotated[list[Annotated[str, Field(min_length=1, max_length=1500)]], Field(max_length=2)] = []
     stop: bool = False

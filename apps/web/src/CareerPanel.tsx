@@ -3,6 +3,7 @@ import type {Theme} from './shell.ts';
 import type {ResearchCommands,ResearchSelection} from './JobResearchPanel.tsx';
 import {MaterialsPanel} from './MaterialsPanel.tsx';
 import {ModelSettingsSection} from './ModelSettingsPanel.tsx';
+import {FirstRunGuide} from './FirstRunGuide.tsx';
 import {AgentPolicySection} from './AgentPolicySection.tsx';
 import {ConnectorsSection} from './ConnectorsSection.tsx';
 import {SkillsSection} from './SkillsSection.tsx';
@@ -785,11 +786,12 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
      <span>第 {Math.max(1,ctx?.questionIndex??activeSession.questions)}/{ctx?.maxQuestions||Math.max(activeSession.questions,2)} 题</span>
      {remaining>0&&<span className="d-capsule-detail">· {formatRemaining(remaining)}</span>}
     </button>}
-    <button type="button" className="d-mode-pill" data-mode={assessmentMode} onClick={()=>jumpSettingGroup('model')}
-     title={assessmentMode==='live'?'真实模型模式：按量计费并受硬预算上限保护':'免费脚本演示模式：本机离线，不产生模型费用'}>
+    {assessmentMode!=='live'&&<button type="button" className="d-mode-pill" data-mode="scripted"
+     data-testid="drill-mode-badge" onClick={()=>jumpSettingGroup('model')}
+     title="演练模式：未接大模型，本机离线运行，不产生模型费用。点击到设置 → 模型">
      <span className="d-mode-pill-dot" aria-hidden="true"/>
-     <span>{assessmentMode==='live'?'真实模型 Live':'免费脚本演示'}</span>
-    </button>
+     <span>演练模式 · 未接大模型</span>
+    </button>}
     <div className="d-theme-quick" role="group" aria-label="外观快捷切换">
      {([['light','浅色','☀'],['dark','深色','☾'],['auto','跟随系统','◐']] as const).map(([key,label,icon])=>
       <button key={key} type="button" title={label} aria-label={label} aria-pressed={appearanceChoice===key}
@@ -981,6 +983,10 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
        </details>}
       </aside>
       <div className="d-workbench-main">
+       <FirstRunGuide goalId={goal?.id}
+        onOpenSettings={()=>{setSettingsTab('general');navigatePane('settings');}}
+        onOpenResearch={()=>navigatePane('research')}
+        onOpenInterview={()=>{const el=document.querySelector('[data-testid="workbench-next-action"]') as HTMLElement|null;el?.scrollIntoView({block:'center',behavior:'smooth'});}}/>
        <AgentPipeline goal={goal} onOpenPane={next=>setPane(next)} commandsRef={pipelineCommands}
         hasJobDescription={hasSelectedJob||Boolean(goal?.jd_text.trim())}
         next={workbenchNext}

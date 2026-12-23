@@ -54,7 +54,7 @@ class FilePreviewInput(Versioned):
     @field_validator('filename')
     @classmethod
     def file_name(cls,value):
-        if any(c in value for c in '/\\') or any(ord(c)<32 for c in value) or not value.lower().endswith(('.pdf','.docx')):
+        if any(c in value for c in '/\\') or any(ord(c)<32 for c in value) or not value.lower().endswith(('.pdf','.docx','.md','.txt')):
             raise ValueError('unsupported_material_format')
         return value
 

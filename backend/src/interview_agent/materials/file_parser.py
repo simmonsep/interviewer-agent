@@ -50,6 +50,19 @@ def parse_document(data, kind):
             blocks.append(('page', number, text))
         parser = 'pypdf/' + __version__
         warnings.append('PDF阅读顺序、分栏、表格和嵌入图片不保证完整还原。')
+    elif kind in ('md', 'txt'):
+        # Plain text uploads: UTF-8 (a BOM is tolerated), never binary. The shared block
+        # loop below still enforces the 20,000-character cap and rejects control bytes.
+        try:
+            text = data.decode('utf-8-sig')
+        except UnicodeDecodeError:
+            raise ParseError('material_file_text_unreadable') from None
+        if '\x00' in text:
+            raise ParseError('material_file_text_unreadable')
+        blocks = [('document', 1, text)]
+        parser = 'stdlib-utf8/v1'
+        warnings.append('Markdown 按纯文本解析，标题与列表保留原文。' if kind == 'md'
+                        else '纯文本按原样解析。')
     elif kind == 'docx':
         if not data.startswith(b'PK'):
             raise ParseError('material_file_type_mismatch')

@@ -32,7 +32,7 @@ def test_next_topic_read_alone_can_submit_with_current_evidence_prepared_in_scop
 def test_missing_next_remains_rejected_but_has_safe_role_diagnostics_and_original_cap():
     p=Plan('current_only')
     with pytest.raises(InterviewFailure,match='interview_model_limit') as err:asyncio.run(interview(p.s,p,asyncio.Event()))
-    assert p.n==4
+    assert p.n==5
     entry=next(t for t in err.value.diagnostic['tool_log'] if t['status']=='error')
     assert entry['missing_topic_reads']=={'current':False,'next':True}
     assert p.feedback[0]['missing_topic_reads']==entry['missing_topic_reads']

@@ -6,7 +6,7 @@ from xml.sax.saxutils import escape
 import pytest
 from pypdf import PdfWriter
 from pypdf.generic import DictionaryObject,NameObject,DecodedStreamObject,ArrayObject,TextStringObject
-from interview_agent.materials.file_parser import parse_document,MAX_FILE_BYTES
+from interview_agent.materials.file_parser import parse_document,MAX_FILE_BYTES,ParseError
 from interview_agent.materials.file_repository import parse_in_child
 from interview_agent.storage.errors import ApiError
 from test_material_repository import material_context,worker_settings,pg_settings,post,url,view,analyze,confirm
@@ -171,6 +171,31 @@ def test_preview_body_limit_origin_auth_and_invalid_file_do_not_create_sources(m
     c.headers['Origin']=str(c.base_url).rstrip('/')
     assert view(c,g)['sources']==[]
     c.cookies.clear();assert preview(c,g).status_code==401
+
+
+@pytest.mark.parametrize('kind,body,expected', [
+    ('md', '# 简历标题\n\n- Kafka 幂等消费\n- 数据回填', '简历标题'),
+    ('txt', '姓名：张三\n经历：数据平台实习，负责 Outbox 对账。', '张三'),
+])
+def test_markdown_and_text_parse_utf8_bom_and_chinese(kind, body, expected):
+    parsed = parse_document(body.encode('utf-8-sig'), kind)
+    assert parsed['metadata']['parser'] == 'stdlib-utf8/v1'
+    assert expected in parsed['text'] and '\ufeff' not in parsed['text']
+
+
+def test_text_file_size_and_character_limits_are_enforced():
+    with pytest.raises(ParseError, match='material_file_size_limit'):
+        parse_document(b'a' * (MAX_FILE_BYTES + 1), 'md')
+    with pytest.raises(ParseError, match='material_file_text_limit'):
+        parse_document(('字' * 20001).encode('utf-8'), 'txt')
+
+
+@pytest.mark.parametrize('kind', ['md', 'txt'])
+def test_binary_disguised_as_text_is_rejected(kind):
+    with pytest.raises(ParseError, match='material_file_text_unreadable'):
+        parse_document(b'\x00\x01\x02 binary', kind)
+    with pytest.raises(ParseError, match='material_file_text_unreadable'):
+        parse_document(b'\xff\xfe\x00invalid-utf8', kind)
 
 
 def test_extracted_text_normalises_compatibility_ideographs():

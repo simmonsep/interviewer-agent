@@ -21,7 +21,7 @@ InterviewStatus = Literal["PENDING", "RUNNING", "WAITING_FOR_USER", "WAITING_CRE
 class InterviewPolicyView(Contract):
     model_config = ConfigDict(strict=True, extra="allow")
 
-    role: Literal["java-backend", "ai-application"]
+    role: Literal["java-backend", "ai-application", "general"]
     mode: Literal["interview", "coaching"]
     version: str
     max_questions: PositiveInt

@@ -48,10 +48,23 @@ try {
   await expect(page.getByTestId('stage-review')).toContainText('未覆盖');
 
   // One round of 一面 through the real pipeline, then the next-stage entry.
-  const next = page.getByTestId('workbench-next-action');
-  await page.getByTestId('stage-tech-1').getByRole('button', {name: '准备这一面'}).click();
-  await expect(next).toHaveText(/开始这场/, {timeout: 120_000});
-  await next.click();
+  // Wait on the server state instead of the button label: the preparation must be
+  // frozen and WAITING_FOR_USER before "开始这场" can exist, and a reload then shows
+  // that state deterministically (the old fixed-text wait raced the workbench poll).
+  async function prepareAndConfirm(stageKey: string, goalId: string) {
+    await page.getByTestId(`stage-${stageKey}`).getByRole('button', {name: '准备这一面'}).click();
+    await expect.poll(async () => {
+      const response = await page.request.get(
+        `${base}/api/career-goals/${goalId}/interview-preparations/current`);
+      if (!response.ok()) return null;
+      return (await response.json()).status;
+    }, {timeout: 120_000, intervals: [250, 500, 1000]}).toBe('WAITING_FOR_USER');
+    await page.reload();
+    const next = page.getByTestId('workbench-next-action');
+    await expect(next).toHaveText(/开始这场/, {timeout: 60_000});
+    await next.click();
+  }
+  await prepareAndConfirm('tech-1', goal.id);
   await expect(page.getByTestId('interview-question')).toBeVisible({timeout: 60_000});
   // Answer and stop through the API (the UI submit races the worker); the review is what
   // this spec tests.
@@ -83,9 +96,7 @@ try {
   await page.goto(`${base}/?shell=desktop&goal=${goal.id}`);
   await expect(page.getByTestId('stage-tech-1')).toContainText('已完成', {timeout: 20_000});
   await expect(page.getByTestId('stage-tech-2')).toContainText('可准备');
-  await page.getByTestId('stage-tech-2').getByRole('button', {name: '准备这一面'}).click();
-  await expect(next).toHaveText(/开始这场/, {timeout: 120_000});
-  await next.click();
+  await prepareAndConfirm('tech-2', goal.id);
   const firstQuestion = page.getByTestId('interview-question');
   await expect(firstQuestion).toBeVisible({timeout: 60_000});
   // A reload must return the same session and the same published question. The text is
@@ -138,9 +149,7 @@ try {
     ['tech-1', 'tech-2', 'tech-3', 'hr']);
   await page.goto(`${base}/?shell=desktop&goal=${hrGoal.id}`);
   await expect(page.getByTestId('stage-hr')).toBeVisible({timeout: 20_000});
-  await page.getByTestId('stage-hr').getByRole('button', {name: '准备这一面'}).click();
-  await expect(next).toHaveText(/开始这场/, {timeout: 120_000});
-  await next.click();
+  await prepareAndConfirm('hr', hrGoal.id);
   await expect(page.getByTestId('interview-question')).toBeVisible({timeout: 60_000});
   await page.getByTestId('interview-stop').click();
   await expect(page.getByTestId('interview-review')).toBeVisible({timeout: 30_000});

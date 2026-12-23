@@ -187,7 +187,8 @@ def test_declared_tools_never_expand_the_tool_list():
     before = [tool.name for tool in tools()]
     parse_bundle(files(('SKILL.md', skill_md(extra='allowed-tools: Read, Write, Bash\n'))))
     after = [tool.name for tool in tools()]
-    assert before == after == ['read_interview_scope', 'read_topics', 'submit_interview_action']
+    assert before == after == ['read_interview_scope', 'read_topics', 'read_answer',
+                               'submit_interview_action']
 
 
 def test_a_malicious_body_is_only_text_below_host_policy():

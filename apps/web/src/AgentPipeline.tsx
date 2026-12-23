@@ -43,7 +43,7 @@ interface PlanView{version:string;role:string;mode:string;profile?:'quick'|'full
  frozen:{goal_version:number;material_revision:number}}
 interface PrepView{id:string;status:string;version:number;goal_version:number;plan:PlanView|null;
  plan_sha256:string|null;decision:{decision:string}|null;session_id:string|null;error_code:string|null;
- role:'java-backend'|'ai-application';mode:'interview'|'coaching';profile:'quick'|'full'|null;
+ role:'java-backend'|'ai-application'|'general';mode:'interview'|'coaching';profile:'quick'|'full'|null;
  max_questions:number;
  duration_seconds:number;use_resume:boolean;
  preferred_topics?:string[];
@@ -108,7 +108,7 @@ function reason(error:unknown):string{
  return error instanceof Error?error.message:'本机服务未响应，这一步没有写入记录。';
 }
 
-const ROLE_LABEL={'java-backend':'Java 后端','ai-application':'AI 应用 / Agent'};
+const ROLE_LABEL={'java-backend':'Java 后端','ai-application':'AI 应用 / Agent','general':'通用 / 自建岗位'};
 type TrainingRole=keyof typeof ROLE_LABEL;
 type PrepOptions={role?:TrainingRole;mode?:'interview'|'coaching';
  profile?:'quick'|'full';max_questions?:number;duration_seconds?:number;use_resume?:boolean;experience_import_id?:string;experience_scope?:'prefer'|'only';
@@ -558,7 +558,7 @@ export function AgentPipeline({goal,hasJobDescription,onOpenPane,next,nextDisabl
    </div>}
   </div>
   {!goal&&<p className="muted">先创建求职目标，下面两步才会绑定到本机记录。</p>}
-  {goal&&<StageTrail goalId={goal.id} onPrepareStage={(stage,process,chosen)=>void quickPrepare({processId:process.id,stageId:stage.id,...(chosen==='full'?{profile:'full' as const}:{})})}/>}
+  {goal&&<StageTrail goalId={goal.id} disabled={busy} onPrepareStage={(stage,process,chosen)=>void quickPrepare({processId:process.id,stageId:stage.id,...(chosen==='full'?{profile:'full' as const}:{})})}/>}
   {error&&<p role="alert" className="error" data-testid="pipeline-error">{error}</p>}
   {prep&&prep.plan&&(()=>{
    const plan=prep.plan;

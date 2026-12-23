@@ -199,7 +199,7 @@ export function ExperiencePreviewPanel({onAuthLost, onImported, onPractice}: {
           setRole(event.target.value as BankRole);
           confirmKey.current = null;
         }}>
-          <option value="ai-application">AI 应用 / Agent</option>
+          <option value="ai-application">AI 应用 / Agent</option><option value="general">通用 / 自建岗位</option>
           <option value="java-backend">Java 后端</option>
         </select>
         <ol>{preview.questions.map((item, index) => {

@@ -48,7 +48,7 @@ export function QuestionBanksPanel({onAuthLost,goalId,goalVersion,onStarted,refr
  // F07Z-89: picking the questions for a session, per bank.
  const [picking,setPicking]=useState<string|null>(null),[pickItems,setPickItems]=useState<BankItem[]>([]);
  const [picked,setPicked]=useState<string[]>([]);
- const [pickRole,setPickRole]=useState<'java-backend'|'ai-application'>('java-backend');
+ const [pickRole,setPickRole]=useState<'java-backend'|'ai-application'|'general'>('java-backend');
  const [pickBusy,setPickBusy]=useState(false);
  // F07Z-91: build the set from question kinds instead of ticking every item.
  const [kindFilter,setKindFilter]=useState<string[]>([]);
@@ -174,7 +174,7 @@ export function QuestionBanksPanel({onAuthLost,goalId,goalVersion,onStarted,refr
  // --- question picker -------------------------------------------------------
  const needsGoal=picking!==null&&(!goalId||!goalVersion);
  const roleChoices=Array.from(new Set(pickItems.flatMap(item=>item.roles)))
-  .filter(role=>role==='java-backend'||role==='ai-application') as ('java-backend'|'ai-application')[];
+  .filter(role=>role==='java-backend'||role==='ai-application'||role==='general') as ('java-backend'|'ai-application'|'general')[];
  const visibleItems=pickItems.filter(item=>item.roles.includes(pickRole)&&item.kind!=='java_programming');
  const kindChoices=Array.from(new Set(visibleItems.map(item=>item.kind)));
  const kindLabels:Record<string,string>={single_choice:'单选',multiple_choice:'多选',
@@ -191,9 +191,9 @@ export function QuestionBanksPanel({onAuthLost,goalId,goalVersion,onStarted,refr
    const items=value.document.items.filter(item=>item.kind!=='java_programming');
    setPickItems(items);
    const roles=items.flatMap(item=>item.roles);
-   setPickRole(roles.includes('java-backend')?'java-backend':'ai-application');
+   setPickRole(roles.includes('java-backend')?'java-backend':roles.includes('general')?'general':'ai-application');
    setPickCount(Math.min(3,items.filter(item=>item.roles.includes(
-    roles.includes('java-backend')?'java-backend':'ai-application')).length||1));
+    roles.includes('java-backend')?'java-backend':roles.includes('general')?'general':'ai-application')).length||1));
   }catch(e){if(alive.current)setError(describeError(e));}
  }
 
@@ -301,7 +301,7 @@ export function QuestionBanksPanel({onAuthLost,goalId,goalVersion,onStarted,refr
        <span className="fine-print">选中的题会按你勾选的顺序排；最多 20 题。</span>
       </div>
       {roleChoices.length>1&&<label className="d-pick-role">角色
-       <select aria-label="选题角色" value={pickRole} onChange={event=>setPickRole(event.target.value as 'java-backend'|'ai-application')}>
+       <select aria-label="选题角色" value={pickRole} onChange={event=>setPickRole(event.target.value as 'java-backend'|'ai-application'|'general')}>
         {roleChoices.map(role=><option key={role} value={role}>{role==='java-backend'?'Java 后端':'AI 应用'}</option>)}
        </select></label>}
       {needsGoal&&<p className="muted">先在工作台保存一个求职目标，笔试记录要挂在目标下面。</p>}
@@ -388,7 +388,7 @@ export function QuestionBanksPanel({onAuthLost,goalId,goalVersion,onStarted,refr
     <label htmlFor="md-role">适用训练角色</label>
     <select id="md-role" value={mdRole} disabled={busy}
       onChange={e=>{setMdRole(e.target.value as BankRole);setMdProblems([]);}}>
-     <option value="ai-application">AI 应用 / Agent（ai-application）</option>
+     <option value="ai-application">AI 应用 / Agent（ai-application）</option><option value="general">通用 / 自建岗位（general）</option>
      <option value="java-backend">Java 后端（java-backend）</option>
     </select>
     <label>Markdown 文档<textarea aria-label="Markdown 题库" className="d-json" data-testid="md-input"

@@ -48,7 +48,12 @@ OBSERVATION_KEYS = ('id', 'topic_id', 'label', 'summary', 'answer_quote', 'answe
 EARLY_ANCHORS = 3
 ANCHOR_TEXT_LIMIT = 120
 ANSWER_READ_LIMIT = 400
-# Full sessions leave room in the 32 KiB provider request for tools, the current topic and a topic read.
+# The hard request cap lives in the billing policy: 32 KiB for the classic policy and
+# 64 KiB for the interview policy (FULL_INTERVIEW_PAYLOAD_BYTES in interviews/billing.py).
+# This is a soft budget for the compiled scope only: it leaves room for the tools schema,
+# the system prompt, the current topic and one topic read under either cap. The provider
+# enforces the hard cap, and compact_scope_message() recovers space when the whole
+# request exceeds it.
 FULL_SCOPE_BUDGET_BYTES = 10_000
 
 
@@ -63,15 +68,28 @@ CROSS_SESSION_ORIGIN = 'prior_observation_to_retest'
 THIS_SESSION_ORIGIN = 'this_session_observation'
 
 
+def _foreign_session(scope, item):
+    """Defense in depth: a source session that is not this session is cross-session.
+
+    Only compares when both ids exist, so an older snapshot without session ids keeps
+    its documented origin-tag behaviour and legitimate rows are never dropped.
+    """
+    if mode_of(scope) == 'coaching':
+        return False
+    current = str(scope.get('session_id') or '')
+    source = str(item.get('source_session_id') or '')
+    return bool(current and source and current != source)
+
+
 def cross_session(scope):
     """Observations the server explicitly froze from another session of this goal/role."""
     return [item for item in scope.get('prior_observations') or []
-            if item.get('origin') == CROSS_SESSION_ORIGIN]
+            if item.get('origin') == CROSS_SESSION_ORIGIN or _foreign_session(scope, item)]
 
 
 def this_session(scope):
     return [item for item in scope.get('prior_observations') or []
-            if item.get('origin') != CROSS_SESSION_ORIGIN]
+            if item.get('origin') != CROSS_SESSION_ORIGIN and not _foreign_session(scope, item)]
 
 
 def _history_view(scope, truncated):
@@ -178,6 +196,12 @@ def working_state(scope, mode=None):
         'skipped_question_ids': list(scope.get('skipped_question_ids') or []),
         'profile': (scope.get('policy') or {}).get('profile'),
         'remaining_seconds': scope.get('remaining_seconds'),
+        # IDs only: a middle turn that fell out of the recent window (and the early
+        # anchors) is still reachable through read_answer in a long session.
+        'question_answer_ids': {
+            str(item.get('question_id')): str(item.get('id'))
+            for item in scope.get('answers') or ()
+            if item.get('question_id') and item.get('id')},
     }
 
 
@@ -506,6 +530,11 @@ def compact_scope_message(text, excess_bytes):
                 state[key] = values[-5:]
                 state[key + '_count'] = len(values)
                 cuts.append('budget.working_state.' + key)
+        pairs = state.get('question_answer_ids') or {}
+        if len(pairs) > 8:
+            state['question_answer_ids'] = dict(list(pairs.items())[-8:])
+            state['question_answer_ids_count'] = len(pairs)
+            cuts.append('budget.working_state.question_answer_ids')
     result = encode(view)
     if string_bytes(result) <= target_bytes:
         return result

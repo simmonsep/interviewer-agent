@@ -162,7 +162,7 @@ class InterviewRepository:
         answers=[{'id':str(e['id']),'question_id':str(e['payload'].get('question_id') or ''),
                   'topic_id':e['payload'].get('topic_id') or '','text':e['payload'].get('text') or '',
                   'assisted':bool(e['payload'].get('assisted'))} for e in events if e['kind']=='answer']
-        return {**s['input_payload'],'question_history':questions,'current_question':questions[-1] if questions else None,'answer':answer,
+        return {**s['input_payload'],'session_id':str(s['id']),'question_history':questions,'current_question':questions[-1] if questions else None,'answer':answer,
                 # F07Z-167: a skipped round still counts as asked; it just has no answer to score.
                 'skipped_question_ids':skipped,'current_skipped':bool(answer_event and answer_event['kind']=='skip'),
                 # F07Z-167 Phase 2: the full original answers stay in the internal snapshot so the
@@ -226,7 +226,7 @@ class InterviewRepository:
                     FROM app.career_job_selections sel JOIN app.career_job_snapshots s ON s.id=sel.snapshot_id
                     WHERE sel.goal_id=%s AND sel.goal_version=%s''',(gid,goal['version']))).fetchone()
                 role=resolve_role(direction=(goal['conditions'] or {}).get('direction') or '',
-                                  title=(selected or {}).get('title') or '',message='')
+                                  title=(selected or {}).get('title') or '',message='',allow_general=True)
             if role is None:raise ApiError('role_required',409)
             value=value.model_copy(update={'role':role})
         # F07Z-152: a selected position's bound resume is the default for a new session. An explicit
@@ -419,7 +419,10 @@ class InterviewRepository:
             # authored scenario topics: under profile=quick there are no generated ones.
             from interview_agent.interviews.catalog import business_pack, depth_pack, hr_pack
             kind = stage['assessment_type']
-            extra_pack = (hr_pack() if kind == 'hr'
+            # The HR wording follows the goal's recruitment type: internship context only
+            # when it really is an internship; otherwise a neutral role/availability phrasing.
+            recruitment = (goal.get('conditions') or {}).get('recruitment')
+            extra_pack = (hr_pack(recruitment) if kind == 'hr'
                           else business_pack(target) if kind == 'business_judgement'
                           else depth_pack())
             selected_pack = {**selected_pack,

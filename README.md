@@ -11,22 +11,25 @@
 
 <p>
   <a href="https://github.com/simmonsep/interviewer-agent/releases">
-    <img src="https://img.shields.io/badge/release-v0.8.0-115e59?style=flat-square" alt="Release v0.8.0" />
+    <img src="https://img.shields.io/badge/release-v0.9.0-115e59?style=flat-square" alt="Release v0.9.0" />
+  </a>
+  <a href="https://github.com/simmonsep/interviewer-agent/actions/workflows/pr-checks.yml">
+    <img src="https://github.com/simmonsep/interviewer-agent/actions/workflows/pr-checks.yml/badge.svg" alt="PR Checks" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/license-MIT-0f766e?style=flat-square" alt="MIT License" />
   </a>
   <img src="https://img.shields.io/badge/backend-FastAPI%20%7C%20LangGraph%20%7C%20PostgreSQL%20%7C%20Redis-2563eb?style=flat-square" alt="Backend Stack" />
   <img src="https://img.shields.io/badge/frontend-React%2019%20%7C%20Vite%20%7C%20Tauri%20%7C%20H5-7c3aed?style=flat-square" alt="Frontend Stack" />
-  <img src="https://img.shields.io/badge/full%20gates-257%20passed%20%7C%200%20failed-15803d?style=flat-square" alt="Full Gates 257 passed" />
+  <img src="https://img.shields.io/badge/offline%20%2B%20full%20gates-1354%20%2B%20257%20passed-15803d?style=flat-square" alt="Gates Passed" />
 </p>
 
 <p>
   <a href="#-核心特性与界面展示">核心特性</a> ·
+  <a href="docs/USER_GUIDE.md">用户指南</a> ·
   <a href="#-实证评测与工程护栏">实证评测</a> ·
   <a href="#️-系统架构与目录结构">系统架构</a> ·
-  <a href="#-windows-x64-桌面预览与数据库升级">桌面预览</a> ·
-  <a href="#️-本地源码启动">本地启动</a> ·
+  <a href="#️-本地源码启动">一键启动</a> ·
   <a href="#-版本演进">版本演进</a> ·
   <a href="docs/ROADMAP.md">路线图</a>
 </p>
@@ -154,7 +157,7 @@ Interview Workbench 不是一个套壳聊天框，而是一套**状态归 SQL、
 ```mermaid
 flowchart LR
     U["Web H5 / Tauri Desktop<br/>(React 19 + Vite)"] --> API["FastAPI API<br/>(Auth / Boundary / Routes)"]
-    API --> PG[("PostgreSQL<br/>(001–057 Migrations + Ledger)")]
+    API --> PG[("PostgreSQL<br/>(001–059 Migrations + Ledger)")]
     API --> RD[("Redis Streams<br/>(Queue / Lease / Wakeup)")]
     RD --> WK["Async Workers<br/>(Prep / Interview / Career / Materials)"]
     WK --> LG["LangGraph Harness<br/>(Checkpointer / Store / Context Trim)"]
@@ -164,7 +167,7 @@ flowchart LR
 
 | 目录 | 说明 |
 | --- | --- |
-| `backend/` | FastAPI API、PostgreSQL 迁移（`001`–`057`）、Redis Streams Worker、LangGraph 编排、连接器适配器与 E1/E2 评测模块（`backend/src/interview_agent/evaluation/`） |
+| `backend/` | FastAPI API、PostgreSQL 迁移（`001`–`059`）、Redis Streams Worker、LangGraph 编排、连接器适配器与 E1/E2 评测模块（`backend/src/interview_agent/evaluation/`） |
 | `apps/web/` | React + TypeScript + Vite H5 三端通用前端（Editorial Pine / Warm Obsidian 主题）与 Playwright 验收测试 |
 | `apps/desktop/` | Windows Tauri 桌面宿主与 Python sidecar 集成 |
 | `benchmarks/` | 离线评测基准集（含 `interview-recall-v0.2` 108 题多岗位语料与 `wiki-replay-holdout-v0.1`） |
@@ -176,14 +179,14 @@ flowchart LR
 
 ## 📦 Windows x64 桌面预览与数据库升级
 
-安装包、SHA-256 和第三方声明随 [GitHub Release](https://github.com/simmonsep/interviewer-agent/releases) 发布（桌面安装包当前预览为 `0.6.1`，源码主线已演进至 `v0.8.0`）。安装程序为当前用户安装，依赖 WebView2 和本机 PostgreSQL / Redis，使用外置配置。
+安装包、SHA-256 和第三方声明随 [GitHub Release](https://github.com/simmonsep/interviewer-agent/releases) 发布（桌面安装包当前预览为 `0.6.1`，源码主线已演进至 `v0.9.0`）。安装程序为当前用户安装，依赖 WebView2 和本机 PostgreSQL / Redis，使用外置配置。
 
 <details>
 <summary>🛠️ 首次初始化、从旧版本升级数据库及 <code>42501</code> 权限排障（点击展开）</summary>
 
 ### 首次初始化与升级数据库
 
-**安装包不自带迁移文件，宿主启动时也不会自动迁移**。首次使用或升级前，请在源码目录执行以下两条幂等命令（可将库升至最新迁移 `057_bosshunter_job_source.sql` 并初始化 LangGraph `checkpoint` schema）：
+**安装包不自带迁移文件，宿主启动时也不会自动迁移**。首次使用或升级前，请在源码目录执行以下两条幂等命令（可将库升至最新迁移 `059_personal_model_budget.sql` 并初始化 LangGraph `checkpoint` schema）：
 
 ```powershell
 $py = ".\.venv\Scripts\python.exe"
@@ -228,9 +231,25 @@ $py = ".\.venv\Scripts\python.exe"
 pnpm --dir apps/web install --frozen-lockfile
 ```
 
-### 2. 启动 API、前端与后台 Worker
+### 2. 一键启动 API、前端与后台 Worker（推荐）
 
-在仓库根目录分别打开独立终端运行：
+完整配置说明（含本地 Ollama 免 Key、自建岗位 `concepts.json` 扩展与 BossHunter 连接）见 [用户使用指南](docs/USER_GUIDE.md)。
+
+```powershell
+# 第一步：启动本地 PostgreSQL + Redis（如尚未运行）
+docker compose up -d
+
+# 第二步：一条命令并行拉起 API + Web 工作台 + 核心 Worker（默认免费 scripted 演练模式）
+.\.venv\Scripts\python.exe scripts/dev-up.py
+
+# 启用真实模型或全量 Worker：
+# .\.venv\Scripts\python.exe scripts/dev-up.py --provider live --all-workers
+```
+
+启动后访问 `http://127.0.0.1:5174`（API 健康检查 `http://127.0.0.1:3100/health`），`Ctrl+C` 自动清理全部子进程。如需手动分终端启动，可展开下方命令。
+
+<details>
+<summary>手动分终端启动命令（点击展开）</summary>
 
 ```powershell
 # 终端 1：后端 API（健康检查 http://127.0.0.1:3100/health · OpenAPI http://127.0.0.1:3100/docs）
@@ -248,6 +267,8 @@ pnpm --dir apps/web dev
 .\.venv\Scripts\python.exe -m interview_agent.materials.worker --config .private/redis/worker.json --provider scripted
 .\.venv\Scripts\python.exe -m interview_agent.career.research_worker --config .private/redis/worker.json --provider scripted
 ```
+
+</details>
 
 ---
 
@@ -271,7 +292,8 @@ pnpm --dir apps/web build
 
 | 版本 / Tag | 核心里程碑 |
 | --- | --- |
-| **`v0.8.0`**（当前 `main`） | **BossHunter 本机环回连接器 + 面栈出题形式画像（Beta）合入正式主线**：新增默认关闭的 `bosshunter-local` 只读环回连接器（迁移 `057`、严格 `127.0.0.1`/`localhost` SSRF 护栏、零外部源码拷贝、岗位快照自动去重并打通多阶段面试）；正式合入面栈出题形式画像并在设置页提供「面经出题形式参考（Beta）」三档开关（`off / shadow / on`，默认 `off`）。全量 38 文件 pytest **257 passed / 0 failed**。 |
+| **`v0.9.0`**（当前 `main`） | **面向开源大众的通用化与体验升级**：① 全链路引入通用自建角色 `general`（迁移 `058`、纯方法论兜底题包、外置可扩展 `concepts.json`、停用词与轻量英文词形归一化）及 HR 话术适配实习/校招/社招；② 本地回环 Ollama 免 Key 放行 + 个人请求超时（15–300 s）与费用保护上限解耦（迁移 `059`）；③ 简历新增 `.md` / `.txt` 上传与图片 PDF 友好指引；④ 前端新增演练模式顶栏徽章、单场/综合复盘一键导出 Markdown、Provider 快捷预设与首次 3 步引导卡；⑤ 补齐 `docker-compose.yml`、跨平台一键启动器 `scripts/dev-up.py`、GitHub Actions 离线 PR CI、长场 `question_id→answer_id` 回溯、正式面试 `source_session_id` 隔离纵深与全错误码 `repair_hint` 契约。离线 pytest **1354 passed** + 全量 38 文件 **257 passed / 0 failed**。 |
+| **`v0.8.0`** | **BossHunter 本机环回连接器 + 面栈出题形式画像（Beta）合入正式主线**：新增默认关闭的 `bosshunter-local` 只读环回连接器（迁移 `057`、严格 `127.0.0.1`/`localhost` SSRF 护栏、零外部源码拷贝、岗位快照自动去重并打通多阶段面试）；正式合入面栈出题形式画像并在设置页提供「面经出题形式参考（Beta）」三档开关（`off / shadow / on`，默认 `off`）。全量 38 文件 pytest **257 passed / 0 failed**。 |
 | **`v0.7.0`** | **多阶段面试主线 + E2（RAG & Wiki）评测与主链加固**：新增一面 → 二面 → 三面 → 综合复盘（迁移 `055`–`056`）、服务端跨面主问去重、二面深度场景能力路由、高信号跨轮交接（≤3 条）、8 节点 Wiki 复用漏斗、S01–S12 安全竞态回归、冻结题面修复载荷与 32 KiB 确定性上下文裁剪（32 文件 pytest **217 passed / 0 failed**）。默认检索策略保持 `R2`，外部业务画像保持可关闭实验开关。 |
 | **`v0.6.1`** | 桌面预览升级：公开面经来源追溯（迁移 `054`）、LangGraph Checkpointer、单 Worker 16 场短突发空闲退避优化（P95 `23.3 s → 11.56 s`）与 Editorial Pine H5 三端前端改版。 |
 | **`v0.6.0`** | 初始公开桌面预览版：单场模拟面试、材料整理与零编造简历草稿、岗位研究、题库与强预算账本基础能力。 |

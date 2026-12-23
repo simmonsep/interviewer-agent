@@ -46,6 +46,9 @@ class ModelSettingsView(Contract):
     active: bool
     material_active: bool
     assessment_mode: str
+    # Personal guard rails of the saved model access (bounded by the input contract).
+    timeout_seconds: int
+    personal_cap_cny: float
     vault_available: bool
 
 

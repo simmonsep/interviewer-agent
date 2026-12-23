@@ -305,7 +305,7 @@ class CareerRepository:
                JOIN app.career_job_snapshots s ON s.id=sel.snapshot_id
                WHERE sel.goal_id=%s AND sel.goal_version=%s''', (goal['id'], goal['version']))).fetchone()
         role = resolve_role(direction=direction, title=(selected or {}).get('title') or '',
-                            message=step['message'] or '')
+                            message=step['message'] or '', allow_general=True)
         full_jd = bool(selected or (goal.get('jd_text') or '').strip())
         if role is None and not full_jd:
             # With no JD or resolved role there is no basis for an interview yet.

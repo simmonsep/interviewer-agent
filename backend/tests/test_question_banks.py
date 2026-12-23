@@ -36,8 +36,9 @@ def test_invalid_import_shapes_are_rejected(change):
 def test_duplicate_items_and_default_files_are_valid():
     data=document();data['items']*=2
     with pytest.raises(ValidationError):BankDocument.model_validate(data)
-    assert len(defaults())==4
+    assert len(defaults())==5
     by_role={b['role']:b for b in defaults().values()}
+    assert len(by_role['general']['document']['items'])==4
     assert len(by_role['java-backend']['document']['items'])==4
     assert len(by_role['ai-application']['document']['items'])==4
     assert len(by_role['written']['document']['items'])==3
@@ -54,12 +55,12 @@ def test_preview_commit_export_idempotence_and_builtin_readonly(context):
     c,g=context;k=uuid4().hex;p=preview(c,key=k);assert p.status_code==201,p.text
     assert preview(c,key=k).json()['preview_id']==p.json()['preview_id']
     assert preview(c,document('改题'),k).status_code==409
-    assert len(listing(c))==4
+    assert len(listing(c))==5
     p=p.json();assert p['items_without_reference']==['concurrency']
     assert c.get('/api/question-banks/imports/'+p['preview_id']).json()==p
     ck=uuid4().hex;b=commit(c,p,key=ck);assert b.status_code==201,b.text
     b=b.json();assert commit(c,{**p,'preview_id':p['preview_id'].upper()},key=ck).json()==b
-    assert len(listing(c))==5 and commit(c,p).status_code==409
+    assert len(listing(c))==6 and commit(c,p).status_code==409
     exported=c.get(f"/api/question-banks/{b['bank_id']}/versions/1").json()
     assert exported['document']['items'][0]['question']==document()['items'][0]['question']
     builtin=next(x for x in listing(c) if x['origin']=='builtin')
@@ -116,7 +117,7 @@ def test_combining_default_and_private_namespaces_and_owner_scope(context,pg_set
     with client_for(pg_settings[0]) as foreign:
         foreign.headers['Origin']=pg_settings[0].origin;uid=signup(foreign)['user']['id']
         fg=post(foreign,'/api/career-goals/',{'message':'另一个用户的目标'}).json()
-        assert len(listing(foreign))==4
+        assert len(listing(foreign))==5
         assert foreign.get(f"/api/question-banks/{b['bank_id']}/versions/1").status_code==404
         assert create(foreign,fg,question_banks=selected(b)).status_code==404
     query(pg_settings[1],'DELETE FROM auth.users WHERE id=%s RETURNING id',(uid,))

@@ -314,7 +314,7 @@ def test_model_settings_never_echo_the_key(pg_settings, tmp_path, monkeypatch):
                 "material_spent_cny", "material_remaining_cny", "prep_enabled",
                 "prep_live_authorization", "prep_live_cap_cny", "prep_state",
                 "prep_spent_cny", "prep_remaining_cny", "active", "material_active",
-                "assessment_mode", "vault_available"}
+                "assessment_mode", "timeout_seconds", "personal_cap_cny", "vault_available"}
 
             removed = client.delete("/api/runtime/model-settings")
             assert removed.status_code == 200

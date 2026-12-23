@@ -7,7 +7,10 @@ DEFAULTS={
  '00000000-0000-4000-8000-000000000003':('written','default-written-v1.json'),
  # F07Z-73: aptitude items are choice-only, so this role is never auto-selected for an
  # interview pack (resolve() filters to knowledge/short_answer and no pack asks for it).
- '00000000-0000-4000-8000-000000000004':('aptitude','default-aptitude-v1.json')}
+ '00000000-0000-4000-8000-000000000004':('aptitude','default-aptitude-v1.json'),
+ # The general role is the last fallback for a self-built, non Java/AI position: pure
+ # methodology topics, never a language or stack-specific question.
+ '00000000-0000-4000-8000-000000000005':('general','default-general-v1.json')}
 
 
 def defaults():

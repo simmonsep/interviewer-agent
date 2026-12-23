@@ -13,11 +13,18 @@ def _hits(text, words):
     return any(word in value for word in words)
 
 
-def resolve_role(*, direction='', title='', message=''):
-    """Return the role both a preparation and the opened session can use, or None to ask once."""
+def resolve_role(*, direction='', title='', message='', allow_general=False):
+    """Return the role both a preparation and the opened session can use, or None to ask once.
+
+    ``allow_general`` is opt-in: a caller that can run the general role gets it for a
+    self-built, non Java/AI position instead of stopping to ask. The default keeps the
+    original contract (None when the evidence is ambiguous or absent).
+    """
     sources = (direction, title, message)
     java = any(_hits(text, JAVA) for text in sources)
     ai = any(_hits(text, AI) for text in sources)
     if java == ai:
+        if allow_general and not java and not ai and any((text or '').strip() for text in sources):
+            return 'general'
         return None
     return 'java-backend' if java else 'ai-application'

@@ -60,7 +60,7 @@ class SessionCase(Contract):
     split: Literal['development', 'reserved_candidate']
     pair_id: Annotated[str, Field(min_length=1, max_length=40)] | None = None
     mode: Literal['interview', 'coaching']
-    role: Literal['java-backend', 'ai-application']
+    role: Literal['java-backend', 'ai-application', 'general']
     message: Annotated[str, Field(min_length=1, max_length=2000)]
     jd_text: Annotated[str, Field(max_length=2800)] = ''
     source_text: Annotated[str, Field(max_length=4000)] = ''

@@ -10,7 +10,7 @@ from interview_agent.interviews.agent import ScriptedInterviewer, interview
 from interview_agent.interviews.billing import InterviewPolicy
 from interview_agent.interviews.context import (
     CONTEXT_VERSION, FULL_SCOPE_BUDGET_BYTES, compact_scope_message,
-    compile_interview_context, cross_session, this_session)
+    compile_interview_context, cross_session, read_answer, this_session)
 from interview_agent.runtime.deepseek import BudgetedTransport, DeepSeekProvider
 from test_billing import reply
 from test_interview_agent import scope
@@ -215,6 +215,54 @@ def model_requests(state, project_root):
 
     asyncio.run(scenario())
     return bodies
+
+
+def test_a_foreign_observation_without_origin_is_excluded_in_a_formal_interview():
+    state = long_session()
+    state['session_id'] = 'session-current'
+    state['prior_observations'][1]['source_session_id'] = 'session-current'
+    state['prior_observations'].append({'id': 'obs-foreign',
+                                        'source_session_id': 'session-other',
+                                        'answer_quote': '外场原答', 'summary': '外场观察',
+                                        'topic_id': 'java-concurrency', 'label': 'needs_probe'})
+    assert [item['id'] for item in cross_session(state)] == ['obs-early', 'obs-foreign']
+    assert [item['id'] for item in this_session(state)] == ['obs-own']
+    view = compile_interview_context(state)
+    assert 'obs-foreign' not in json.dumps(view, ensure_ascii=False)
+    # An old snapshot without session ids keeps its documented behaviour: no false drop.
+    old = long_session()
+    old['prior_observations'].append({'id': 'obs-untagged', 'answer_quote': '本场旧数据',
+                                      'summary': '没有 origin 也没有 source_session_id'})
+    assert [item['id'] for item in this_session(old)] == ['obs-own', 'obs-untagged']
+    # Coaching may still read cross-session material.
+    coached = long_session(mode='coaching')
+    coached['session_id'] = 'session-current'
+    coached['prior_observations'].append({'id': 'obs-foreign',
+                                          'source_session_id': 'session-other'})
+    assert 'obs-foreign' in [item['id'] for item in this_session(coached)]
+
+
+def test_a_middle_turn_stays_reachable_by_question_answer_ids():
+    state = long_session(turns=12)
+    answers = [{'id': f'answer-{index}', 'question_id': f'question-{index}',
+                'topic_id': 'java-concurrency',
+                'text': f'第 {index} 题的原答：' + '细节。' * 20, 'assisted': False}
+               for index in range(12)]
+    state['answers'] = answers
+    view = compile_interview_context(state)
+    mapping = view['working_state']['question_answer_ids']
+    # Question 5 is outside the recent six and the first three anchors.
+    assert mapping['question-5'] == 'answer-5'
+    # IDs only: no answer text is copied into the map.
+    assert '第 5 题的原答' not in json.dumps(mapping, ensure_ascii=False)
+    assert read_answer(state, 'answer-5')['text'] == answers[5]['text']
+    # Extreme compaction stays safe: the result fits and the map is intact or bounded.
+    text = json.dumps(view, ensure_ascii=False)
+    compact = compact_scope_message(text, 2000)
+    assert compact is not None
+    assert len(compact.encode('utf-8')) <= len(text.encode('utf-8')) - 2000
+    kept = json.loads(compact)['working_state'].get('question_answer_ids') or {}
+    assert 1 <= len(kept) <= 12
 
 
 def heavy_stage_two():

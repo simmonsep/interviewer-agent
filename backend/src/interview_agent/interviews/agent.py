@@ -50,6 +50,76 @@ LEGACY_SELECTION_RULES='''strategies是本场冻结的追问策略卡（只说�
 preferred_candidates是本场按JD/岗位方向匹配的候选（含id、标题和来源）：来源可能是已保存面经、已核验公开面经、有效Wiki、私有题库或纯原创。第一道常规技术题优先选同考点、同难度下有出处的候选；没有有出处候选时才选纯原创。alternatives是角色题源备选，用于比较。若改用其他候选（前提有误、考点重复、覆盖不符、难度不当或其他题明显更好），必须在同一决策里写 fallback_reason（具体理由）和 fallback_candidate_id（跳过的候选id），否则会被拒绝（private_candidate_preferred）；没有匹配候选时走原有题源。suggested_topics按JD排序，只作开场选题参考。项目题、错题优先、原题追问与复测各走已有规则。'''
 
 
+# Every refusal the model can see is classified once: either one resubmission can fix it
+# (with the hint below) or it is explicitly terminal. The contract test keeps this closed.
+SAFE_ERROR_CODES = frozenset({
+    'answer_citation_required', 'reference_citation_required', 'coaching_policy_violation',
+    'question_limit_finish_required', 'minimum_coverage_not_met', 'question_coverage_required',
+    'question_already_asked', 'followup_requires_same_topic_answer',
+    'read_topics_before_submission', 'scope_unread', 'read_scope_then_separate_submission',
+    'topic_not_in_pack', 'question_has_no_reference_for_assessment',
+    'bank_question_text_is_frozen', 'project_question_not_enabled', 'observation_required',
+    'answer_missing', 'invalid_finish', 'summary_only_at_finish', 'invalid_project_question',
+    'fact_not_in_scope', 'project_focus_already_asked', 'question_not_in_pack',
+    'retest_requires_prior_topic', 'explanation_not_allowed', 'new_question_required',
+    'invalid_topic_scope', 'interview_tool_not_allowed', 'practice_mistake_first',
+    'practice_mistake_needs_explanation', 'private_candidate_preferred', 'answer_not_in_session',
+    'strategy_not_frozen', 'strategy_only_for_project_questions',
+    'strategy_requires_project_questions', 'strategy_requires_anchor',
+    'bank_declared_not_relevant_but_used', 'material_required_for_project',
+    'generated_question_preferred', 'source_question_not_matched_to_jd',
+    'question_already_asked_in_process', 'invalid_interview_decision_schema',
+    'invalid_interview_tool',
+})
+# No refusal is terminal: even an unknown tool call can be corrected in the next round.
+TERMINAL_ERROR_CODES = frozenset()
+REPAIR_GUIDANCE = {
+    'answer_citation_required': 'observation 必须引用当前回答：answer_id 取 scope.answer.id，answer_quote 逐字取自该回答。',
+    'reference_citation_required': '带参考来源的题必须引用 references 里的 id 与原文，不要自造引用。',
+    'coaching_policy_violation': '陪练模式只接受带 explanation 的 teach_and_retest，且题目必须是当前主题的 retest。',
+    'question_limit_finish_required': '题量已到上限：提交 finish，不要继续出题。',
+    'minimum_coverage_not_met': '未达到本场最低覆盖：再问一个未问过的主题，或按提示补足轮次后再 finish。',
+    'question_coverage_required': '剩余题量只够覆盖缺口：优先问 missing 里的能力，不要换到已覆盖主题。',
+    'question_already_asked': '该题已问过：选同一主题下未问过的题，或换主题。',
+    'followup_requires_same_topic_answer': '追问必须针对当前回答的主题：先读该主题，或改成主问。',
+    'read_topics_before_submission': '提交前先用 read_topics 读当前回答主题和要问的主题。',
+    'scope_unread': '第一步必须先调用 read_interview_scope。',
+    'read_scope_then_separate_submission': 'read_interview_scope 必须单独一轮，下一次再提交其它工具。',
+    'topic_not_in_pack': 'topic_id 不在本场可选主题里：只读 topics 或 unasked_jd_requirements 给出的 id。',
+    'question_has_no_reference_for_assessment': '该主题没有可评估参考：换一个有参考的主题，或按面经观察流程处理。',
+    'bank_question_text_is_frozen': '题库题面冻结：question_text 留空，按 bank_submission_options 的 submission 原样重提，expected_text 不得改写。',
+    'project_question_not_enabled': '本场不允许项目题：换技术主题，或先绑定材料。',
+    'observation_required': '当前有回答时要带 observation：引用回答原文与参考来源。',
+    'answer_missing': '当前没有可评价的回答：不要提交观察，先出题或 finish。',
+    'invalid_finish': 'finish 时 topic_id/question_id/question_text/fact_id/explanation 必须为空，只保留 summary 与 observation。',
+    'summary_only_at_finish': 'summary 只在 finish 时填写；出题回合请留空。',
+    'invalid_project_question': '项目题按 project_blueprint 提交：question_id=project-contribution，question_text 留空，fact_id 取 references[].id。',
+    'fact_not_in_scope': 'fact_id 必须来自本场 references 或 facts。',
+    'project_focus_already_asked': '该事实的这个 focus 已问过：换 focus 或换事实。',
+    'question_not_in_pack': 'question_id 不属于该主题：用 read_topics 返回的 questions[].id。',
+    'retest_requires_prior_topic': '复测只能用于本场已问过的主题。',
+    'explanation_not_allowed': 'explanation 只在 coaching 的 teach_and_retest 里允许。',
+    'new_question_required': '当前回合需要新题：不要重复上一题或提交空题。',
+    'invalid_topic_scope': 'read_topics 只接受 1–2 个不重复的 topic_ids。',
+    'interview_tool_not_allowed': '只允许 read_interview_scope / read_topics / read_answer / submit_interview_action。',
+    'practice_mistake_first': '首题必须是本场的练习错题：按提示先问它。',
+    'practice_mistake_needs_explanation': '练习错题没有参考：按 coaching 规则给 explanation。',
+    'private_candidate_preferred': '优先选私有/面经/Wiki 候选：从 preferred_candidates 里选，或说明跳过的依据。',
+    'answer_not_in_session': 'answer_id 必须是本场 answers 里的 id。',
+    'strategy_not_frozen': 'strategy_id 必须是本场 strategies 里的 id。',
+    'strategy_only_for_project_questions': '策略只用于项目题。',
+    'strategy_requires_project_questions': '本场未开放项目题，不能使用策略。',
+    'strategy_requires_anchor': '策略需要来自当前回答或事实的锚点。',
+    'bank_declared_not_relevant_but_used': '声明 bank_use=not_relevant 时不得使用题库题：改 bank_use 或换题。',
+    'material_required_for_project': '项目题需要已绑定材料：先选岗位简历或换主题。',
+    'generated_question_preferred': '优先生成/冻结的原创题：从 generated_candidate_ids 选，或说明理由。',
+    'source_question_not_matched_to_jd': '该题来源未匹配到当前 JD 考点：换一个已匹配主题，或不要把它作为主问。',
+    'question_already_asked_in_process': '该题在前一阶段问过：从 remaining 里换一个未问过的题。',
+    'invalid_interview_decision_schema': '按 allowed_fields 只提交文档化字段，删掉未知字段。',
+    'invalid_interview_tool': '工具参数不符合契约：按工具 schema 重写一次。',
+}
+
+
 def system_prompt_for(scope, *, prefill_scope=False,max_rounds=DEFAULT_OPERATION_ATTEMPTS,
                       answer_prompt_version=None, answer_prompt_text=None):
     """Base prompt plus the frozen skill bodies, or the legacy rules for pre-skill sessions."""
@@ -123,7 +193,8 @@ def system_prompt_for(scope, *, prefill_scope=False,max_rounds=DEFAULT_OPERATION
             '\n跨面去重：prior_questions 是前场已问过的原题（含规范化题面）。不要原样重复；'
             '同一主题可以换一道题，或就前场原答追问并加入新条件或失败场景；确需重复时说明理由。'
         )
-    if scope['policy'].get('bonus_familiarity') == FAMILIARITY_VERSION:
+    policy = scope.get('policy') or {}
+    if policy.get('bonus_familiarity') == FAMILIARITY_VERSION:
         generated_rules += (
             '\n加分考点如果只提供 kind=familiarity，先用登记的简短了解度问题。'
             'questions 为空时换题。遇到明确表示了解或用过且开放 base 时，可问该技术题。'
@@ -131,8 +202,11 @@ def system_prompt_for(scope, *, prefill_scope=False,max_rounds=DEFAULT_OPERATION
         )
     prompt = _COMMON_PROMPT.replace('{max_rounds}',str(max_rounds))
     if compares_answer(scope):
-        generated_rules += (answer_prompt_text if answer_prompt_text is not None
-                            else INSTRUCTIONS[answer_prompt_version or scope['policy']['adaptive_followup_version']])
+        version = answer_prompt_version or policy.get('adaptive_followup_version')
+        if answer_prompt_text is not None:
+            generated_rules += answer_prompt_text
+        elif version in INSTRUCTIONS:
+            generated_rules += INSTRUCTIONS[version]
     elif can_propose(scope):
         generated_rules += (
             '\n临场追问例外：已登记追问能深挖当前回答时沿用。否则可在原 ask_question 上附 adaptive_followup。'
@@ -338,9 +412,7 @@ async def interview(scope,provider,cancel,*,tracer=None,prefill_scope=False,max_
                 else:raise ValueError('interview_tool_not_allowed')
                 ok=True
             except (ValueError,TypeError,KeyError) as error:
-                safe={'answer_citation_required','reference_citation_required','coaching_policy_violation','question_limit_finish_required','minimum_coverage_not_met','question_coverage_required','question_already_asked','followup_requires_same_topic_answer','read_topics_before_submission','scope_unread','read_scope_then_separate_submission','topic_not_in_pack','question_has_no_reference_for_assessment','bank_question_text_is_frozen','project_question_not_enabled',
-                      'observation_required','answer_missing','invalid_finish','summary_only_at_finish','invalid_project_question','fact_not_in_scope','project_focus_already_asked','question_not_in_pack','retest_requires_prior_topic','explanation_not_allowed','new_question_required','invalid_topic_scope','interview_tool_not_allowed','practice_mistake_first','practice_mistake_needs_explanation','private_candidate_preferred','answer_not_in_session',
-                      'strategy_not_frozen','strategy_only_for_project_questions','strategy_requires_project_questions','strategy_requires_anchor','bank_declared_not_relevant_but_used','material_required_for_project','generated_question_preferred','source_question_not_matched_to_jd','question_already_asked_in_process'}
+                safe=SAFE_ERROR_CODES
                 if isinstance(error,ValidationError):
                     fields=set()
                     for item in error.errors(include_input=False,include_context=False,include_url=False):
@@ -354,6 +426,8 @@ async def interview(scope,provider,cancel,*,tracer=None,prefill_scope=False,max_
                         'resubmit':'drop unknown fields and submit only documented fields'}
                 else:observation={'error':str(error) if str(error) in safe else 'invalid_interview_tool'}
                 if not isinstance(error,ValidationError):raw=str(error)[:80]
+                if hint:=REPAIR_GUIDANCE.get(observation['error']):
+                    observation['repair_hint']=hint
                 if observation['error'] in {'bank_question_text_is_frozen','question_not_in_pack'}:
                     # Only re-deliver frozen bank topics already read; never echo rejected arguments.
                     options=[]
@@ -617,13 +691,16 @@ class ScriptedInterviewer:
         asked = {p['question_id'] for p in past}
         from .candidates import (_opening_asked, _prior_question_keys, allowed_candidate_ids,
                                  scenario_qualified, unmatched_source_ids)
+        # A question asked in an earlier stage is refused by the process dedup: the
+        # scripted agent treats it as asked instead of looping on the refusal.
+        prior = _prior_question_keys(s)
+        unavailable = asked | prior
         unmatched = unmatched_source_ids(s)
         # The scripted agent respects the same admission as the server: it never submits a
         # topic the stage does not allow (an HR round is HR-only).
         allowed = set(allowed_candidate_ids(s))
         order = [k for k in dict.fromkeys([*preferred, *s['pack']['topic_order']])
                  if k not in unmatched and not (allowed and k not in allowed)]
-        prior = _prior_question_keys(s)
         topics = s['pack']['topics']
         if prior and any(_opening_asked(topics.get(k), prior, k) for k in order):
             # Prefer an original question not asked in an earlier stage, but keep the rest
@@ -637,7 +714,7 @@ class ScriptedInterviewer:
                               f"prior={len(prior)} order={order[:6]} "
                               f"asked_now={sorted(x for x in asked if x)[:4]}\n")
         for k in order:
-            candidate=next((q for q in topic(s,k)['questions'] if (is_familiarity(q) or q['kind']=='base') and q['id'] not in asked),None)
+            candidate=next((q for q in topic(s,k)['questions'] if (is_familiarity(q) or q['kind']=='base') and q['id'] not in unavailable),None)
             if candidate:
                 # Bounded degradation is recorded, not silent: a depth round that cannot
                 # offer a scenario question says so on the decision.
@@ -650,14 +727,32 @@ class ScriptedInterviewer:
         # so any still-unasked question of an allowed topic is preferred to finish.
         for k in [*order, *[t for t in s['pack']['topic_order'] if t not in order]]:
             for q in topic(s, k)['questions']:
-                if q['id'] not in asked:
+                if q['id'] not in unavailable:
                     return Decision(action='ask_question', topic_id=k, question_id=q['id'],
                                     observation=o, fallback_reason='minimum_coverage')
         return Decision(action='finish',observation=o,summary='已覆盖本岗位包的首轮主题，后续应另做复测。')
+    def _closing(self):
+        """A finish that stays admissible while an answer is still pending."""
+        answer = self.scope.get('answer') or {}
+        observation = None
+        if answer:
+            current = self.scope.get('current_question') or {}
+            prepared = topic(self.scope, current.get('topic_id')) if current.get('topic_id') else {}
+            reference = (prepared.get('references') or [None])[0]
+            observation = {'answer_id': answer['id'], 'label': 'inconclusive',
+                           'summary': '脚本面试官在被重复拒绝后结束本场；不做语义判分。',
+                           'answer_quote': (answer.get('text') or '')[:250]}
+            if reference:
+                observation.update(evidence_id=reference['id'],
+                                   evidence_quote=reference['text'][:250])
+        return Decision(action='finish', observation=observation,
+                        summary='脚本面试官在提案被重复拒绝后结束本场；不做语义判分。')
+
     def _next_unasked(self):
         """A remaining question, allowed topics first, for the minimum-coverage case."""
-        from .candidates import allowed_candidate_ids
-        asked = {p.get('question_id') for p in self.scope.get('question_history') or ()}
+        from .candidates import _prior_question_keys, allowed_candidate_ids
+        asked = ({p.get('question_id') for p in self.scope.get('question_history') or ()}
+                 | _prior_question_keys(self.scope))
         allowed = set(allowed_candidate_ids(self.scope))
         order = [*[k for k in self.scope['pack']['topic_order'] if k in allowed],
                  *[k for k in self.scope['pack']['topic_order'] if k not in allowed]]
@@ -718,8 +813,7 @@ class ScriptedInterviewer:
                 name,args='read_topics',{'topic_ids':[next_topic]}
             elif rejected:
                 # A rejected submission is not retried verbatim until the round limit.
-                closing = Decision(action='finish',
-                                   summary='脚本面试官在提案被重复拒绝后结束本场；不做语义判分。')
+                closing = self._closing()
                 name,args='submit_interview_action',closing.model_dump(exclude={'tool_log'})
             else:
                 name,args='submit_interview_action',decision.model_dump(exclude={'tool_log'})
@@ -731,8 +825,7 @@ class ScriptedInterviewer:
             name,args='read_topics',{'topic_ids':list(dict.fromkeys(needed))}
         else:
             if rejected:
-                closing = Decision(action='finish',
-                                   summary='脚本面试官在提案被重复拒绝后结束本场；不做语义判分。')
+                closing = self._closing()
                 name,args='submit_interview_action',closing.model_dump(exclude={'tool_log'})
             else:
                 name,args='submit_interview_action',decision.model_dump(exclude={'tool_log'})

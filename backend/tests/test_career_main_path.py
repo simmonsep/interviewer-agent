@@ -33,7 +33,7 @@ def test_wrong_action_gets_feedback_and_corrects_within_existing_budget():
 
 def test_default_fields_do_not_change_old_request_identity():
     assert set(request_body(GoalInput(message='原请求')))=={'message','jd_text','conditions'}
-    assert set(request_body(GoalReply(message='回复',expected_version=1)))=={'message','expected_version','conditions','jd_text'}
+    assert set(request_body(GoalReply(message='回复',expected_version=1)))=={'message','expected_version','conditions','jd_text','use_resume'}
 
 
 @pytest.mark.postgres

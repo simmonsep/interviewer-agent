@@ -30,7 +30,10 @@ TOPICS={
   'retest':'一个旧Agent任务格式合法、但用户已经修改了岗位目标；如何阻止它读新资源或提交旧结果？'}
 }
 ROLES={'java-backend':['java-concurrency','sql-isolation','redis-lock','http-idempotency'],
-       'ai-application':['agent-tools','sql-isolation','redis-lock','http-idempotency']}
+       'ai-application':['agent-tools','sql-isolation','redis-lock','http-idempotency'],
+       # The general pack comes from the built-in methodology bank (no language or stack).
+       'general':['general-tradeoff','general-troubleshooting','general-collaboration',
+                  'general-quality-metrics']}
 SAVED_EXPERIENCE = 'saved_experience'
 
 
@@ -110,9 +113,36 @@ HR_TOPICS = {
 }
 
 
-def hr_pack():
-    """Minimal pack for an HR stage; merged ahead of the role topics for that session."""
-    return {'version': HR_VERSION, 'topics': HR_TOPICS, 'topic_order': list(HR_TOPICS)}
+# Neutral wording for a full-time / campus / unspecified goal: the HR round must not assume
+# an internship ("这段实习") when the target is a regular position.
+HR_TOPICS_NEUTRAL = {
+    **HR_TOPICS,
+    'hr-motivation': {
+        **HR_TOPICS['hr-motivation'],
+        'base': '你为什么想做这个岗位？希望从中学到什么、承担什么工作？',
+        'probe': '举一个你主动推进跨团队协作的例子，说明你的角色和最终结果。',
+        'retest': '入职时间或工作节奏与团队安排冲突时，你会怎样沟通和取舍？'},
+    'hr-availability': {
+        **HR_TOPICS['hr-availability'],
+        'base': '你什么时候可以到岗？每周能工作几天，可以持续多久？',
+        'probe': '如果团队希望你尽快到岗，但你还有课程或其他安排，你会怎样协调？',
+        'retest': '工作期间学校或个人有集中安排时，你会怎样提前沟通并保证交付？'},
+}
+
+
+def is_internship(recruitment) -> bool:
+    value = str(recruitment or '').casefold()
+    return 'intern' in value or '实习' in value
+
+
+def hr_pack(recruitment=None):
+    """Minimal pack for an HR stage; merged ahead of the role topics for that session.
+
+    Internship wording is kept only for an internship goal; every other recruitment
+    type (social, campus full-time, unspecified) gets the neutral phrasing.
+    """
+    topics = HR_TOPICS if is_internship(recruitment) else HR_TOPICS_NEUTRAL
+    return {'version': HR_VERSION, 'topics': topics, 'topic_order': list(topics)}
 # Business stage content (multi-stage): decisions, boundaries and measurement.
 BUSINESS_VERSION = 'ms-business-v1'
 BUSINESS_TOPICS = {

@@ -17,7 +17,7 @@
 // Nothing here scores or rewrites a question; a missing reference only produces a note, because a
 // good question without an answer is still a good question.
 
-export type BankRole = 'java-backend' | 'ai-application';
+export type BankRole = 'java-backend' | 'ai-application' | 'general';
 
 export interface TemplateProblem {
   /** 1-based line in the submitted document, pointing at the user's own text. */

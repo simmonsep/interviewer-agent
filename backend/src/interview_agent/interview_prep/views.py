@@ -13,7 +13,7 @@ class PreparationView(Contract):
     status: PreparationStatus
     goal_version: PositiveInt
     version: PositiveInt
-    role: Literal["java-backend", "ai-application"]
+    role: Literal["java-backend", "ai-application", "general"]
     mode: Literal["interview", "coaching"]
     profile: Literal["quick", "full"] | None = None
     max_questions: PositiveInt

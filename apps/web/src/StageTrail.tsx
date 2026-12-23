@@ -5,6 +5,7 @@
 // only stage mutations. The component never decides the order - the server owns it.
 import {useEffect,useState} from 'react';
 import {api,post,ApiError} from './api.ts';
+import {copyMarkdown,downloadMarkdown,stageReviewMarkdown} from './reviewExport.ts';
 
 export type StageItem={id:string;stage_key:string;ordinal:number;display_name:string;
   assessment_type:string;status:string;stage_goal?:string|null;version:number;
@@ -33,7 +34,9 @@ function reviewLine(stage:ReviewStage):{group:string;text:string}{
 const STATUS_LABEL:Record<string,string>={PENDING:'未开始',READY:'可准备',IN_PROGRESS:'进行中',
   COMPLETED:'已完成',SKIPPED:'已跳过',STOPPED:'已中止'};
 
-export function StageTrail({goalId,onPrepareStage}:{goalId:string;
+export function StageTrail({goalId,onPrepareStage,disabled=false}:{goalId:string;
+  /** The parent is busy: a click would be swallowed, so the actions wait instead. */
+  disabled?:boolean;
   onPrepareStage?:(stage:StageItem,process:ProcessItem,profile?:'quick'|'full')=>void}){
   const [process,setProcess]=useState<ProcessItem|null>(null);
   const [error,setError]=useState('');
@@ -42,6 +45,7 @@ export function StageTrail({goalId,onPrepareStage}:{goalId:string;
  // Default stays quick so a stray click cannot spend a full simulation.
  const [profile,setProfile]=useState<'quick'|'full'>('quick');
   const [reviewError,setReviewError]=useState('');
+  const [reviewCopied,setReviewCopied]=useState(false);
   const load=async()=>{
     try{setProcess(await api<ProcessItem>(`/api/career-goals/${goalId}/interview-processes/current`));setError('');}
     catch(e){
@@ -94,13 +98,13 @@ export function StageTrail({goalId,onPrepareStage}:{goalId:string;
           {stage.stage_goal&&<p className="fine-print">{stage.stage_goal}</p>}
           <div className="d-stage-actions">
             {['READY','PENDING'].includes(stage.status)&&onPrepareStage&&
-              <button type="button" className="primary" disabled={busy}
+              <button type="button" className="primary" disabled={busy||disabled}
                 onClick={()=>onPrepareStage(stage,process,profile)}>准备这一面</button>}
             {['READY','PENDING'].includes(stage.status)&&
-              <button type="button" className="text-button" disabled={busy}
+              <button type="button" className="text-button" disabled={busy||disabled}
                 onClick={()=>void act(stage,'skip')}>跳过</button>}
             {['COMPLETED','SKIPPED','STOPPED'].includes(stage.status)&&
-              <button type="button" className="secondary" disabled={busy}
+              <button type="button" className="secondary" disabled={busy||disabled}
                 onClick={()=>void act(stage,'retest')}>复测</button>}
           </div>
         </div>
@@ -108,6 +112,13 @@ export function StageTrail({goalId,onPrepareStage}:{goalId:string;
     </ol>
     <details className="d-stage-review" data-testid="stage-review" onToggle={event=>{if((event.target as HTMLDetailsElement).open)void loadReview();}}>
       <summary>综合复盘</summary>
+      {review&&<div className="d-stage-review-actions">
+        <button type="button" className="text-button" data-testid="stage-review-export"
+          onClick={()=>downloadMarkdown('stage-review.md',stageReviewMarkdown(review))}>导出 Markdown</button>
+        <button type="button" className="text-button" data-testid="stage-review-copy"
+          onClick={()=>void copyMarkdown(stageReviewMarkdown(review)).then(ok=>setReviewCopied(ok))}>
+          {reviewCopied?'已复制':'复制 Markdown'}</button>
+      </div>}
       {reviewError&&<p className="fine-print" role="alert">{reviewError}</p>}
       {!review&&!reviewError&&<p className="fine-print">展开后读取本流程各场结果…</p>}
       {review&&groups.filter(group=>lines.some(line=>line.group===group)).map(group=><div key={group} className="d-stage-review-group">

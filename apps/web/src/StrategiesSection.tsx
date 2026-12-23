@@ -17,7 +17,7 @@ const errorText:Record<string,string>={
  strategy_schema_version_unsupported:'只支持 schema_version = 1。',
  strategy_name_invalid:'name 为空或超过 80 字。',
  strategy_set_id_invalid:'需要英文 id（小写字母、数字、短横线）。',
- strategy_role_invalid:'role 只能是 java-backend 或 ai-application。',
+ strategy_role_invalid:'role 只能是 java-backend、ai-application 或 general。',
  strategy_cards_invalid:'cards 需要 1–12 张。',
  strategy_id_invalid:'卡片 id 必须是英文 slug。',
  strategy_id_duplicate:'卡片 id 重复。',
