@@ -41,7 +41,7 @@ $env:LIB = (@("$msvc/lib/x64", "$sdk/Lib/$sdkVersion/um/x64", "$sdk/Lib/$sdkVers
 $env:INCLUDE = (@("$msvc/include", "$sdk/Include/$sdkVersion/ucrt", "$sdk/Include/$sdkVersion/um",
                   "$sdk/Include/$sdkVersion/shared", "$sdk/Include/$sdkVersion/winrt") -join ';')
 $env:PATH = (@("$msvc/bin/HostX64/x64", "$sdk/bin/$sdkVersion/x64",
-               '(Join-Path $env:CARGO_HOME 'bin')',
+               (Join-Path $env:CARGO_HOME 'bin'),
                (Split-Path -Parent $NodeExe), $env:PATH) -join ';')
 
 function Invoke-Native {
@@ -139,7 +139,10 @@ if ($Proxy) {
     Write-Output "      proxy for the NSIS download: $Proxy"
 }
 try {
-    Invoke-Native $tauri @('build','--config',$overlay,'--bundles','nsis') 'Tauri NSIS build'
+    Push-Location $projectRoot
+    try {
+        Invoke-Native $tauri @('build','--config',$overlay,'--bundles','nsis') 'Tauri NSIS build'
+    } finally { Pop-Location }
 } finally {
     foreach ($name in $proxyVars.Keys) { Remove-Item -Path "Env:$name" -ErrorAction SilentlyContinue }
 }

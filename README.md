@@ -179,7 +179,7 @@ flowchart LR
 
 ## 📦 Windows x64 桌面预览与数据库升级
 
-安装包、SHA-256 和第三方声明随 [GitHub Release](https://github.com/simmonsep/interviewer-agent/releases) 发布（桌面安装包当前预览为 `0.6.1`，源码主线已演进至 `v0.9.0`）。安装程序为当前用户安装，依赖 WebView2 和本机 PostgreSQL / Redis，使用外置配置。
+安装包、SHA-256 和第三方声明随 [GitHub Release](https://github.com/simmonsep/interviewer-agent/releases) 发布（Windows x64 安装包已同步升级至 `v0.9.0`，与源码主线完全一致）。安装程序为当前用户安装，依赖 WebView2 和本机 PostgreSQL / Redis，使用外置配置。
 
 <details>
 <summary>🛠️ 首次初始化、从旧版本升级数据库及 <code>42501</code> 权限排障（点击展开）</summary>

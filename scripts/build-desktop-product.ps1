@@ -1,4 +1,4 @@
-# Build and assemble the Windows desktop product directory.
+﻿# Build and assemble the Windows desktop product directory.
 #
 # PowerShell 5.1. Everything is process-scoped: no global PATH, rustup or cargo
 # configuration, and no writes outside .private/f05 and the chosen destination.
@@ -15,7 +15,7 @@
 param(
     [string]$Destination,
     [string]$NodeExe = 'node',
-    [string]$PythonExe = 'python',
+    [string]$PythonExe = $(if ($env:PYTHON_EXE) { $env:PYTHON_EXE } else { 'python' }),
     [string]$PyInstallerPath = $env:PYINSTALLER_PATH,
     [switch]$SkipWeb,
     [switch]$SkipSidecar,
@@ -85,16 +85,25 @@ if (-not $SkipSidecar) {
         $catalog = Join-Path $projectRoot 'fixtures/pm0-05'
         $banks = Join-Path $projectRoot 'fixtures/question-banks'
         $skills = Join-Path $projectRoot 'fixtures/skills'
+        $concepts = Join-Path $projectRoot 'backend/src/interview_agent/question_banks/concepts.json'
+        $styleProfile = Join-Path $projectRoot 'backend/src/interview_agent/data/style-profile/v1.json'
         Invoke-Native $PythonExe @(
             '-X','utf8','-m','PyInstaller','--noconfirm','--clean','--onedir','--name','interview-sidecar',
             '--paths',(Join-Path $projectRoot 'backend/src'),
             '--add-data',"$catalog;fixtures/pm0-05",
             '--add-data',"$banks;fixtures/question-banks",
             '--add-data',"$skills;fixtures/skills",
+            '--add-data',"$concepts;interview_agent/question_banks",
+            '--add-data',"$styleProfile;interview_agent/data/style-profile",
             '--hidden-import','interview_agent.desktop.static_site',
             '--hidden-import','interview_agent.desktop.site_sync',
             '--hidden-import','interview_agent.desktop.agent_policy',
             '--hidden-import','interview_agent.desktop.key_vault',
+            '--hidden-import','interview_agent.connectors.bosshunter',
+            '--hidden-import','interview_agent.connectors.bosshunter_settings',
+            '--hidden-import','interview_agent.connectors.routes',
+            '--hidden-import','interview_agent.interviews.style_profile',
+            '--hidden-import','interview_agent.multistage',
             '--hidden-import','interview_agent.model_settings.routes',
             '--hidden-import','interview_agent.interviews.worker',
             '--hidden-import','interview_agent.materials.worker',
@@ -133,7 +142,7 @@ if (-not $SkipHost) {
     # F07Z-105: release, because `windows_subsystem = "windows"` only strips the console in
     # non-debug builds. The debug host is fine for development but shows a terminal window
     # when a user starts the product from Explorer.
-    Invoke-Native '(Join-Path $env:CARGO_HOME 'bin/cargo.exe')' @('build','--release','--locked','--offline',
+    Invoke-Native (Join-Path $env:CARGO_HOME 'bin/cargo.exe') @('build','--release','--locked','--offline',
         '--manifest-path',(Join-Path $projectRoot 'apps/desktop/src-tauri/Cargo.toml'),
         '--features','custom-protocol') 'Tauri build'
 }
