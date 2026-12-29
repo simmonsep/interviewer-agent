@@ -6,6 +6,7 @@ import {getInterviewReviewPresentation,type ReviewRetest} from './reviewPresenta
 import {getAsyncActionCopy} from './asyncActionCopy.ts';
 import {OperationErrorDetails,errorDetailOf,type OperationErrorDetail} from './OperationErrorDetails.tsx';
 import {InterviewReview} from './InterviewReview.tsx';
+import {InfoTip} from './InfoTip.tsx';
 import {notifyDataChanged} from './dataEvents.ts';
 
 // sessionId pins a pending replay to the session that produced it. It is optional so
@@ -682,12 +683,12 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
  const shownMode=sessionMode??agentMode;
  // F07Z-143: scripted vs AI is decided once in reviewPresentation (no marker means scripted).
  const endReason=report?.stop_reason?(stopReasonLabel[report.stop_reason]??report.stop_reason):'服务端未给出结束原因';
- const historyBlock=<div className="interview-history"><div className="section-heading"><h2>该目标的历史场次</h2>
+ const historyBlock=<div className="interview-history"><div className="section-heading"><h2>该目标的历史场次<InfoTip text="刷新后可从这里打开原场次；页面只保护当前交互内尚未提交的输入，不提供长期草稿。" label="历史场次与草稿说明"/></h2>
    <button className="text-button" disabled={busy} onClick={()=>void loadHistory().catch(e=>setError(interviewError(e)))}>刷新历史</button></div>
    {history.length===0?<p className="muted">还没有整场面试记录。</p>:history.map((item,index)=><button className="history-item" key={item.id}
     disabled={busy} onClick={()=>{if(onOpenSession)onOpenSession(item.id);else void openSession(item.id);}}><span>场次 {history.length-index} · {item.id.slice(0,8)} · {item.question_banks.map(b=>`${b.name} v${b.version}`).join('、')||'默认题库'}</span>
     <small>{item.policy.mode==='coaching'?'陪练':'实战'} · {historyStatus(item)} · {item.events.filter(e=>e.kind==='question').length} 题 / {item.events.filter(e=>e.kind==='answer').length} 答</small></button>)}
-   <p className="fine-print">刷新后可从这里打开原场次；页面只保护当前交互内尚未提交的输入，不提供长期草稿。</p></div>;
+   </div>;
 
  const activeExam=desktop&&Boolean(session)&&!terminal;
  const explanations=session?.events.filter(e=>e.kind==='explanation')??[];
@@ -703,7 +704,8 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
     <h1>两题整场练习</h1><p className="muted">选择一个已启用题库，按 AI 应用岗位、面试模式开一场两题练习。倒计时以服务端 deadline_at 为准。</p></>:null}
   {activeExam&&session&&<div className="d-exam-topbar" data-testid="exam-topbar">
    <div className="d-exam-progress">
-    <span className={`tag ${shownMode==='coaching'?'coach':'brand'}`}>{shownMode==='coaching'?'陪练反馈 · 模式已锁定':'实战评估 · 模式已锁定'}</span>
+    <span className={`tag ${shownMode==='coaching'?'coach':'brand'}`}>{shownMode==='coaching'?'陪练模式':'实战模式'}</span>
+    <InfoTip text="面试模式在开场时已锁定；如需切换模式请另开一场。" label="模式锁定说明"/>
     <span className="d-num" style={{fontSize:'13px',fontWeight:650}}>第 {Math.max(1,questionEvents)} / {session.policy.max_questions} 题</span>
     <div className="d-mini-bar" aria-hidden="true"><div className="d-mini-bar-fill" style={{width:`${Math.min(100,Math.round((Math.max(1,questionEvents)/Math.max(1,session.policy.max_questions))*100))}%`}}/></div>
    </div>
@@ -711,17 +713,19 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
     <span className={`d-timer-pill tabular${expired?' is-expired':remaining>0&&remaining<120000?' is-warn':''}`}>
      {remaining>0&&!expired?`剩余 ${formatRemaining(remaining)}`:'已到期'}
     </span>
-    <button className="text-button" type="button" disabled={busy} onClick={()=>void refresh().catch(()=>{})}>刷新状态</button>
+    <button className="text-button" type="button" disabled={busy} onClick={()=>void refresh().catch(()=>{})}>刷新</button>
     <button className="text-button" type="button" data-testid="interview-stop" disabled={busy}
      onClick={()=>void stopSession()}>结束本场</button>
    </div>
   </div>}
-  {desktop&&(!session||terminal)&&<div className="d-agent-banner" data-testid="interview-agent-banner" data-mode={shownMode}>
+  {desktop&&(!session||terminal)&&<div className="d-agent-banner m-interview-banner" data-testid="interview-agent-banner" data-mode={shownMode}>
     <div className="d-agent-banner-head"><span className="d-agent-badge" aria-hidden="true">AI</span>
-     <strong>{shownMode==='coaching'?'面试训练 Agent':'面试官 Agent'}</strong><span className={`tag ${shownMode==='coaching'?'coach':'brand'}`}>{shownMode==='coaching'?'教练与复测':'正式模拟'}</span></div>
-    <p className="fine-print">{shownMode==='coaching'
-     ?'教练模式会引用你的原回答讲解，并就同一主题再出一道复测题。'
-     :'正式模拟不给答案、提示或讲解；本场结束后看复盘。'}</p>
+     <strong>{shownMode==='coaching'?'面试训练 Agent':'面试官 Agent'}</strong>
+     <span className={`tag ${shownMode==='coaching'?'coach':'brand'}`}>{shownMode==='coaching'?'教练与复测':'正式模拟'}</span>
+     <InfoTip text={shownMode==='coaching'
+      ?'教练模式会引用你的原回答讲解，并就同一主题再出一道复测题。'
+      :'正式模拟不给答案、提示或讲解；本场结束后看复盘。'} label="模式说明"/>
+    </div>
    </div>}
   {routeMissing&&<div className="d-route-missing" role="status" data-testid="session-missing">
    <strong>找不到这场面试记录。</strong>
@@ -743,52 +747,50 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
      {replayBlocked&&<p className="error" data-testid="replay-blocked">{replayBlockedMessage(replayGate,replayTargetId)}</p>}</div>}
     {conflict&&<p className="fine-print" data-testid="conflict-hint">这是已确认的状态变化：旧请求（含旧幂等键）已废弃，请按上方提示核对后用最新状态重新操作。</p>}
    </div>}
-  {!session&&<div className="interview-setup">
-   {jobKeyPoints&&<p className="fine-print d-job-points" data-testid="interview-job-points">
-    已选岗位的原文重点：{jobKeyPoints.title}{jobKeyPoints.skills.length?` · ${jobKeyPoints.skills.join(' · ')}`:''}（按 JD 词面匹配，只作背景参考，不等于出题范围）</p>}
-   {/* F07Z-67: the mode is chosen here, once, so the side bar needs a single 面试 entry. It is
-       fixed for a session (the server stores it in policy), so it only shows while nothing is open. */}
-   {onAgentModeChange&&<>
-    <span className="setup-label">面试模式</span>
-    <div className={desktop?'d-mode-switch':'mode-switch'} role="group" aria-label="面试模式"
-     data-testid="interview-mode-switch" data-mode={shownMode}>
-     <button type="button" aria-pressed={shownMode==='interview'} disabled={busy}
-      data-testid="mode-interview" onClick={()=>onAgentModeChange('interview')}>
-      实战评估<small>不给提示，结束时看复盘</small></button>
-     <button type="button" aria-pressed={shownMode==='coaching'} disabled={busy}
-      data-testid="mode-coaching" onClick={()=>onAgentModeChange('coaching')}>
-      陪练反馈<small>讲方法并复测，标记为已辅导</small></button>
+  {!session&&<div className={desktop?'m-interview-lobby':undefined}>
+   <div className="interview-setup">
+    {jobKeyPoints&&<p className="fine-print d-job-points" data-testid="interview-job-points">
+     JD 重点：{jobKeyPoints.skills.length?jobKeyPoints.skills.join(' · '):jobKeyPoints.title}
+     <InfoTip text="按已选岗位 JD 原文词面匹配，仅作背景参考，不会硬筛题目也不会代答。" label="JD 重点说明"/>
+    </p>}
+    {onAgentModeChange&&<>
+     <span className="setup-label">面试模式<InfoTip text="模式在开场时固定，换模式请另开一场。陪练中讲过的主题会标记为「已辅导」，不做能力打分，也不计入实战表现。" label="面试模式规则"/></span>
+     <div className={desktop?'d-mode-switch':'mode-switch'} role="group" aria-label="面试模式"
+      data-testid="interview-mode-switch" data-mode={shownMode}>
+      <button type="button" aria-pressed={shownMode==='interview'} disabled={busy}
+       data-testid="mode-interview" onClick={()=>onAgentModeChange('interview')}>
+       实战评估<small>不给提示，结束后看复盘</small></button>
+      <button type="button" aria-pressed={shownMode==='coaching'} disabled={busy}
+       data-testid="mode-coaching" onClick={()=>onAgentModeChange('coaching')}>
+       陪练反馈<small>引用原答讲解并复测</small></button>
+     </div>
+    </>}
+    <label htmlFor="interview-bank">题库与版本<InfoTip text="仅显示已在「题库」页导入并启用的题库，点右侧刷新可重新读取。" label="题库说明"/></label>
+    <div className="bank-row">
+     <select id="interview-bank" value={bankChoice} onChange={e=>setBankChoice(e.target.value)} disabled={busy}>
+      {banks.length===0&&<option value="">暂无已启用题库</option>}
+      {banks.map(bank=><option key={`${bank.bank_id}|${bank.version}`} value={`${bank.bank_id}|${bank.version}`}>{bankLabel(bank)}</option>)}
+     </select>
+     <button type="button" className="text-button" disabled={busy} onClick={()=>void loadBanks().catch(e=>setError(interviewError(e)))}>刷新题库</button>
     </div>
-    <p className="fine-print">模式在开场时固定：换模式请另开一场。陪练中讲过的主题会标记为「已辅导」，
-     用来和实战场次区分；产品不做评分，也不会把讲解当成你的实战表现。</p>
-   </>}
-   <label htmlFor="interview-bank">题库与版本</label>
-   <div className="bank-row">
-    <select id="interview-bank" value={bankChoice} onChange={e=>setBankChoice(e.target.value)} disabled={busy}>
-     {banks.length===0&&<option value="">暂无已启用题库</option>}
-     {banks.map(bank=><option key={`${bank.bank_id}|${bank.version}`} value={`${bank.bank_id}|${bank.version}`}>{bankLabel(bank)}</option>)}
-    </select>
-    <button type="button" className="text-button" disabled={busy} onClick={()=>void loadBanks().catch(e=>setError(interviewError(e)))}>刷新题库</button>
+    <p className="fine-print m-interview-source-line" data-testid="interview-question-source">
+     {bankChoice?`题源：${banks.find(item=>`${item.bank_id}|${item.version}`===bankChoice)?.name??''}`:'请选择已启用题库'}
+     {' · '}
+     {assessmentMode==='live'?'真实模型（按账本计费）':'脚本演示（0 费用）'}
+    </p>
+    <label className="d-check-row interview-mistakes">
+     <input type="checkbox" checked={withMistakes} disabled={busy}
+      onChange={e=>setWithMistakes(e.target.checked)}/>
+     <span>先问最近做错的算法题<InfoTip text="勾选后首题将优先考察「算法练习」中标记为未做出/部分做出的错题，让你口述思路（不判题不打分）；若无错题记录则自动忽略。所选错题信息会随请求发给配置的模型。" label="错题带入说明"/></span>
+    </label>
+    <div className="m-interview-start-row">
+     <button className="primary" disabled={busy||!bankChoice||goalSnapshot.status==='CANCELLED'||pendingVisible} onClick={()=>void start()}>
+      {busy?getAsyncActionCopy('interview-start','submitting').buttonLabel:'开始整场面试 →'}</button>
+     {activeSessionId&&<button className="secondary" disabled={busy} onClick={()=>void openSession(activeSessionId)}>打开进行中的原场次</button>}
+    </div>
+    {goalSnapshot.status==='CANCELLED'&&<p className="error">当前求职目标已结束，请先新建或选择其他目标。</p>}
    </div>
-   <p className="fine-print" data-testid="interview-question-source">本场题目来自上面这份题库
-    {bankChoice?`（${banks.find(item=>`${item.bank_id}|${item.version}`===bankChoice)?.name??''}）`:''}；
-    岗位原文重点不会用来硬筛题目，也不会替你作答。</p>
-   <p className="fine-print">仅列出已启用题库；在「题库」页导入并启用后会出现在这里，也可以点「刷新题库」重新读取。
-    {assessmentMode==='live'
-     ?'本场会调用真实模型，按实际用量计费（费用以账本为准）。'
-     :'本场使用免费 scripted 流程演示，不启用真实模型调用。'}</p>
-   <label className="d-check-row interview-mistakes">
-    <input type="checkbox" checked={withMistakes} disabled={busy}
-     onChange={e=>setWithMistakes(e.target.checked)}/>
-    <span>先问最近做错的算法题（来自「算法练习」记录）</span></label>
-   <p className="fine-print">勾选后本场第一题就是你的错题，用来让你讲思路；教练模式会让你讲完后再听方法。
-    一场通常只讲一道：最多带 2 条记录，但讲完第一道会接着出复述题。这些题不打分：本产品不判算法题。
-    最近没有「没做出来 / 做出一部分」的记录时，勾选会被忽略。
-    题目名、你的复盘和粘贴的题面会随请求发给你配置的模型（离设备）。</p>
-   <button className="primary" disabled={busy||!bankChoice||goalSnapshot.status==='CANCELLED'||pendingVisible} onClick={()=>void start()}>
-    {busy?getAsyncActionCopy('interview-start','submitting').buttonLabel:'开始整场面试 →'}</button>
-   {goalSnapshot.status==='CANCELLED'&&<p className="error">当前求职目标已结束，请先新建或选择其他目标。</p>}
-   {activeSessionId&&<button className="secondary" disabled={busy} onClick={()=>void openSession(activeSessionId)}>打开进行中的原场次</button>}
+   {desktop&&historyBlock}
   </div>}
   {session&&activeExam&&<div className="interview-session d-exam-stage" data-session-id={session.id}>
    <div className="d-exam-qa-card" aria-label="面试问答区">
@@ -802,12 +804,12 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
      {question&&<div className="d-question-surface">
       <div className="d-question-meta">
        <div className="d-question-badges">
-        <span className="eyebrow">当前题 · {session.events.filter(e=>e.kind==='question').length}/{session.policy.max_questions}</span>
+        <span className="eyebrow">第 {session.events.filter(e=>e.kind==='question').length} / {session.policy.max_questions} 题</span>
         {(question.payload as QuestionPayload).source==='answer_followup'&&
-         <span className="tag brand" data-testid="interview-adaptive-followup">依据上一答追问 · 无已核验参考答案</span>}
+         <span className="tag brand" data-testid="interview-adaptive-followup">依据上一答追问<InfoTip text="临场动态追问无预设核验参考答案，重在考察真实推理过程。" label="追问说明"/></span>}
         {(question.payload as QuestionPayload).source==='jd_generated'&&
          <span className="tag brand" data-testid="interview-generated-source">{(question.payload as QuestionPayload).generated?.target_kind==='direction'
-          ?'岗位方向练习题':'按 JD 生成'} · 无已核验参考答案</span>}
+          ?'岗位方向练习题':'按 JD 生成'}<InfoTip text="动态生成题目无预设核验参考答案，仅作定向启发练习。" label="生成题说明"/></span>}
         {(question.payload as QuestionPayload).wiki&&
          <span className="tag" data-testid="interview-wiki-source">面试 Wiki v{(question.payload as QuestionPayload).wiki?.version}</span>}
        </div>
@@ -819,13 +821,13 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
      {!question&&isProcessing(session.status)&&<p className="muted">首题尚未生成，请稍候。</p>}
     </div>
     {session.status==='WAITING_FOR_USER'&&question&&<form className="interview-answer" onSubmit={e=>void submit(e)}>
-     <label htmlFor="interview-answer">你的整场面试回答</label>
+     <label htmlFor="interview-answer">你的回答</label>
      <div className="d-exam-editor-box">
       <textarea id="interview-answer" value={text} rows={8} maxLength={MAX_ANSWER_LENGTH} disabled={busy||expired}
-       placeholder="写下你的判断、依据，以及会怎样处理…（支持 Ctrl/⌘+Enter 提交，草稿自动本地保护）"
+       placeholder="写下你的判断、依据与处理思路…（Ctrl/⌘ + Enter 提交）"
        onKeyDown={e=>{if((e.metaKey||e.ctrlKey)&&e.key==='Enter'&&text.trim()&&!busy&&!expired&&!pendingVisible&&!savedAnswer){e.preventDefault();e.currentTarget.form?.requestSubmit();}}}
        onChange={e=>{setText(e.target.value);writeDraft(userId,session.id,question.id,e.target.value);}}/>
-      <div className="answer-toolbar"><span className="muted tabular"><span className="d-draft-dot" aria-hidden="true"/>{text.length}/{MAX_ANSWER_LENGTH} · {text.trim()?'草稿已本地保存':'请输入回答'}</span>
+      <div className="answer-toolbar"><span className="muted tabular"><span className="d-draft-dot" aria-hidden="true"/>{text.length} / {MAX_ANSWER_LENGTH}{text.trim()?' · 已暂存':''}</span>
        <button className="text-button" type="button" data-testid="answer-clarify"
         disabled={busy||expired||pendingVisible} onClick={()=>void clarifyQuestion()}>澄清题意</button>
        <button className="secondary" type="button" data-testid="answer-skip"
@@ -842,7 +844,7 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
      {explanations.map(event=>{
       const payload=event.payload as ExplanationPayload;
       return <article className="interview-explanation" key={event.id} data-testid="interview-explanation">
-       <span className="eyebrow">教练讲解 · {payload.origin==='real_model'?'模型输出，非标准答案':'脚本演示，不含讲解内容'}</span>
+       <span className="eyebrow">教练讲解<InfoTip text={payload.origin==='real_model'?'由模型实时生成的参考思路，非唯一标准答案。':'当前为脚本演示模式，不含真实模型讲解。'} label="讲解来源"/></span>
        <p>{payload.text}</p>
       </article>;
      })}
@@ -851,7 +853,7 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
      <strong>节奏提醒</strong>
      <p>本题建议时间已到，整场仍按服务端截止时间接收答案；可继续补充、提交现有思路，或点「跳过本题」。</p>
     </div>}
-    <details className="d-exam-meta-panel" open={explanations.length===0}>
+    <details className="d-exam-meta-panel">
      <summary>本场题源与说明</summary>
      <p className="fine-print" data-testid="interview-role-scope">
       题库与题型目前支持两个方向（Java 后端 / AI 应用）；自定义岗位会用你选的题库与对应方向出题，
@@ -885,14 +887,17 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
      <p>{payload.text}</p>
     </article>;
    })}
-   <p className="fine-print" data-testid="interview-role-scope">
-    题库与题型目前支持两个方向（Java 后端 / AI 应用）；自定义岗位会用你选的题库与对应方向出题，
-    不提供该岗位的专用评分。</p>
-   {Boolean((session.policy as {bank_source?:unknown}).bank_source)&&
-   <p className="fine-print" data-testid="interview-bank-source">
-    本场可从「你的题库 {((session.policy as {bank_source?:{bank_items?:number}}).bank_source?.bank_items)??0} 题」和
-    「角色基础 {((session.policy as {bank_source?:{role_pack_items?:number}}).bank_source?.role_pack_items)??0} 题」里选题；
-    用哪一条由面试官判断，不会因为库里没有合适题而停止。</p>}
+   <details className="d-exam-meta-panel" style={{marginBottom:'14px'}}>
+    <summary>本场题源与边界说明</summary>
+    <p className="fine-print" data-testid="interview-role-scope">
+     题库与题型目前支持两个方向（Java 后端 / AI 应用）；自定义岗位会用你选的题库与对应方向出题，
+     不提供该岗位的专用评分。</p>
+    {Boolean((session.policy as {bank_source?:unknown}).bank_source)&&
+    <p className="fine-print" data-testid="interview-bank-source">
+     本场可从「你的题库 {((session.policy as {bank_source?:{bank_items?:number}}).bank_source?.bank_items)??0} 题」和
+     「角色基础 {((session.policy as {bank_source?:{role_pack_items?:number}}).bank_source?.role_pack_items)??0} 题」里选题；
+     用哪一条由面试官判断，不会因为库里没有合适题而停止。</p>}
+   </details>
   {question&&!terminal&&<div className="d-question-surface">
    <div className="d-question-meta">
     <div className="d-question-badges">
@@ -913,12 +918,15 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
    {!question&&isProcessing(session.status)&&<p className="muted">首题尚未生成，请稍候。</p>}
    {session.status==='WAITING_CREDENTIALS'&&<p className="error">{runErrorLabel[session.run?.error_code??'']??'后台处理已暂停，请检查本机 Worker 配置。'}</p>}
    {session.status==='FAILED'&&<p className="error">本场失败：{runErrorLabel[session.run?.error_code??'']??session.run?.error_code??'后台任务未完成'}。已保存的记录仍可回读。</p>}
-   {terminal&&Boolean(report?.generated_questions)&&
-    <p className="fine-print" data-testid="review-generated-count">本场实际使用 {report?.generated_questions} 道按岗位生成的题。</p>}
-   {terminal&&Boolean(report?.adaptive_followup_count)&&
-    <p className="fine-print">本场依据回答临场追问 {report?.adaptive_followup_count} 次。</p>}
-   {terminal&&Boolean(report?.wiki_questions)&&
-    <p className="fine-print" data-testid="review-wiki-count">本场从 Wiki 复用了 {report?.wiki_questions} 个提问回合。</p>}
+   {terminal&&(Boolean(report?.generated_questions)||Boolean(report?.adaptive_followup_count)||Boolean(report?.wiki_questions))&&
+    <div className="m-review-pills">
+     {Boolean(report?.generated_questions)&&
+      <span className="tag" data-testid="review-generated-count">按岗位生成 {report?.generated_questions} 题</span>}
+     {Boolean(report?.adaptive_followup_count)&&
+      <span className="tag">临场追问 {report?.adaptive_followup_count} 次</span>}
+     {Boolean(report?.wiki_questions)&&
+      <span className="tag" data-testid="review-wiki-count">复用 Wiki {report?.wiki_questions} 轮</span>}
+    </div>}
    {terminal&&jdCoverage.length>0&&
     <details className="d-card" data-testid="review-jd-coverage">
      <summary>岗位考点 · 已问到 · 核心 {coreCoverage.filter(item=>item.asked_count>0).length}/{coreCoverage.length} 项 · 全部 {jdCoverage.filter(item=>item.asked_count>0).length}/{jdCoverage.length} 项</summary>
@@ -975,6 +983,6 @@ export function InterviewPanel({userId,goalId,goalVersion,goalStatus,onAuthLost,
     {expired&&<p className="error">已到服务端 deadline，提交已停用；输入仍保留。</p>}
    </form>}
   </div>}
-  {(!desktop||!session||session.status!=='WAITING_FOR_USER')&&historyBlock}
+  {(!desktop||(session&&session.status!=='WAITING_FOR_USER'))&&historyBlock}
  </section>;
 }

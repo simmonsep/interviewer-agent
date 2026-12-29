@@ -104,6 +104,9 @@
 }
 
 /* --- Slide-over Run Details Drawer (replaces permanent left clutter column) --- */
+.m-drawer-backdrop[hidden] {
+  display: none !important;
+}
 .m-drawer-backdrop {
   position: fixed;
   inset: 0;
@@ -292,9 +295,110 @@
   margin: 12px 0 8px;
 }
 
+/* --- Interview Lobby, Exam Room & Review Declutter --- */
+.desktop-shell .m-interview-banner {
+  padding: 10px 14px !important;
+  margin-bottom: 16px !important;
+}
+.desktop-shell .m-interview-banner .d-agent-banner-head {
+  margin: 0;
+}
+.desktop-shell .m-interview-lobby {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.desktop-shell .m-interview-lobby .interview-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.desktop-shell .m-interview-lobby .d-mode-switch {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+}
+.desktop-shell .m-interview-lobby .d-mode-switch button {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  justify-content: center !important;
+  gap: 4px !important;
+  padding: 12px 14px !important;
+  text-align: left !important;
+  white-space: normal !important;
+}
+.desktop-shell .m-interview-lobby .d-mode-switch button small {
+  display: block;
+  margin: 0 !important;
+  line-height: 1.4;
+}
+.desktop-shell .m-interview-lobby .bank-row .text-button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.desktop-shell .interview-report-grid {
+  grid-template-columns: 0.8fr 0.8fr 0.9fr 1.5fr !important;
+}
+.desktop-shell .interview-report-grid span:last-child strong {
+  font-size: 16px;
+  line-height: 1.35;
+}
+.desktop-shell .m-interview-lobby .interview-history {
+  margin-top: 0 !important;
+  padding-top: 0 !important;
+  border-top: none !important;
+  padding-left: 20px;
+  border-left: 1px solid var(--border-subtle, var(--d-line));
+}
+.desktop-shell .m-interview-lobby .setup-label,
+.desktop-shell .m-interview-lobby label[for="interview-bank"],
+.desktop-shell .interview-history .section-heading h2,
+.desktop-shell .d-review-block > h3 {
+  display: inline-flex;
+  align-items: center;
+}
+.desktop-shell .m-interview-source-line {
+  margin: -4px 0 4px;
+  color: var(--text-tertiary, var(--d-ink-3));
+}
+.desktop-shell .m-interview-start-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.desktop-shell .m-review-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 0 14px;
+}
+.desktop-shell .d-exam-progress .m-infotip {
+  margin-left: 0;
+}
+.desktop-shell .d-question-badges .tag {
+  display: inline-flex;
+  align-items: center;
+}
+.desktop-shell .interview-explanation .eyebrow {
+  display: inline-flex;
+  align-items: center;
+}
+
 /* --- Responsive: keep 1-column on narrow screens --- */
 @media (max-width: 960px) {
-  .desktop-shell .d-workbench {
+  .desktop-shell .d-workbench,
+  .desktop-shell .m-interview-lobby {
     grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .desktop-shell .m-interview-lobby .interview-history {
+    padding-left: 0;
+    padding-top: 18px !important;
+    border-left: none;
+    border-top: 1px solid var(--border-subtle, var(--d-line)) !important;
   }
 }

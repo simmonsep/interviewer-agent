@@ -4,6 +4,7 @@
 // scores. The `interview-report` test id stays on the facts block because existing suites read
 // the end reason and the scripted note from there.
 import {useId,useState} from 'react';
+import {InfoTip} from './InfoTip.tsx';
 import {observationLabel,reviewStopReason,type ReviewPresentation,type ReviewRetest} from './reviewPresentation.ts';
 import {copyMarkdown,downloadMarkdown,interviewReviewMarkdown} from './reviewExport.ts';
 
@@ -76,22 +77,20 @@ export function InterviewReview({review,busy,desktop,onOpenApplications,onStartA
    </div>}
 
    <section className="d-review-block" data-testid="interview-report" aria-label="本次结果">
-    <h3>本次结果</h3>
+    <h3>本次结果<InfoTip text="报告不作正式评分，个人经历与能力均未经外部核验；考中反馈由服务端隐藏，仅在终态展示。" label="报告边界说明"/></h3>
     {facts?<>
      <div className="interview-report-grid">
       <span>题目 <strong>{facts.questions}</strong></span><span>回答 <strong>{facts.answers}</strong></span>
       <span>答题观察 <strong>{facts.observations}</strong></span>
       <span>结束原因 <strong>{reviewStopReason(facts.stopReason)}</strong></span>
      </div>
-     {facts.assisted>0&&<p className="fine-print" data-testid="assisted-note">本场有 {facts.assisted} 条回答标记为「已辅导」（陪练中讲过方法的主题）。
-      这些不计入实战表现；查看复盘时以原回答为准，不要把讲解当成你的答案。</p>}
+     {facts.assisted>0&&<p className="fine-print" data-testid="assisted-note">含 {facts.assisted} 条「已辅导」回答（不计入实战表现，以原回答为准）。</p>}
      {review.skills.length>0&&<p className="fine-print" data-testid="review-skills">
-      本场技能：{review.skills.map(skill=>`${skill.origin==='user_install'?'用户安装':'预装'}「${skill.name}」v${skill.version}`).join(' · ')}。
-      技能只影响提问方式，不参与评分。</p>}
+      本场技能：{review.skills.map(skill=>`${skill.name} v${skill.version}`).join(' · ')}
+     </p>}
      {review.modelSummary&&<p className="interview-summary">{review.modelSummary}</p>}
-     {review.mode==='scripted'&&<p className="fine-print">本次是脚本流程演示，观察只用于核对关联与展示，不代表真实模型评价。</p>}
-     {facts.unreviewed>0&&<p className="fine-print">有 {facts.unreviewed} 条回答尚未形成观察，本场不作正确性判断。</p>}
-     <p className="fine-print">报告不作正式评分，个人经历与能力均未经外部核验；考中反馈由服务端隐藏，仅在终态展示。</p>
+     {review.mode==='scripted'&&<p className="fine-print">脚本流程演示，观察仅作流程核对，不代表模型评价。</p>}
+     {facts.unreviewed>0&&<p className="fine-print">有 {facts.unreviewed} 条回答尚未形成观察。</p>}
     </>:<p className="muted">这场还没有可读的报告。</p>}
    </section>
 
@@ -146,8 +145,7 @@ export function InterviewReview({review,busy,desktop,onOpenApplications,onStartA
 
    {review.observations.length>0&&<section className="d-review-block" data-testid="review-observations"
     aria-label="事实与观察">
-    <h3>复盘 · 事实与观察</h3>
-    <p className="fine-print">每条观察都引用你的原回答与一条参考来源；这是关联核对，不是能力评分。</p>
+    <h3>复盘 · 事实与观察<InfoTip text="每条观察均同时引用你的原回答与参考来源摘录，仅作事实核对，不是能力打分。" label="观察依据说明"/></h3>
     {review.observations.map(observation=><article className={`interview-observation d-obs-card${observation.correction?' is-retracted':''}`} key={observation.id}>
      <div className="d-obs-head">
       <div style={{display:'flex',alignItems:'center',gap:'8px',flexWrap:'wrap'}}>
@@ -173,19 +171,17 @@ export function InterviewReview({review,busy,desktop,onOpenApplications,onStartA
       return <div className="d-review-retest" data-testid={`review-retest-${observation.id}`}>
        <div className="d-retest-row">
         <div className="d-retest-main">
-         <span className="eyebrow">可以练这一题 · {drill.topicTitle}</span>
+         <span className="eyebrow">定向复测 · {drill.topicTitle}</span>
          <p className="d-review-retest-question">{drill.question}</p>
-         <p className="fine-print">来源：本场这条观察（原答见上）· 题库版次 {drill.packVersion}。
-          {drill.assisted?'这条回答是在辅导后给出的，不能当作独立能力。':'这是同一主题的新情景，不是能力评分。'}</p>
         </div>
         <div className="d-review-retest-actions" style={{display:'flex',alignItems:'center',gap:'10px',flexWrap:'wrap'}}>
          {onStartRetest&&<button type="button" className="d-btn-soft" disabled={busy}
           data-testid={`review-start-retest-${observation.id}`}
           onClick={()=>onStartRetest(drill)}>练这一题</button>}
+         <InfoTip text={`来源：本场观察（题库 v${drill.packVersion}）。点击会开启新一场定向陪练且首题即本题，不修改原场记录。`} label="定向复测说明"/>
          <a href={drill.referenceUrl} target="_blank" rel="noopener noreferrer">参考来源 ↗</a>
         </div>
        </div>
-       <p className="fine-print">点「练这一题」会开一场定向陪练，首题就是上面的建议题；作答记在新的一场，不改这次记录。已有进行中的场次时会先让你继续原场。</p>
       </div>;
      })()}
     </article>)}
