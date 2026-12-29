@@ -1,0 +1,37 @@
+# Caddy variant of the reverse proxy: automatic HTTPS (Let's Encrypt issue + renew).
+# Use either this file or deploy/nginx.conf.example in front of the API, not both.
+#
+#   docker run -d --name interview-proxy --network <compose network> \
+#     -p 80:80 -p 443:443 -v ./deploy/Caddyfile.example:/etc/caddy/Caddyfile:ro \
+#     -v caddy-data:/data caddy:2-alpine
+#
+# Replace the address with your own domain and keep ACME_EMAIL in the environment.
+
+{
+	email {$ACME_EMAIL:admin@example.com}
+}
+
+interview.example.com {
+	encode zstd gzip
+	# Same 5 MB ceiling as the nginx template and the API boundary.
+	request_body {
+		max_size 5MB
+	}
+
+	# -1 disables response buffering, which is what makes SSE and the
+	# operation event stream arrive token by token.
+	reverse_proxy api:3100 {
+		flush_interval -1
+		transport http {
+			read_timeout 300s
+		}
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+}

@@ -135,6 +135,10 @@ def create_app(settings: Settings | None = None, static_dir: Path | None = None,
         if model_config_path is not None:
             from interview_agent.model_settings.routes import routes as model_settings_routes
             app.include_router(model_settings_routes())
+        # Off unless INTERVIEW_AGENT_RATE_LIMIT_ENABLED is set: the offline suites and the
+        # browser regressions inject their own limits instead of inheriting production ones.
+        from interview_agent.api.rate_limit import RateLimitMiddleware
+        app.add_middleware(RateLimitMiddleware)
         app.add_middleware(ApiBoundary, origin=settings.origin)
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
         if static_dir is not None:

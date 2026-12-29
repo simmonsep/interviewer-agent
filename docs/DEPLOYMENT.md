@@ -72,6 +72,21 @@ docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod up -d
 - [ ] `deploy/runtime/*.json` 里只有本机角色口令，没有公网地址；`INTERVIEW_AGENT_OTLP_ENDPOINT` 只填回环或 https。
 - [ ] 首次运行后 `docker compose logs migrate` 显示迁移已应用且 checkpointer `schema_usage: true`。
 
+## 反向代理二选一：Nginx 或 Caddy
+
+- **Nginx**（`deploy/nginx.conf.example`）：手动管理证书；文件里已含 `limit_req_zone auth_zone/api_zone` 与 `limit_req_status 429`，与应用内限流形成两层。
+- **Caddy**（`deploy/Caddyfile.example`）：自动申请和续期 Let's Encrypt 证书，`flush_interval -1` 保证 SSE 不被缓冲，安全头与 5 MB 请求体上限与 Nginx 样例一致。两者只选其一。
+
+## 限流（网关 + 应用双层）
+
+- 应用层（FastAPI）：环境变量 `INTERVIEW_AGENT_RATE_LIMIT_ENABLED=1` 开启；`/health` 永久豁免；三档默认值：`auth` 20 次/60 秒、`expensive`（所有非 GET 写操作）30 次/60 秒、`default` 120 次/60 秒。超限返回 429、`Retry-After` 与 `X-RateLimit-Limit/Remaining/Reset` 头。
+- 网关层（Nginx）：`auth_zone` 10 次/分、`api_zone` 120 次/分，超限同样 429。
+- 默认关闭应用层限流，离线测试与浏览器回归不受影响。
+
+## 镜像自动构建与发布
+
+`.github/workflows/docker-publish.yml`：推送 `v*` 标签或手动触发；权限仅 `contents: read` + `packages: write`；用 buildx + metadata + build-push 推送到 `ghcr.io/<owner>/<repo>`。SSH 滚动部署是可选的注释块，全部取值来自仓库 secrets，文件里没有真实 IP 或密钥。
+
 ## 与 OTLP 观测栈联用
 
 ```bash

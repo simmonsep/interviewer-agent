@@ -11,7 +11,7 @@
 
 <p>
   <a href="https://github.com/simmonsep/interviewer-agent/releases">
-    <img src="https://img.shields.io/badge/release-v1.0.0-115e59?style=flat-square" alt="Release v1.0.0" />
+    <img src="https://img.shields.io/badge/release-v1.0.1-115e59?style=flat-square" alt="Release v1.0.1" />
   </a>
   <a href="https://github.com/simmonsep/interviewer-agent/actions/workflows/pr-checks.yml">
     <img src="https://github.com/simmonsep/interviewer-agent/actions/workflows/pr-checks.yml/badge.svg" alt="PR Checks" />
@@ -21,7 +21,7 @@
   </a>
   <img src="https://img.shields.io/badge/backend-FastAPI%20%7C%20LangGraph%20%7C%20PostgreSQL%20%7C%20Redis-2563eb?style=flat-square" alt="Backend Stack" />
   <img src="https://img.shields.io/badge/frontend-React%2019%20%7C%20Vite%20%7C%20Tauri%20%7C%20H5-7c3aed?style=flat-square" alt="Frontend Stack" />
-  <img src="https://img.shields.io/badge/offline%20%2B%20full%20gates-1409%20%2B%20257%20passed-15803d?style=flat-square" alt="Gates Passed" />
+  <img src="https://img.shields.io/badge/offline%20%2B%20full%20gates-1419%20%2B%20257%20passed-15803d?style=flat-square" alt="Gates Passed" />
 </p>
 
 <p>
@@ -294,7 +294,8 @@ pnpm --dir apps/web build
 
 | 版本 / Tag | 核心里程碑 |
 | --- | --- |
-| **`v1.0.0`**（当前 `main`） | **企业级 Agent 可观测性、统一 Eval Harness、多模型混沌韧性、容器化交付与数据生命周期**：① **可观测性与 Prompt 版本注册**：`prompts/registry.py`（5 个核心 Prompt SHA-256 自动打进 Span）、`observability.py` 敏感键三层脱敏与可选 OTLP/Jaeger 导出（`docker-compose.observability.yml`）、3 个只读查询 API 与设置页 **Trace 瀑布流甘特图 / 多模型 P50·P95 延迟与成本对比看板**；② **统一 Eval Harness & CI 质量门禁**：新增 64 样本离线评测集量化 `Tool Selection`、`Tool Arguments（First-Pass/Post-Repair/Recovery）`、`TSR`、`Faithfulness`，收口至 `evaluation.suite_report` CLI 并锁定基线接入 PR CI 防回退；③ **多模型容错与生产容器化**：`response_normalizer.py` 容错代码块/尾逗号、`BudgetedTransport` `{429,502,503}` 账本内受控退避重试与 20 项混沌测试套件、多阶段 `Dockerfile` + `docker-compose.prod.yml` + Nginx SSE 代理样例 + `docs/DEPLOYMENT.md`；④ **长期求职数据管理**：目标软归档/恢复（迁移 `060`）与白名单脱敏个人数据一键导出/单事务幂等恢复。离线 pytest **1409 passed** + 全量 38 文件 **257 passed / 0 failed**。 |
+| **`v1.0.1`**（当前 `main`） | **线上双层防刷限流、自动 HTTPS 与 CI/CD 镜像发布**：新增纯标准库 FastAPI 分级滑动窗口限流中间件（`api/rate_limit.py`：`auth/expensive/default` + `429 Retry-After` + `X-RateLimit-*` + `/health` 豁免）、Nginx `limit_req_zone` 双层防刷、Caddy 自动 HTTPS/SSE 反向代理样例（`deploy/Caddyfile.example`）以及 GitHub Actions 自动构建并推送 GHCR 工作流（`.github/workflows/docker-publish.yml`）。离线 pytest **1419 passed** + 全量 38 文件 **257 passed / 0 failed**。 |
+| **`v1.0.0`** | **企业级 Agent 可观测性、统一 Eval Harness、多模型混沌韧性、容器化交付与数据生命周期**：① **可观测性与 Prompt 版本注册**：`prompts/registry.py`（5 个核心 Prompt SHA-256 自动打进 Span）、`observability.py` 敏感键三层脱敏与可选 OTLP/Jaeger 导出（`docker-compose.observability.yml`）、3 个只读查询 API 与设置页 **Trace 瀑布流甘特图 / 多模型 P50·P95 延迟与成本对比看板**；② **统一 Eval Harness & CI 质量门禁**：新增 64 样本离线评测集量化 `Tool Selection`、`Tool Arguments（First-Pass/Post-Repair/Recovery）`、`TSR`、`Faithfulness`，收口至 `evaluation.suite_report` CLI 并锁定基线接入 PR CI 防回退；③ **多模型容错与生产容器化**：`response_normalizer.py` 容错代码块/尾逗号、`BudgetedTransport` `{429,502,503}` 账本内受控退避重试与 20 项混沌测试套件、多阶段 `Dockerfile` + `docker-compose.prod.yml` + Nginx SSE 代理样例 + `docs/DEPLOYMENT.md`；④ **长期求职数据管理**：目标软归档/恢复（迁移 `060`）与白名单脱敏个人数据一键导出/单事务幂等恢复。 |
 | **`v0.9.0`** | **面向开源大众的通用化与体验升级**：① 全链路引入通用自建角色 `general`（迁移 `058`、纯方法论兜底题包、外置可扩展 `concepts.json`、停用词与轻量英文词形归一化）及 HR 话术适配实习/校招/社招；② 本地回环 Ollama 免 Key 放行 + 个人请求超时（15–300 s）与费用保护上限解耦（迁移 `059`）；③ 简历新增 `.md` / `.txt` 上传与图片 PDF 友好指引；④ 前端新增演练模式顶栏徽章、单场/综合复盘一键导出 Markdown、Provider 快捷预设与首次 3 步引导卡；⑤ 补齐 `docker-compose.yml`、跨平台一键启动器 `scripts/dev-up.py`、GitHub Actions 离线 PR CI、长场 `question_id→answer_id` 回溯、正式面试 `source_session_id` 隔离纵深与全错误码 `repair_hint` 契约。 |
 | **`v0.8.0`** | **BossHunter 本机环回连接器 + 面栈出题形式画像（Beta）合入正式主线**：新增默认关闭的 `bosshunter-local` 只读环回连接器（迁移 `057`、严格 `127.0.0.1`/`localhost` SSRF 护栏、零外部源码拷贝、岗位快照自动去重并打通多阶段面试）；正式合入面栈出题形式画像并在设置页提供「面经出题形式参考（Beta）」三档开关（`off / shadow / on`，默认 `off`）。全量 38 文件 pytest **257 passed / 0 failed**。 |
 | **`v0.7.0`** | **多阶段面试主线 + E2（RAG & Wiki）评测与主链加固**：新增一面 → 二面 → 三面 → 综合复盘（迁移 `055`–`056`）、服务端跨面主问去重、二面深度场景能力路由、高信号跨轮交接（≤3 条）、8 节点 Wiki 复用漏斗、S01–S12 安全竞态回归、冻结题面修复载荷与 32 KiB 确定性上下文裁剪（32 文件 pytest **217 passed / 0 failed**）。默认检索策略保持 `R2`，外部业务画像保持可关闭实验开关。 |
