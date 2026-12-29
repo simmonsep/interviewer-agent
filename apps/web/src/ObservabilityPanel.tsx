@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useState} from 'react';
 import {api,describeError} from './api.ts';
+import {InfoTip} from './InfoTip.tsx';
 import {
  abnormalShare,buildTimelineTicks,buildWaterfallRows,costFromNano,formatCostCny,
  formatDurationMs,formatTokens,type TraceDetail,type TraceList,type TraceSpan,type UsageView,
@@ -80,6 +81,13 @@ export function ObservabilityPanel(){
     api<TraceList>(`/api/observability/traces?limit=30&status=${filter}`),
    ]);
    setUsage(usageValue);setTraces(tracesValue);
+   if(tracesValue.items.length>0){
+    const firstId=tracesValue.items[0].trace_id;
+    setDetail(current=>current&&tracesValue.items.some(item=>item.trace_id===current.trace.trace_id)?current:null);
+    api<TraceDetail>(`/api/observability/traces/${firstId}`).then(value=>{
+     setDetail(current=>current??value);
+    }).catch(()=>{});
+   }else{setDetail(null);}
   }catch(e){setError(describeError(e));}
   finally{setBusy(false);}
  },[filter]);
@@ -94,10 +102,11 @@ export function ObservabilityPanel(){
  const summary=usage?.summary;
 
  return <section className="d-set-group" data-testid="observability-panel" aria-label="可观测性与用量">
-  <header className="d-card-head"><h3>可观测性与用量</h3>
+  <header className="d-card-head">
+   <h3>可观测性与用量<InfoTip text="本地只读数据：聚合本机 Trace 文件与你自己的模型调用账本，不外发任何内容。" label="数据来源说明"/></h3>
    <button type="button" className="text-button" disabled={busy} onClick={()=>void load()}
-    data-testid="obs-refresh">刷新</button></header>
-  <p className="hint">本地只读数据：本机 Trace 文件与你自己的模型调用账本，不外发任何内容。</p>
+    data-testid="obs-refresh">刷新</button>
+  </header>
   {error&&<p className="error" role="alert" data-testid="obs-error">{error}</p>}
 
   <div className="d-obs-kpis" data-testid="obs-kpis">

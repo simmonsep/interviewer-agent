@@ -5,6 +5,7 @@
 // only stage mutations. The component never decides the order - the server owns it.
 import {useEffect,useState} from 'react';
 import {api,post,ApiError} from './api.ts';
+import {InfoTip} from './InfoTip.tsx';
 import {copyMarkdown,downloadMarkdown,stageReviewMarkdown} from './reviewExport.ts';
 
 export type StageItem={id:string;stage_key:string;ordinal:number;display_name:string;
@@ -75,10 +76,12 @@ export function StageTrail({goalId,onPrepareStage,disabled=false}:{goalId:string
   const groups=['多场有证据','单场观察','未覆盖'];
   return <div className="d-stage-trail" data-testid="stage-trail" aria-label="多阶段练习">
     <div className="d-stage-trail-head">
-      <strong>多阶段练习</strong>
-      <span className="fine-print">{done}/{process.stages.length} 已完成 · {process.history_policy==='continuous'?'连续训练':'独立评价'}</span>
+      <span className="d-stage-trail-meta">
+        <strong>多阶段练习</strong>
+        <span className="fine-print">{done}/{process.stages.length} · {process.history_policy==='continuous'?'连续训练':'独立评价'}</span>
+      </span>
       {/* Default stays quick; a full simulation (12 questions) must be chosen on purpose. */}
-      <label className="fine-print">题量
+      <label className="fine-print d-stage-profile-select">题量
         <select aria-label="题量档位" data-testid="stage-profile" value={profile}
           disabled={busy} onChange={event=>setProfile(event.target.value as 'quick'|'full')}>
           <option value="quick">快速（4 题）</option>
@@ -94,8 +97,8 @@ export function StageTrail({goalId,onPrepareStage,disabled=false}:{goalId:string
           <div className="d-stage-title"><strong>{stage.display_name}</strong>
             <span className={`tag ${stage.status==='COMPLETED'?'done':stage.status==='IN_PROGRESS'?'warn':''}`}>{STATUS_LABEL[stage.status]??stage.status}</span>
             {stage.attempt_count>1&&<span className="fine-print">第 {stage.attempt_count} 次</span>}
+            {stage.stage_goal&&<InfoTip text={stage.stage_goal} label={`${stage.display_name} 考察目标`}/>}
           </div>
-          {stage.stage_goal&&<p className="fine-print">{stage.stage_goal}</p>}
           <div className="d-stage-actions">
             {['READY','PENDING'].includes(stage.status)&&onPrepareStage&&
               <button type="button" className="primary" disabled={busy||disabled}

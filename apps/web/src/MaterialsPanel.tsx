@@ -3,6 +3,7 @@ import {api,post,ApiError,describeError} from './api.ts';
 import {getAsyncActionCopy} from './asyncActionCopy.ts';
 import {OperationErrorDetails,errorDetailOf,type OperationErrorDetail} from './OperationErrorDetails.tsx';
 import {notifyDataChanged} from './dataEvents.ts';
+import {InfoTip} from './InfoTip.tsx';
 import {ResumeTimeline} from './ResumeTimeline.tsx';
 
 interface Source{id:string;name:string;format:string;text:string;material_revision:number;content_sha256:string;
@@ -300,16 +301,13 @@ export function MaterialsPanel({goalId,version,goalStatus,cancelled,resumeFocus=
       in a card header. */}
   <header className="d-pane-head d-mat-pane-head" data-testid="materials-head">
    <div className="d-mat-head-title-row">
-    <h1>材料与简历</h1>
+    <h1>材料与简历<InfoTip text="所有简历改写均逐句溯源原文，绝不编造未经确认的经历。" label="零编造原则说明"/></h1>
     {goalTitle&&<span className="d-pane-goal d-mat-goal-pill" data-testid="materials-goal">{goalTitle}</span>}
    </div>
-   <div className="d-mat-head-meta">
-    <p>{view.sources.length===0
-     ? '先把真实经历放进来。后续简历修改只会基于你确认过的内容。'
-     : `已保存 ${view.sources.length} 份材料。后续简历修改只会基于这些内容。`}</p>
-    {jobKeyPoints&&<p className="fine-print d-job-points" data-testid="materials-job-points">
-     岗位重点（来自岗位原文）：{jobKeyPoints.skills.length?jobKeyPoints.skills.join(' · '):'JD 中没有匹配到已知技能词'}</p>}
-   </div>
+   {jobKeyPoints&&<div className="d-mat-head-meta">
+    <p className="fine-print d-job-points" data-testid="materials-job-points">
+     JD 重点：{jobKeyPoints.skills.length?jobKeyPoints.skills.join(' · '):'未匹配到已知技能词'}</p>
+   </div>}
   </header>
   {resumeFocus&&<div className="d-agent-banner" data-testid="resume-agent-banner">
     <div className="d-agent-banner-head"><span className="d-agent-badge" aria-hidden="true">AI</span>
@@ -330,12 +328,11 @@ export function MaterialsPanel({goalId,version,goalStatus,cancelled,resumeFocus=
   <section className="card d-card d-mat-master" aria-label="材料来源">
    <div className="d-mat-master-head">
     <div className="d-mat-master-title">
-     <h2>材料来源</h2>
-     <p className="muted">先把真实经历放进来。分析只从原文取句，不会替你编造经历。</p>
+     <h2>材料来源<InfoTip text="放入你的真实项目与实习经历；分析只从原文取句，不会编造事实。" label="材料来源说明"/></h2>
     </div>
     <span className="d-mat-count-pill d-num d-num-sm">{view.sources.length} 份</span>
    </div>
-   {view.sources.length===0?<p className="fine-print d-mat-empty-hint">还没有材料。上传 PDF / DOCX 或粘贴一段项目与实习经历即可开始。</p>:
+   {view.sources.length===0?<p className="fine-print d-mat-empty-hint">上传 PDF / DOCX / MD / TXT 或粘贴一段经历即可开始。</p>:
     <div className={`d-source-list${view.sources.length>=2?' is-multi':''}`}>{view.sources.map(source=><div className="d-source" key={source.id}>
      <div className="d-source-head"><strong>{source.name}</strong>
       <span className="tag">{source.format==='markdown'?'Markdown':'纯文本'}</span>
@@ -348,7 +345,7 @@ export function MaterialsPanel({goalId,version,goalStatus,cancelled,resumeFocus=
      onChange={event=>void uploadFile(event)}/>
     <button type="button" className="secondary" disabled={busy||fileBusy}
      onClick={()=>fileInput.current?.click()}>从 PDF / DOCX / MD / TXT 导入</button>
-    <span className="fine-print">最多 2 MB；只提取文字。图片/扫描型 PDF 读不出来，可改传文字版 PDF、DOCX、Markdown(.md) 或纯文本(.txt)。</span>
+    <span className="fine-print">PDF / DOCX / MD / TXT · ≤ 2 MB<InfoTip text="仅提取可复制文本；图片或扫描版 PDF 无法读取，可改传文字版 PDF、DOCX、Markdown 或纯文本。" label="文件导入限制"/></span>
    </div>}
    {filePreview&&<div className="d-file-preview" data-testid="file-preview">
     <div className="d-file-preview-head"><strong>{filePreview.filename}</strong>
@@ -390,10 +387,9 @@ export function MaterialsPanel({goalId,version,goalStatus,cancelled,resumeFocus=
 
    {view.facts.length>0&&<div className="d-mat-subblock" aria-label="已确认依据">
     <div className="d-mat-subhead">
-     <h3>已确认依据</h3>
+     <h3>已确认依据<InfoTip text="从材料原文提取并经你确认的真实事实，供生成初稿直接引用，绝不编造经历。" label="已确认依据说明"/></h3>
      <span className="d-mat-count-pill d-num d-num-sm">{view.facts.length} 条</span>
     </div>
-    <p className="muted">从材料原文中提取并经你确认的真实事实，供「生成初稿」直接引用，确保简历不编造经历。</p>
     <ul className="d-facts">{view.facts.map(fact=><li key={fact.id}>
      <span className="tag d-fact-kind" data-kind={fact.kind}>{kinds[fact.kind]??fact.kind}</span>
      <span className="d-fact-quote">{fact.quote}</span>
@@ -405,8 +401,7 @@ export function MaterialsPanel({goalId,version,goalStatus,cancelled,resumeFocus=
   <section className="card d-card d-mat-master" aria-label="材料处理">
    <div className="d-mat-master-head">
     <div className="d-mat-master-title">
-     <h2>生成与导入简历</h2>
-     <p className="muted">选择智能改写（推荐）或直接将原文导入为简历版本，所有产出均保留历史版本可回退。</p>
+     <h2>生成与导入简历<InfoTip text="所有产出均保留历史版本，可随时回退或对比。" label="版本保留说明"/></h2>
     </div>
    </div>
    <div className={`d-mat-paths${view.sources.length>0?' is-two-col':''}`}>
@@ -415,9 +410,7 @@ export function MaterialsPanel({goalId,version,goalStatus,cancelled,resumeFocus=
       <strong>智能整理与改写</strong>
       <span className="tag">{materialLive?'真实模型':'剧本流程'}</span>
      </div>
-     <p className="fine-print">{materialLive
-      ? '「按材料改写」直接读取已保存材料生成完整初稿（按实际用量记账），无需先点「分析材料」；也可先分析提取事实再生成初稿。'
-      : '「按材料改写」直接读取已导入原文生成完整初稿，无需先点「分析材料」；也可先分析材料挑句确认后再生成初稿。'}</p>
+     <p className="fine-print">基于已存材料生成定向简历初稿，或先提取事实再生成。</p>
      <div className="d-run-actions">
       <button type="button" className="primary" disabled={busy||cancelled||active||view.sources.length===0} onClick={()=>void startRun('rewrite')}>按材料改写</button>
       <button type="button" className="secondary" disabled={busy||cancelled||active||view.sources.length===0} onClick={()=>void startRun('analyze')}>分析材料</button>
@@ -431,10 +424,10 @@ export function MaterialsPanel({goalId,version,goalStatus,cancelled,resumeFocus=
       <strong>原文直接导入</strong>
       <span className="tag">0 模型调用</span>
      </div>
-     <p className="fine-print">把已上传的原文直接作为一份简历版本；不调用模型，也不新增或改写任何事实。</p>
+     <p className="fine-print">直接将上传原文作为简历版本，不改写任何事实。</p>
      <div className="d-run-actions">
       <button type="button" className="secondary" data-testid="resume-import" disabled={importing||busy||cancelled}
-       onClick={()=>void importResume()}>{importing?'正在导入…':'导入为简历（原文，0 调用）'}</button>
+       onClick={()=>void importResume()}>{importing?'正在导入…':'导入为简历（原文）'}</button>
      </div>
     </div>}
    </div>

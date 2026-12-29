@@ -4,6 +4,7 @@ import type {ResearchCommands,ResearchSelection} from './JobResearchPanel.tsx';
 import {MaterialsPanel} from './MaterialsPanel.tsx';
 import {ModelSettingsSection} from './ModelSettingsPanel.tsx';
 import {FirstRunGuide} from './FirstRunGuide.tsx';
+import {InfoTip} from './InfoTip.tsx';
 import {ObservabilityPanel} from './ObservabilityPanel.tsx';
 import {DataBackupPanel} from './DataBackupPanel.tsx';
 import {AgentPolicySection} from './AgentPolicySection.tsx';
@@ -93,6 +94,7 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
  const [goalSheetOpen,setGoalSheetOpen]=useState(false);
  const [moreSheetOpen,setMoreSheetOpen]=useState(false);
  const [mobileAiOpen,setMobileAiOpen]=useState(false);
+ const [runDetailsOpen,setRunDetailsOpen]=useState(false);
  type SettingGroup='appearance'|'autonomy'|'model'|'observability'|'local';
  const [activeSettingGroup,setActiveSettingGroup]=useState<SettingGroup>('appearance');
  const mobileAiRef=useRef<HTMLTextAreaElement|null>(null);
@@ -723,13 +725,13 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
  const num=(text:string|number)=><span className="d-num">{text}</span>;
  const interviewLine=(()=>{
   if(!ctx?.sessionId)return pane==='interview'?'尚未开场':'';
+  // Inside active Q&A, the room header already displays question progress & countdown.
+  if(answering)return <>场次 {num(ctx.sessionId.slice(0,8))}</>;
   const index=Math.min(Math.max(ctx.questionIndex,1),ctx.maxQuestions||ctx.questionIndex);
   const status=statusLabel[ctx.status??'']??ctx.status;
   return <>
    第 {num(`${index}/${ctx.maxQuestions}`)}{' 题 · '}
    {ctx.terminal?status:<>{'剩余 '}{num(formatRemaining(remaining))}</>}
-   {!ctx.terminal&&status?` · ${status}`:''}
-   {' · 场次 '}{num(ctx.sessionId.slice(0,8))}
   </>;
  })();
  // F07Z-77: a short handle for the current account. The local part of the address is what
@@ -919,26 +921,25 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
        <div className="d-wb-header-main">
         <div className="d-wb-header-tags">
          <span className={`tag ${goalView.tone==='success'?'done':goalView.tone==='warning'?'warn':'brand'}`}>{trainingStatus??goalView.status}</span>
-         {goalView.detail&&<span className="tag" data-testid="workbench-goal-detail">{goalView.detail}</span>}
         </div>
         <h1 className="d-wb-title" data-testid="workbench-goal">{goalView.title}</h1>
-        <p className="d-wb-sub">{goalView.meta}</p>
+        {goalView.meta&&<p className="d-wb-sub">{goalView.meta.replace(/\s*·\s*目标已确认$/,'')}</p>}
        </div>
        <div className="d-wb-header-actions">
+        <button type="button" className="text-button" data-testid="workbench-refresh"
+         disabled={busy} onClick={()=>void refresh()}>刷新</button>
         <button type="button" className="secondary" onClick={()=>setFormOpen(open=>!open)}>
          {formOpen?'收起条件':'调整条件'}
         </button>
         <button type="button" className="secondary" data-testid="workbench-primary"
          disabled={busy||goal.status==='CANCELLED'} onClick={primaryAction}>{primaryLabel}</button>
         <button type="button" className="text-button" data-testid="agent-rail-jump"
-         onClick={()=>{const el=document.getElementById('agent-rail') as HTMLDetailsElement|null;
-          if(!el)return;el.open=true;el.scrollIntoView({block:'start',behavior:'smooth'});}}>运行详情</button>
+         onClick={()=>setRunDetailsOpen(true)}>运行详情</button>
        </div>
       </header>
       :<div className="d-pane-head d-pane-head-actions"><h1>{goalLoading?'正在读取目标':goalRoutePending?'目标没有读出来':'先从一句求职意向开始'}</h1>
        <button type="button" className="text-button" data-testid="agent-rail-jump"
-        onClick={()=>{const el=document.getElementById('agent-rail') as HTMLDetailsElement|null;
-         if(!el)return;el.open=true;el.scrollIntoView({block:'start',behavior:'smooth'});}}>查看运行详情</button>
+        onClick={()=>setRunDetailsOpen(true)}>运行详情</button>
       </div>}
      {goal&&goalJustCreated&&!careerHandoff&&progress?.currentStage==='materials'&&
       <p className="notice" data-testid="goal-created-next">{getAsyncActionCopy('goal-create','success').feedbackTitle}。{getAsyncActionCopy('goal-create','success').feedbackBody}</p>}
@@ -994,21 +995,6 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
       </div>
      </div>}
      {!goalRoutePending&&<div className="d-workbench">
-      <aside className="d-workbench-left" aria-label="运行详情与原始记录">
-       <details className="d-side-details d-coordinator-details" id="agent-rail" open>
-        <summary>运行详情与协调器</summary>
-        <AgentConsole goal={goal} onOpenPane={openAgentPane} onFocusInput={focusAgentInput}
-         trainingTask={Boolean(prepState&&['PENDING','RUNNING','WAITING_FOR_USER','SUCCEEDED'].includes(prepState.status))}
-         onOpenTraining={()=>{
-          const el=document.querySelector('[data-testid="workbench-next-action"]') as HTMLElement|null;
-          el?.scrollIntoView({block:'center',behavior:'smooth'});}}
-         onWorkflow={setAgentFlow} onChanged={()=>void refresh()}/>
-       </details>
-       {goal&&<details className="d-side-details" id="d-raw" open>
-        <summary>原始输入记录（{goal.steps.length}）</summary>
-        {goal.steps.map(step=><article className="career-message" key={step.id}><p style={{whiteSpace:'pre-wrap'}}>{step.message}</p><small>{phases[step.status]??step.status}</small></article>)}
-       </details>}
-      </aside>
       <div className="d-workbench-main">
        <FirstRunGuide goalId={goal?.id}
         onOpenSettings={()=>{setSettingsTab('general');navigatePane('settings');}}
@@ -1040,7 +1026,7 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
       </div>
       <aside className="d-workbench-side" aria-label="进行中与快捷入口">
        {ctx&&<section className="card d-card">
-        <div className="d-card-head"><h2>累计练习</h2><span className="fine-print" style={{margin:0}}>客观计数</span></div>
+        <div className="d-card-head"><h2>累计练习<InfoTip text="仅客观记录已完成的场次、答题与复盘数，不做百分制打分。" label="累计练习说明"/></h2></div>
         <div className="d-side-stats">
          <div><b className="d-num d-num-mid">{ctx.history.length}</b><span>场次</span></div>
          <div><b className="d-num d-num-mid">{ctx.history.reduce((sum,item)=>sum+item.answers,0)}</b><span>答题</span></div>
@@ -1049,14 +1035,14 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
        </section>}
        {activeSession&&<section className="card d-card">
         <div className="d-card-head"><h2>进行中的场次</h2><span className="tag coach">待作答</span></div>
-        <p className="muted" style={{margin:'4px 0 0'}}>场次 {activeSession.id.slice(0,8)} · 已出 {activeSession.questions} 题 / {activeSession.answers} 答</p>
+        <p className="muted" style={{margin:'4px 0 0'}}>已出 {activeSession.questions} 题 / 已答 {activeSession.answers} 题</p>
         <button type="button" className="d-btn-soft d-side-action" onClick={primaryAction}>继续这场<span aria-hidden="true">→</span></button>
        </section>}
         {(goals.length>1||showArchived)&&<section className="card d-card" data-testid="goal-manager">
          <div className="d-card-head"><h2>其他目标</h2>
           <div className="d-goal-head-actions">
            <label className="fine-print d-check-row"><input type="checkbox" data-testid="show-archived"
-            checked={showArchived} onChange={event=>setShowArchived(event.target.checked)}/>显示已归档</label>
+            checked={showArchived} onChange={event=>setShowArchived(event.target.checked)}/>已归档</label>
            <button type="button" className="text-button" disabled={busy} onClick={newGoal}>新建</button>
           </div></div>
          <div className="d-goal-list">
@@ -1074,9 +1060,33 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
            </div>)}
          </div>
         </section>}
-       <AgentArtifacts workflow={agentFlow} onOpenPane={openAgentPane} onNewGoal={newGoal} compact/>
       </aside>
      </div>}
+     <div className={runDetailsOpen?'m-drawer-backdrop':undefined} hidden={!runDetailsOpen}
+      role={runDetailsOpen?'dialog':undefined} aria-modal={runDetailsOpen?true:undefined} aria-label="运行详情与原始记录"
+      onClick={event=>{if(event.target===event.currentTarget)setRunDetailsOpen(false);}}>
+      <div className="m-drawer-panel">
+       <header className="m-drawer-head">
+        <h2>运行详情与协调器</h2>
+        <button type="button" className="text-button" aria-label="关闭运行详情" onClick={()=>setRunDetailsOpen(false)}>关闭 ✕</button>
+       </header>
+       <div className="m-drawer-body">
+        <details className="d-side-details d-coordinator-details" id="agent-rail" open>
+         <summary>协调器状态</summary>
+         <AgentConsole goal={goal} onOpenPane={next=>{setRunDetailsOpen(false);openAgentPane(next);}} onFocusInput={()=>{setRunDetailsOpen(false);focusAgentInput();}}
+          trainingTask={Boolean(prepState&&['PENDING','RUNNING','WAITING_FOR_USER','SUCCEEDED'].includes(prepState.status))}
+          onOpenTraining={()=>{setRunDetailsOpen(false);
+           const el=document.querySelector('[data-testid="workbench-next-action"]') as HTMLElement|null;
+           el?.scrollIntoView({block:'center',behavior:'smooth'});}}
+          onWorkflow={setAgentFlow} onChanged={()=>void refresh()}/>
+        </details>
+        {goal&&<details className="d-side-details" id="d-raw" open>
+         <summary>原始输入记录（{goal.steps.length}）</summary>
+         {goal.steps.map(step=><article className="career-message" key={step.id}><p style={{whiteSpace:'pre-wrap'}}>{step.message}</p><small>{phases[step.status]??step.status}</small></article>)}
+        </details>}
+       </div>
+      </div>
+     </div>
     </div>
     <div className="desktop-pane" hidden={pane!=='artifacts'} data-testid="artifacts-pane">
      <div className="d-pane-head"><h1>Agent 产物</h1><p>两个 Agent 与协调器已经跑出来的结果，按「运行结果 / 记录与配置」分区。</p></div>
@@ -1227,7 +1237,7 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
        <section id="settings-observability" className={`d-settings-master${activeSettingGroup==='observability'?' is-focused':''}`} aria-labelledby="master-observability-title">
         <header className="d-settings-master-head">
          <h2 id="master-observability-title">可观测性与用量</h2>
-         <p>本机 Trace 瀑布流、多模型性能与你的调用账本汇总（只读）</p>
+         <p>执行链路瀑布流、多模型对比与调用账本</p>
         </header>
         <div className="d-settings-master-body">
          <ObservabilityPanel/>

@@ -1,0 +1,300 @@
+/* ==========================================================================
+   Minimal Editorial v1 (worktree: ui/minimal-editorial-v1)
+   Focus: calm whitespace, 2-column focus workbench, slide-over run details,
+   inline single-row stage trail, accessible InfoTip tooltips, zero text bloat.
+   ========================================================================== */
+
+/* --- Accessible InfoTip (ⓘ) --- */
+.m-infotip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: 6px;
+}
+.m-infotip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  min-width: 17px;
+  min-height: 17px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border-default, var(--d-line-2, #d4d1c8));
+  background: transparent;
+  color: var(--text-tertiary, var(--d-ink-3, #7a7870));
+  font-family: Georgia, serif;
+  font-size: 11px;
+  font-style: italic;
+  font-weight: 600;
+  line-height: 1;
+  cursor: help;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+.m-infotip-btn:hover,
+.m-infotip-btn:focus-visible {
+  border-color: var(--brand-primary, var(--d-accent, #145343));
+  color: var(--brand-primary, var(--d-accent, #145343));
+  background: var(--brand-soft, rgba(20, 83, 67, 0.08));
+  outline: none;
+}
+.m-infotip-pop {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%) translateY(4px);
+  width: max-content;
+  max-width: 280px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border-default, var(--d-line-2, #d4d1c8));
+  background: var(--bg-surface-elevated, var(--d-panel, #ffffff));
+  color: var(--text-secondary, var(--d-ink-2, #4a4a44));
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: normal;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 60;
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+.m-infotip:hover .m-infotip-pop,
+.m-infotip:focus-within .m-infotip-pop {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* --- Calm 2-Column Focus Workbench (eliminates 3-column clutter) --- */
+.desktop-shell .desktop-pane.d-workbench-pane {
+  max-width: 1160px;
+  margin-inline: auto;
+}
+.desktop-shell[data-pane="workbench"] .desktop-context {
+  display: none;
+}
+.desktop-shell .d-workbench {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) 292px !important;
+  gap: 24px !important;
+  align-items: start;
+}
+.desktop-shell .d-wb-header {
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+}
+.desktop-shell .d-wb-title {
+  font-size: 24px;
+  letter-spacing: -0.02em;
+  margin: 4px 0 2px;
+}
+.desktop-shell .d-wb-sub {
+  font-size: 13px;
+  color: var(--text-tertiary, var(--d-ink-3));
+  margin: 0;
+}
+.desktop-shell .d-progress {
+  margin-bottom: 20px;
+}
+.desktop-shell .d-workbench-side {
+  gap: 14px;
+}
+
+/* --- Slide-over Run Details Drawer (replaces permanent left clutter column) --- */
+.m-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 18, 16, 0.36);
+  backdrop-filter: blur(2px);
+  z-index: 80;
+  display: flex;
+  justify-content: flex-end;
+}
+.m-drawer-panel {
+  width: min(440px, 92vw);
+  height: 100%;
+  background: var(--bg-surface, var(--d-panel, #fff));
+  border-left: 1px solid var(--border-subtle, var(--d-line));
+  box-shadow: -12px 0 36px rgba(0, 0, 0, 0.16);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.m-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border-subtle, var(--d-line));
+}
+.m-drawer-head h2 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
+}
+.m-drawer-body {
+  padding: 16px 20px 28px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.m-drawer-body .d-side-details {
+  margin: 0;
+}
+
+/* --- Compact Single-Row StageTrail (50% shorter, crisp visual rhythm) --- */
+.desktop-shell .d-stage-trail {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle, var(--d-line));
+  background: var(--bg-subtle, var(--d-bg));
+}
+.desktop-shell .d-stage-trail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.desktop-shell .d-stage-trail-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.desktop-shell .d-stage-profile-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  white-space: nowrap;
+}
+.desktop-shell .d-stage-profile-select select {
+  width: auto;
+  min-width: 118px;
+  padding: 4px 24px 4px 8px;
+  font-size: 12.5px;
+}
+.desktop-shell .d-stage {
+  align-items: center;
+  padding: 8px 0;
+  gap: 10px;
+}
+.desktop-shell .d-stage-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.desktop-shell .d-stage-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.desktop-shell .d-stage-title strong {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.desktop-shell .d-stage-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  flex-shrink: 0;
+}
+.desktop-shell .d-stage-actions button {
+  padding: 4px 11px;
+  font-size: 12.5px;
+  min-height: 28px;
+  white-space: nowrap;
+}
+.desktop-shell .d-stage-review {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle, var(--d-line));
+}
+
+/* --- Materials & Resume Cleaner Rhythm --- */
+.desktop-shell .d-mat-pane-head {
+  margin-bottom: 18px;
+}
+.desktop-shell .d-mat-master {
+  padding: 20px 22px;
+}
+.desktop-shell .d-mat-master-head {
+  margin-bottom: 14px;
+}
+.desktop-shell .d-mat-master-title h2 {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+}
+.desktop-shell .d-mat-subhead h3 {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+}
+.desktop-shell .d-file-import {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+.desktop-shell .d-mat-subblock {
+  margin-top: 20px;
+  padding-top: 18px;
+}
+
+/* --- Observability Dashboard Polish (fix wrapped 刷新 button + breathing room) --- */
+.desktop-shell .d-obs-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.desktop-shell .d-obs-actions select {
+  width: auto;
+  min-width: 84px;
+  padding: 4px 24px 4px 10px;
+  font-size: 12.5px;
+}
+.desktop-shell .d-obs-actions button,
+.desktop-shell [data-testid="obs-refresh"] {
+  white-space: nowrap !important;
+  flex-shrink: 0;
+}
+.desktop-shell .d-obs-kpis {
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.desktop-shell .d-obs-kpis .d-card {
+  padding: 14px 16px;
+}
+.desktop-shell [data-testid="observability-panel"] > .d-card + .d-card {
+  margin-top: 14px;
+}
+.desktop-shell .d-obs-trace {
+  padding: 9px 12px;
+}
+.desktop-shell .d-obs-summary {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-subtle, var(--d-bg));
+  margin: 12px 0 8px;
+}
+
+/* --- Responsive: keep 1-column on narrow screens --- */
+@media (max-width: 960px) {
+  .desktop-shell .d-workbench {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
