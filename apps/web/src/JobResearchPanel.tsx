@@ -3,6 +3,7 @@ import {api,post,ApiError,describeError} from './api.ts';
 import {notifyDataChanged} from './dataEvents.ts';
 import {getPositionBrief} from './positionBrief.ts';
 import {PositionBriefCard} from './PositionBriefCard.tsx';
+import {InfoTip} from './InfoTip.tsx';
 import type {ResearchProgress} from './workbenchCopy.ts';
 
 interface Check{field:string;status:string;hard:boolean;source_path:string;source_quote:string|null;user_ref:{goal_version:number;field:string;value:unknown};note:string}
@@ -216,8 +217,7 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
   {brief&&<section className="d-research-master is-brief-master" aria-labelledby="research-brief-title">
    <header className="d-research-master-head">
     <div>
-     <h2 id="research-brief-title">岗位简报</h2>
-     <p>已选定岗位用于后续面试准备与简历定向；在招状态请以官网为准</p>
+     <h2 id="research-brief-title">岗位简报<InfoTip text="已选定岗位用于后续面试准备与简历定向；在招状态请以官网为准。" label="岗位简报说明"/></h2>
     </div>
     <div className="d-research-master-actions">
      <span className="tag">来自岗位原文</span>
@@ -251,8 +251,7 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
   <section className="d-research-master" aria-labelledby="research-fetch-title">
    <header className="d-research-master-head">
     <div>
-     <h2 id="research-fetch-title">获取与导入岗位</h2>
-     <p>支持公开校招关键词检索、按岗位 ID 精读，或手工录入任意目标公司的 JD</p>
+     <h2 id="research-fetch-title">获取与导入岗位<InfoTip text="支持公开校招关键词检索、本机 BossHunter 只读拉取、按岗位 ID 精读，或手工录入任意目标公司的 JD。" label="获取方式说明"/></h2>
     </div>
    </header>
    {automatic&&['PENDING','RUNNING'].includes(goalStatus)&&<p className="notice">正在协调自动研究，完成前暂不重复发起手动查询。</p>}
@@ -271,9 +270,9 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
     </div>
 
     <div className="d-sub-box" data-testid="bosshunter-import">
-     <div className="d-card-head"><h3>从本机 BossHunter 拉取</h3><span className="tag">只读 · 本机环回</span></div>
+     <div className="d-card-head"><h3>从本机 BossHunter 拉取<InfoTip text="仅从本机环回接口只读导入，在招状态以原平台为准；不会发招呼、投递或修改其配置。" label="BossHunter 只读说明"/></h3><span className="tag">只读 · 本机环回</span></div>
      {!bossEnabled
-      ?<p className="fine-print">本机 BossHunter 连接器未启用。需要时到「设置 → 连接器」开启，并先在本机运行 <code>bosshunter web</code>。</p>
+      ?<p className="fine-print">未启用：在「设置 → 连接器」开启并运行 <code>bosshunter web</code>。</p>
       :<div className="d-research-row-fields">
         <label>关键词<input aria-label="BossHunter 关键词" maxLength={80} value={bossKeyword}
          onChange={e=>setBossKeyword(e.target.value)}/></label>
@@ -284,7 +283,6 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
         <button type="button" className="secondary" disabled={disabled}
          onClick={()=>void submit('bosshunter')}>拉取岗位</button>
        </div>}
-     <p className="fine-print">来源：本机 BossHunter（只读导入，在招状态以原平台为准）；不会发招呼、投递或修改其配置。</p>
     </div>
 
     <div className="d-sub-box">
@@ -297,7 +295,7 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
     </div>
 
     <details className="d-sub-box d-manual-job" data-testid="manual-job-form">
-     <summary>自建岗位（上面的来源没有这家公司时，可手工录入）</summary>
+     <summary>自建岗位（手工录入任意公司 JD）</summary>
      <div className="career-fields">
       <label>公司<input aria-label="自建岗位公司" maxLength={80} value={company} onChange={e=>setCompany(e.target.value)}/></label>
       <label>职位<input aria-label="自建岗位职位" maxLength={120} value={title} onChange={e=>setTitle(e.target.value)}/></label>
@@ -307,7 +305,7 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
      <label>JD 正文<textarea aria-label="自建岗位JD" rows={5} maxLength={20000} value={manualJd}
       onChange={e=>setManualJd(e.target.value)} placeholder="把招聘页面上的职责与要求粘贴进来"/></label>
      <div className="d-form-foot">
-      <span className="fine-print">来源将标注为「用户提供，未官网核验」，与抓取岗位同样参与条件对照。</span>
+      <span className="fine-print">标注为用户自建，同样参与条件对照</span>
       <button type="button" className="primary" data-testid="manual-job-save"
        disabled={disabled||!company.trim()||!title.trim()||!manualJd.trim()} onClick={()=>void saveManual()}>保存为岗位</button>
      </div>
@@ -319,8 +317,7 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
   <section className="d-research-master" aria-labelledby="research-list-title">
    <header className="d-research-master-head">
     <div>
-     <h2 id="research-list-title">候选岗位列表</h2>
-     <p>默认仅展开已选岗位，点击任意岗位卡片头部即可展开查看 JD 正文与条件对照表</p>
+     <h2 id="research-list-title">候选岗位列表<InfoTip text="默认仅展开已选岗位，点击任意岗位卡片头部即可展开查看 JD 正文与条件对照表。" label="列表说明"/></h2>
     </div>
     <div className="d-research-master-actions">
      <span className="tag brand">{includedItems.length} 个岗位</span>
@@ -395,10 +392,9 @@ export function JobResearchPanel({userId,goalId,version,jdText,direction,cancell
      </div>
      {match&&<div className="job-match">
       <div className="d-card-head">
-       <h4>{match.outcome==='excluded'?'存在硬条件冲突':'条件对照 · 可继续了解'}</h4>
+       <h4>{match.outcome==='excluded'?'存在硬条件冲突':'条件对照 · 可继续了解'}<InfoTip text={`个人信息来自本目标确认字段；自述技能不等于独立能力验证。${runOf?.mode==='agent'?(match.agent_reviewed?'研究 Agent 已打开详情。':'由规则对照，研究 Agent 未单独打开详情。'):''}`} label="条件对照说明"/></h4>
        {!isSelected&&<button type="button" className="primary" disabled={busy||cancelled||Boolean(view?.selected)||match.outcome==='excluded'||(match.outcome==='needs_verification'&&!ack[item.snapshot_id])} onClick={()=>void select(item)}>选择该岗位</button>}
       </div>
-      <p className="fine-print">个人信息来自本目标版本的确认字段；自述技能不等于独立能力验证。{runOf?.mode==='agent'&&(match.agent_reviewed?'研究Agent已打开该详情。':'本条由规则对照，研究Agent未单独打开详情。')}</p>
       <div className="match-scroll"><table className="d-match-table"><thead><tr><th>条件</th><th>结论</th><th>你的声明</th><th>岗位证据</th></tr></thead><tbody>{match.checks.map((c,index)=><tr key={index}>
        <td className="d-match-col-field">{{cities:'城市',recruitment:'招聘类型',graduation_year:'毕业年份',days_per_week:'每周天数',duration_months:'实习月数',skills:'技能',availability:'在招状态'}[c.field]??c.field}{c.hard?'':'（偏好/参考）'}</td>
        <td className="d-match-col-status"><span className={`tag ${c.status==='pass'?'done':c.status==='conflict'?'bad':c.status==='unknown'?'warn':''}`}>{{pass:'符合声明',conflict:'冲突',unknown:'缺证/待核验',not_requested:'未设置'}[c.status]??c.status}</span></td>

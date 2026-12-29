@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {api,post,ApiError,describeError} from './api.ts';
+import {InfoTip} from './InfoTip.tsx';
 
 // Local site progress sync. The backend only reads the DOM of a page the user
 // already has open in a browser window on this machine. Nothing is written to
@@ -202,8 +203,10 @@ export function SiteSyncPanel({goalId,cancelled,onChanged}:{goalId:string;cancel
  });
 
  return <section className="card d-card d-sync" aria-label="站点进度同步">
-  <div className="d-card-head"><h2>站点进度同步</h2><span className="tag">仅本机</span></div>
-  <p className="fine-print">打开一个独立的本机浏览器窗口，你用自己的账号登录招聘网站并停留在投递列表页；点「同步当前页」读取这一页上显示的进度，逐条确认后才写入本地事件流。应用不读取账号密码、不保存 Cookie 或令牌、不缓存网页正文、不向任何外部服务上传数据；不自动翻页、不绕过验证码或风控。是否对某个站点启用由你决定，请自行确认该站点的使用条款。</p>
+  <div className="d-card-head">
+   <h2>站点进度同步<InfoTip text="打开独立本机窗口供你自行登录并停留在投递列表页，点「同步当前页」读取进度，经你逐条确认后才写入。不读账号密码、不存 Cookie、不上传数据、不绕过验证码。" label="站点同步隐私与边界说明"/></h2>
+   <span className="tag">仅本机</span>
+  </div>
   {error&&<p role="alert" className="error">{error}</p>}
   {notice&&<p className="notice" role="status">{notice}</p>}
 
@@ -211,7 +214,7 @@ export function SiteSyncPanel({goalId,cancelled,onChanged}:{goalId:string;cancel
    <label>站点<select aria-label="同步站点" value={selectedId} onChange={e=>setSelectedId(e.target.value)}>
     {adapters.map(item=><option key={item.id} value={item.id}>{item.label}{item.verified?'（本机已验证）':'（未验证）'}</option>)}
    </select></label>
-   <label>状态<span className="fine-print">{bridgeOpen?'已打开本机站点窗口':'尚未打开站点窗口'}</span></label>
+   <label>状态<span className="fine-print" style={{display:'block',marginTop:'6px'}}>{bridgeOpen?'已打开本机站点窗口':'尚未打开站点窗口'}</span></label>
   </div>
   <div className="d-form-foot d-sync-actions">
    <button type="button" className="primary" disabled={busy||!current} onClick={()=>void openSite()}>打开站点</button>
@@ -219,10 +222,10 @@ export function SiteSyncPanel({goalId,cancelled,onChanged}:{goalId:string;cancel
    <button type="button" className="secondary" disabled={busy||!current||!token} onClick={()=>void probe()}>探测页面结构</button>
    <button type="button" className="text-button" disabled={busy||!bridgeOpen} onClick={()=>void disconnect()}>停止读取</button>
   </div>
-  <p className="fine-print">配置保存在本机：<span className="d-num d-num-sm">{configPath||'未加载'}</span>；浏览器登录态目录：<span className="d-num d-num-sm">{profile||'未加载'}</span>。想彻底清除登录态，关闭窗口后删除该目录即可。</p>
 
   <details className="d-sync-config" open={editing} onToggle={e=>setEditing((e.currentTarget as HTMLDetailsElement).open)}>
-   <summary>站点适配器（本机编辑）</summary>
+   <summary>站点适配器与本机路径</summary>
+   <p className="fine-print" style={{margin:'8px 0 10px'}}>配置：<span className="d-num d-num-sm">{configPath||'未加载'}</span> · 登录态目录：<span className="d-num d-num-sm">{profile||'未加载'}</span>（关闭窗口后删目录可清空登录态）</p>
    {/* Advanced adapter fields are mounted only while expanded: the申请面板 also has a
        "公司" input, and keeping a hidden duplicate in the DOM makes label-based
        selectors ambiguous for every existing acceptance suite. */}

@@ -4,6 +4,7 @@
 // they did afterwards. No judging, no scraping, no credentials.
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {api,post,ApiError,describeError} from './api.ts';
+import {InfoTip} from './InfoTip.tsx';
 
 interface SiteUrl{label:string;url:string}
 interface Site{id:string;label:string;blurb?:string;urls:SiteUrl[]}
@@ -112,11 +113,10 @@ export function AlgorithmPracticePanel({goalId,onAuthLost}:{goalId:string;onAuth
  const current=sites.find(item=>item.id===site);
 
  return <section className="card d-card" aria-label="算法练习">
-  <div className="d-card-head"><h2>算法练习 · 外部站点</h2><span className="tag">本机判题走站点</span></div>
-  <p className="muted">算法题交给外部站点判题：应用只负责打开你已登录的练习网站，并把成绩手动记到这里。
-   不读题库、不判题、不保存账号密码；题目可以自己粘进来，面试训练才谈得到具体条件。</p>
-  {note&&<p className="fine-print">{note}</p>}
-  {checkedOn&&<p className="fine-print">站点地址核对日期：{checkedOn}（本机脚本实测；真实打开仍需你在窗口里登录）。</p>}
+  <div className="d-card-head">
+   <h2>算法练习 · 外部站点<InfoTip text={`算法题由外部站点判题：应用只打开你已登录的练习网站并记录你的手动复盘，不读题库、不判题、不保存账号密码。${checkedOn?`（站点核对：${checkedOn}）`:''}${note?` ${note}`:''}`} label="算法练习说明"/></h2>
+   <span className="tag">外部判题</span>
+  </div>
   {error&&<p role="alert" className="error">{error}</p>}
   {notice&&<p className="notice" role="status">{notice}</p>}
 
@@ -138,7 +138,7 @@ export function AlgorithmPracticePanel({goalId,onAuthLost}:{goalId:string;onAuth
     <strong>{item.label}</strong><small>{item.blurb??item.urls[0]?.label??''}</small>
    </button>)}
   </div>
-  <div className="d-form-foot"><span className="fine-print">打开后可自行关闭；应用不接管你的登录操作。</span>
+  <div className="d-form-foot"><span className="fine-print"/>
    <button type="button" className="secondary" disabled={busy||!url} onClick={()=>void openSite()}>打开站点</button></div>
 
   <div className="d-practice-record">
@@ -151,12 +151,11 @@ export function AlgorithmPracticePanel({goalId,onAuthLost}:{goalId:string;onAuth
     </select></label>
    </div>
    <label className="d-practice-note">复盘<textarea aria-label="练习复盘" value={memo} maxLength={1000}
-    placeholder="错在哪、下次怎么改；不写也没关系。" onChange={e=>setMemo(e.target.value)}/></label>
-   <label className="d-practice-note">题面（可选）<textarea aria-label="题目描述" value={statement} maxLength={4000}
-    placeholder="把题目描述粘贴进来。应用不读站点页面，不贴的话 Agent 只知道题目名和你的复盘。"
+    placeholder="错在哪、下次怎么改（可选）" onChange={e=>setMemo(e.target.value)}/></label>
+   <label className="d-practice-note"><span>题面（可选）<InfoTip text="粘贴的题面仅在请求讲解时发送给你配置的模型；不贴则 Agent 只读取题目名与复盘。" label="题面隐私说明"/></span><textarea aria-label="题目描述" value={statement} maxLength={4000}
+    placeholder="可选：粘贴题目描述，便于面试复盘引用"
     onChange={e=>setStatement(e.target.value)}/></label>
-   <p className="fine-print">粘贴的题面会随讲解请求发送给你在本机配置的模型服务（离设备）；不想发送就不要粘贴。</p>
-   <div className="d-form-foot"><span className="fine-print">记录只保存在本机目标下，可随时删除。</span>
+   <div className="d-form-foot"><span className="fine-print">仅存于本机目标，可随时删除</span>
     <button type="button" className="primary" disabled={busy||!title.trim()} onClick={()=>void save()}>记录这一次</button></div>
   </div>
 

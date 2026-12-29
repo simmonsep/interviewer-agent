@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {api,post,ApiError,describeError} from './api.ts';
+import {InfoTip} from './InfoTip.tsx';
 import {parseQuestionBankTemplate,questionBankTemplate,type BankRole,
  type TemplateDocument,type TemplateProblem} from './qbankTemplate.ts';
 
@@ -269,8 +270,7 @@ export function QuestionBanksPanel({onAuthLost,goalId,goalVersion,onStarted,refr
   {notice&&<p className="notice" role="status">{notice}</p>}
 
   <section className="card d-card" aria-label="题库列表">
-   <div className="d-card-head"><h2>题库</h2><span className="n d-num d-num-sm">{banks.length}</span></div>
-   <p className="muted">面试训练从这里取题。内置题库只读；自己导入的题库可以随时启停，停用后不会出现在面试的题库下拉里。</p>
+   <div className="d-card-head"><h2>题库<InfoTip text="内置题库只读；自建题库可随时启停，停用后不会出现在面试题库下拉列表。" label="题库规则说明"/></h2><span className="n d-num d-num-sm">{banks.length}</span></div>
    <div className="d-bank-list">{banks.map(bank=>{
     const builtin=bank.origin==='builtin'||bank.origin==='default';
     return <div className="d-bank" key={bank.bank_id} data-testid={`bank-${bank.name}`}>
@@ -343,8 +343,7 @@ export function QuestionBanksPanel({onAuthLost,goalId,goalVersion,onStarted,refr
   </section>
 
   <section className="card d-card" aria-label="学习资源">
-   <div className="d-card-head"><h2>学习资源</h2><span className="n d-num d-num-sm">{resources.length}</span></div>
-   <p className="muted">{resourceNote||'题目在这里练，知识在这里补。'}</p>
+   <div className="d-card-head"><h2>学习资源<InfoTip text="默认条目均已核对可访问；自行添加的外部链接请先确认地址安全。应用仅调用浏览器打开，不读取页面内容。" label="学习资源说明"/></h2><span className="n d-num d-num-sm">{resources.length}</span></div>
    <div className="d-resource-zones" data-testid="learning-resources">
     {[...new Set(resources.map(item=>item.topic))].map(topic=>{
      const items=resources.filter(item=>item.topic===topic);
@@ -372,13 +371,12 @@ export function QuestionBanksPanel({onAuthLost,goalId,goalVersion,onStarted,refr
       placeholder="https://" onChange={e=>setNewUrl(e.target.value)}/></label>
     <button type="submit" className="secondary" disabled={resourceBusy||!newName.trim()||!newUrl.trim()}>添加</button>
    </form>
-   <p className="fine-print">默认条目逐个访问过；你自己添加的链接没有核对，点开前请确认地址。应用只把它交给浏览器打开，不读取页面内容。</p>
   </section>
 
   <section className="card d-card" aria-label="导入题库">
-   <div className="d-card-head"><h2>导入题库</h2>
+   <div className="d-card-head"><h2>导入题库<InfoTip text="支持 Markdown 与 JSON 格式题库（单次最多 20 题）；个人面经请在下方「面经与 Wiki」导入。" label="导入格式说明"/></h2>
     <button type="button" className="text-button" onClick={()=>{setImportOpen(!importOpen);setPreview(null);}}>{importOpen?'收起':'展开'}</button></div>
-   {!importOpen&&<p className="muted">导入 Markdown 和 JSON 题库；面经请在上方「面经与 Wiki」粘贴或上传。</p>}
+   {!importOpen&&<p className="fine-print">支持 Markdown / JSON 题库导入与预览校验</p>}
    {importOpen&&<>
     <div className="d-import-tools">
      <button type="button" className="text-button" data-testid="md-download-template"

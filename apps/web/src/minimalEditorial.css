@@ -389,10 +389,31 @@
   align-items: center;
 }
 
+/* --- Applications 2-Column Top Grid & Heading InfoTip Alignment --- */
+.desktop-shell .m-apps-top-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(260px, 1fr);
+  gap: 18px;
+  align-items: start;
+  margin-bottom: 16px;
+}
+.desktop-shell .m-apps-top-grid > .card.d-card {
+  margin: 0;
+}
+.desktop-shell .d-card-head h2,
+.desktop-shell .d-card-head h3,
+.desktop-shell .d-card-head h4,
+.desktop-shell .d-research-master-head h2,
+.desktop-shell .d-materials-head h2 {
+  display: inline-flex;
+  align-items: center;
+}
+
 /* --- Responsive: keep 1-column on narrow screens --- */
 @media (max-width: 960px) {
   .desktop-shell .d-workbench,
-  .desktop-shell .m-interview-lobby {
+  .desktop-shell .m-interview-lobby,
+  .desktop-shell .m-apps-top-grid {
     grid-template-columns: minmax(0, 1fr) !important;
   }
   .desktop-shell .m-interview-lobby .interview-history {

@@ -3,6 +3,7 @@ import {api,post,ApiError,describeError} from './api.ts';
 import {getAsyncActionCopy} from './asyncActionCopy.ts';
 import {OperationErrorDetails,errorDetailOf,type OperationErrorDetail} from './OperationErrorDetails.tsx';
 import {SiteSyncPanel} from './SiteSyncPanel.tsx';
+import {InfoTip} from './InfoTip.tsx';
 import {notifyDataChanged} from './dataEvents.ts';
 
 interface Summary{id:string;status:string;version:number}
@@ -145,29 +146,30 @@ export function ApplicationsPanel({goalId,version,cancelled,active,onAuthLost,on
     onClick={onOpenResearch}>选择岗位</button>}
   </div>}
 
-  <section className="card d-card" aria-label="新增投递">
-   <div className="d-card-head"><h2>记录一次投递</h2></div>
-   <p className="muted">这里只记录你自己的投递事实，不会替你提交到任何招聘网站。</p>
-   <div className="career-fields">
-    <label>公司<input maxLength={100} value={company} onChange={e=>setCompany(e.target.value)} placeholder="例如：某科技公司"/></label>
-    <label>职位<input maxLength={100} value={title} onChange={e=>setTitle(e.target.value)} placeholder="例如：后端开发实习生"/></label>
-   </div>
-   <label>投递链接（可选，https）<input maxLength={2048} value={url} onChange={e=>setUrl(e.target.value)} placeholder="https://…"/></label>
-   <div className="d-form-foot"><span className="fine-print">创建时为草稿；投递后请用下方“更新状态”记录进展。</span>
-    <button type="button" className="primary" disabled={busy||cancelled||!hasJob||!company.trim()||!title.trim()} onClick={()=>void create()}>{creating
-   ?getAsyncActionCopy('application-save','submitting').buttonLabel
-   :getAsyncActionCopy('application-save','idle').buttonLabel}</button></div>
-  </section>
+  <div className="m-apps-top-grid">
+   <section className="card d-card" aria-label="新增投递">
+    <div className="d-card-head"><h2>记录一次投递<InfoTip text="只记录你自己的投递事实，不会替你提交到任何招聘网站；创建时为草稿，投递后可在详情页更新状态。" label="投递记录说明"/></h2></div>
+    <div className="career-fields">
+     <label>公司<input maxLength={100} value={company} onChange={e=>setCompany(e.target.value)} placeholder="例如：某科技公司"/></label>
+     <label>职位<input maxLength={100} value={title} onChange={e=>setTitle(e.target.value)} placeholder="例如：后端开发实习生"/></label>
+    </div>
+    <label>投递链接（可选，https）<input maxLength={2048} value={url} onChange={e=>setUrl(e.target.value)} placeholder="https://…"/></label>
+    <div className="d-form-foot"><span className="fine-print"/>
+     <button type="button" className="primary" disabled={busy||cancelled||!hasJob||!company.trim()||!title.trim()} onClick={()=>void create()}>{creating
+    ?getAsyncActionCopy('application-save','submitting').buttonLabel
+    :getAsyncActionCopy('application-save','idle').buttonLabel}</button></div>
+   </section>
 
-  <section className="card d-card" aria-label="投递列表">
-   <div className="d-card-head"><h2>投递</h2><span className="n d-num d-num-sm">{items.length}</span></div>
-   {items.length===0?<p className="fine-print">还没有投递记录。</p>:
-    <div className="d-session-list">{items.map((item,index)=><button key={item.id} type="button" className="d-session-item"
-     onClick={()=>void open(item.id)}>
-     <span><strong>投递 {items.length-index} · {item.id.slice(0,8)}</strong><small>版本 v{item.version}</small></span>
-     <span className={`tag ${statusTag[item.status]??''}`}>{statusText[item.status]??item.status}</span>
-    </button>)}</div>}
-  </section>
+   <section className="card d-card" aria-label="投递列表">
+    <div className="d-card-head"><h2>投递</h2><span className="n d-num d-num-sm">{items.length}</span></div>
+    {items.length===0?<p className="fine-print">还没有投递记录。</p>:
+     <div className="d-session-list">{items.map((item,index)=><button key={item.id} type="button" className="d-session-item"
+      onClick={()=>void open(item.id)}>
+      <span><strong>投递 {items.length-index} · {item.id.slice(0,8)}</strong><small>版本 v{item.version}</small></span>
+      <span className={`tag ${statusTag[item.status]??''}`}>{statusText[item.status]??item.status}</span>
+     </button>)}</div>}
+   </section>
+  </div>
 
   <SiteSyncPanel goalId={goalId} cancelled={cancelled} onChanged={()=>void load()}/>
 
@@ -198,7 +200,7 @@ export function ApplicationsPanel({goalId,version,cancelled,active,onAuthLost,on
     </div>
     {evidence==='receipt_note'&&<label>回执编号或邮件主题<input maxLength={300} value={receipt} onChange={e=>setReceipt(e.target.value)}/></label>}
     <label>说明<textarea aria-label="状态说明" maxLength={600} value={note} onChange={e=>setNote(e.target.value)} placeholder="例如：HR 约了周三下午一面。"/></label>
-    <div className="d-form-foot"><span className="fine-print">状态由你确认；站点同步读到的进度也要经你确认后才写入。</span>
+    <div className="d-form-foot"><span className="fine-print">状态变更均需你本人确认后写入</span>
      <button type="button" className="secondary" disabled={busy||cancelled||!note.trim()||(evidence==='receipt_note'&&!receipt.trim())}
       onClick={()=>void progress()}>更新状态</button></div>
    </div>
@@ -210,7 +212,7 @@ export function ApplicationsPanel({goalId,version,cancelled,active,onAuthLost,on
      </select></label>
     </div>
     <label>说明<input maxLength={600} value={availabilityNote} onChange={e=>setAvailabilityNote(e.target.value)} placeholder="例如：暑期可到岗，每周四天。"/></label>
-    <div className="d-form-foot"><span className="fine-print">仅记录你的意向，用于后续复盘。</span>
+    <div className="d-form-foot"><span className="fine-print"/>
      <button type="button" className="secondary" disabled={busy||cancelled||!availabilityNote.trim()} onClick={()=>void saveAvailability()}>保存意向</button></div>
    </div>
 

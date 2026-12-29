@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {api,post,ApiError,describeError} from './api.ts';
+import {InfoTip} from './InfoTip.tsx';
 
 interface Bank{bank_id:string;version:number;name:string;item_count:number;enabled:boolean;origin:string}
 interface Question{question_id:string;kind:string;title:string;question:string;
@@ -196,8 +197,7 @@ export function WrittenPanel({goalId,version,cancelled,onAuthLost,onGoalRefresh,
   {cancelled&&<p className="notice">当前目标已结束，笔试只读。</p>}
 
   {!session&&!code&&<section className="card d-card" aria-label="开始笔试">
-   <div className="d-card-head"><h2>笔试 · 文字题</h2></div>
-   <p className="muted">从题库抽一套题，逐题作答后结束。选择题选选项，简答题写文字。</p>
+   <div className="d-card-head"><h2>笔试 · 文字题<InfoTip text="从题库抽一套题逐题作答（选择或简答）。答案键由题库作者声明，系统不做独立核验。" label="文字笔试说明"/></h2></div>
    {banks.length===0?<p className="fine-print">没有可用题库。先去「题库」导入或启用一个。</p>:<>
     <div className="career-fields">
      <label>题库<select aria-label="笔试题库" value={bankKey} onChange={e=>setBankKey(e.target.value)}>
@@ -208,17 +208,16 @@ export function WrittenPanel({goalId,version,cancelled,onAuthLost,onGoalRefresh,
      </select></label>
      <label>题数<input aria-label="笔试题数" type="number" min={1} max={20} value={maxQuestions} onChange={e=>setMaxQuestions(Number(e.target.value))}/></label>
     </div>
-    <div className="d-form-foot"><span className="fine-print">答案键由题库作者声明，系统不做独立核验。</span>
+    <div className="d-form-foot"><span className="fine-print"/>
      <button type="button" className="primary" disabled={busy||cancelled||!bankKey} onClick={()=>void start()}>开始笔试</button></div>
    </>}
   </section>}
 
   {CODING_VISIBLE&&!session&&!code&&<section className="card d-card" aria-label="开始代码题">
-   <div className="d-card-head"><h2>笔试 · 代码题</h2>
+   <div className="d-card-head"><h2>笔试 · 代码题<InfoTip text="项目内置合成题（非公司真题），在本机 Docker 沙箱执行，判分仅比对声明用例。" label="代码笔试说明"/></h2>
     {catalog&&<span className={`tag ${catalog.execution_enabled?'done':'bad'}`}>{catalog.execution_enabled?'本机可执行':'未启用执行'}</span>}</div>
    {!catalog?<p className="fine-print">正在读取题面…</p>:<>
-    {!catalog.execution_enabled&&<p className="notice" role="status">本机未启用代码执行：启动时没有配置 <code>--written-executor-profile</code>，也没有可用的 Docker 执行镜像。可以看题面，但不会创建会话，也不会给出分数。</p>}
-    <p className="muted">题目是项目自带的合成题，不是公司真题；执行在本机 Docker 沙箱里进行，判分只比对声明的用例。</p>
+    {!catalog.execution_enabled&&<p className="notice" role="status">本机未启用代码执行：启动时未配置 <code>--written-executor-profile</code> 或 Docker 镜像，可浏览题面但暂不可运行判分。</p>}
     <div className="d-code-list">{catalog.items.map(item=><article key={item.id} className="d-code-item">
      <div className="d-written-head"><strong>{item.title}</strong><span className="tag d-num d-num-sm">{item.language}</span></div>
      <p className="d-written-question">{item.statement}</p>
@@ -274,7 +273,7 @@ export function WrittenPanel({goalId,version,cancelled,onAuthLost,onGoalRefresh,
       {graded?.reference&&<p className="fine-print">参考答案：{graded.reference}</p>}
       {!isChoice(question)&&(graded?.reference_points?.length??0)>0&&
        <div className="d-written-points" data-testid="written-points">
-        <p className="fine-print">参考要点（由题库参考答案按标点切出，不是评分标准；勾选只用于你自己复盘，不会保存或上传）</p>
+        <p className="fine-print">参考要点<InfoTip text="由题库参考答案按标点切出，仅作个人自查复盘，勾选不保存、不上传，也不是评分标准。" label="参考要点说明"/></p>
         <ul>{graded!.reference_points!.map((point,pointIndex)=>{
          const key=`${question.question_id}:${pointIndex}`;
          const ticked=pointTicks[key]??false;
@@ -294,13 +293,12 @@ export function WrittenPanel({goalId,version,cancelled,onAuthLost,onGoalRefresh,
   </section>}
 
   {session?.report&&<section className="card d-card" aria-label="笔试结果">
-   <div className="d-card-head"><h2>可见结果</h2></div>
+   <div className="d-card-head"><h2>可见结果<InfoTip text="答案键由题库作者声明，系统未做独立核验；简答题仅记录原文与自查参考要点，不做语义打分或能力认证。" label="结果边界说明"/></h2></div>
    <div className="d-side-stats">
     <div><b className="d-num d-num-mid">{session.report.declared_key_match_count}</b><span>与答案键一致</span></div>
     <div><b className="d-num d-num-mid">{session.report.declared_key_question_count}</b><span>有答案键的题</span></div>
     <div><b className="d-num d-num-mid">{session.report.items.length}</b><span>总题数</span></div>
    </div>
-   <p className="fine-print">答案键由题库作者声明，系统未做独立核验；简答题不做语义评分，只记录原文。下面的「参考要点」是从参考答案切出的清单，供你自己对照勾选，系统不判定你是否答到，也不代表能力认证。</p>
   </section>}
 
   {CODING_VISIBLE&&code&&<section className="card d-card" aria-label="代码题">

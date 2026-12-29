@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
+import {InfoTip} from './InfoTip.tsx';
 import {QuestionBanksPanel} from './QuestionBanksPanel.tsx';
 import {ExperiencePreviewPanel} from './ExperiencePreviewPanel.tsx';
 import {PublicSourcesPanel} from './PublicSourcesPanel.tsx';
@@ -78,10 +79,9 @@ export function InterviewMaterialsPanel({onAuthLost, goalId, goalVersion, onPrac
     <section className="d-materials-section" ref={bankSection} data-testid="banks-pane"
       data-materials-section="banks" aria-labelledby="materials-banks-title">
       <div className="d-materials-head">
-        <h2 id="materials-banks-title" tabIndex={-1} ref={bankHeading}>题库</h2>
-        <span className="fine-print">内置与个人题库 · 版本锁定 · 导入历史</span>
+        <h2 id="materials-banks-title" tabIndex={-1} ref={bankHeading}>题库<InfoTip text="管理和导入题库不需要求职目标；「开始笔试」会沿用当前目标与笔试流程。" label="题库说明"/></h2>
+        <span className="fine-print">内置与个人题库 · 版本锁定</span>
       </div>
-      <p className="hint">管理和导入题库不需要求职目标；「开始笔试」会沿用现有目标与笔试流程。</p>
       <QuestionBanksPanel onAuthLost={onAuthLost} goalId={goalId} goalVersion={goalVersion}
         onStarted={onStarted} refreshToken={bankRefresh}/>
     </section>
@@ -89,10 +89,9 @@ export function InterviewMaterialsPanel({onAuthLost, goalId, goalVersion, onPrac
     <section className="d-materials-section" ref={wikiSection} data-testid="materials-experience"
       aria-labelledby="materials-experience-title">
       <div className="d-materials-head">
-        <h2 id="materials-experience-title" tabIndex={-1} ref={wikiHeading}>面经与 Wiki</h2>
-        <span className="fine-print">粘贴或上传个人面经 · 查看已保存来源 · 审阅 Wiki</span>
+        <h2 id="materials-experience-title" tabIndex={-1} ref={wikiHeading}>面经与 Wiki<InfoTip text="面经保存在当前账号；「用这份练」沿用现有目标与准备流程，公开片段撤回后不再进入新场。" label="面经与 Wiki 说明"/></h2>
+        <span className="fine-print">个人面经 · 公开来源 · Wiki 审核</span>
       </div>
-      <p className="hint">面经保存在当前账号；「用这份练」会走现有准备与目标入口。公开片段撤回后不再进入新场。</p>
       <ExperiencePreviewPanel onAuthLost={onAuthLost} onPractice={onPracticeExperience}
         onImported={() => {
           setBankRefresh(value => value + 1);
@@ -105,10 +104,9 @@ export function InterviewMaterialsPanel({onAuthLost, goalId, goalVersion, onPrac
     <section className="d-materials-section" ref={sourceSection} data-testid="materials-sources"
       aria-labelledby="materials-sources-title">
       <div className="d-materials-head">
-        <h2 id="materials-sources-title" tabIndex={-1} ref={sourceHeading}>外部来源</h2>
-        <span className="fine-print">能力与启用状态以本机配置为准</span>
+        <h2 id="materials-sources-title" tabIndex={-1} ref={sourceHeading}>外部来源<InfoTip text="仅展示真实可用能力；面栈无需账号或 Cookie，开源资料仅链接明确许可内容。" label="外部来源说明"/></h2>
+        <span className="fine-print">以本机配置为准</span>
       </div>
-      <p className="hint">只展示真实可用的能力。面栈不提供账号、密码或 Cookie 输入；开源资料只链接明确许可内容。</p>
       <div className="d-source-cards" data-testid="source-cards">
         {sourceCards.map(item => <article className="d-source-card" key={item.id} data-testid={`source-${item.id}`}>
           <div className="d-source-card-head">
