@@ -126,6 +126,12 @@ def create_app(settings: Settings | None = None, static_dir: Path | None = None,
         app.include_router(strategy_routes())
         from interview_agent.interview_wiki.routes import routes as wiki_routes
         app.include_router(wiki_routes())
+        # v1.0-1A: read-only trace and ledger views, scoped to the signed-in account.
+        from interview_agent.api.observability_routes import routes as observability_routes
+        app.include_router(observability_routes())
+        # v1.0-4A: redacted personal backup export and rebinding import.
+        from interview_agent.api.backup_routes import routes as backup_routes
+        app.include_router(backup_routes())
         if model_config_path is not None:
             from interview_agent.model_settings.routes import routes as model_settings_routes
             app.include_router(model_settings_routes())

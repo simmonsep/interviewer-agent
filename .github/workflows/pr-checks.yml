@@ -35,6 +35,10 @@ jobs:
         run: node apps/web/tests/browser-lookup.test.cjs
       - name: Review export unit test
         run: node apps/web/tests/review-export.test.mts
+      - name: Observability view unit test
+        run: node apps/web/tests/observability-view.test.mts
+      - name: Backup view unit test
+        run: node apps/web/tests/backup-view.test.mts
 
   backend-offline:
     name: Backend offline (pytest)
@@ -50,3 +54,5 @@ jobs:
           pip install -e . pytest==9.1.1
       - name: Offline contracts and unit tests
         run: pytest -m "not postgres and not redis"
+      - name: Evaluation suite against the locked baseline
+        run: python -m interview_agent.evaluation.suite_report --compare benchmarks/eval-baseline-v1.0.json --fail-on-regression

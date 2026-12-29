@@ -52,16 +52,33 @@ class CareerRepository:
                 plan_state='current' if view['context_sha256']==c['context_sha256'] and c['action_id'] in {a['id'] for a in view['actions']} else 'outdated'
                 if plan_state=='outdated':action={**action,'text':'申请或训练证据已更新，请重新请求复盘；原提议仅作历史记录。'}
             return {**{k:goal[k] for k in ('version','revision','status','conditions','jd_text','profile','model_requests')},
+                    'archived_at':goal.get('archived_at'),
                     'action':action,'application_plan_state':plan_state,
                     'coordination_cycle':rows[-1]['cycle'] if rows else 0,'continuation_limit':3,
                     'id':str(goal['id']),'steps':[{**dict(r),'id':str(r['id'])} for r in rows]}
 
-    async def list(self,principal):
+    async def list(self,principal,include_archived=False):
         async with self.pool.connection() as conn:
             await require_session(conn,principal)
-            rows=await (await conn.execute('SELECT id FROM app.career_goals WHERE user_id=%s ORDER BY created_at DESC,id LIMIT 30',
-                (principal.user_id,))).fetchall()
+            rows=await (await conn.execute('''SELECT id,archived_at FROM app.career_goals
+                WHERE user_id=%s AND (%s OR archived_at IS NULL)
+                ORDER BY created_at DESC,id LIMIT 30''',
+                (principal.user_id,include_archived))).fetchall()
+        # The list stays a list of ids (existing clients); the per-goal body carries archived_at.
         return [str(r['id']) for r in rows]
+
+    async def set_archived(self,principal,identity,archived):
+        """Idempotent soft hide/restore; never deletes history. Foreign goals are 404."""
+        async with self.pool.connection() as conn, conn.transaction():
+            await require_session(conn,principal)
+            goal=await self._goal(conn,principal.user_id,identity,True)
+            row=await (await conn.execute(
+                '''UPDATE app.career_goals
+                   SET archived_at=CASE WHEN %s THEN coalesce(archived_at, clock_timestamp()) ELSE NULL END,
+                       revision=revision+1, updated_at=clock_timestamp()
+                   WHERE id=%s RETURNING id,archived_at''',(archived,goal['id']))).fetchone()
+        return {'id':str(row['id']),
+                'archived_at':row['archived_at'].isoformat() if row['archived_at'] else None}
 
     async def workflow(self,principal,identity):
         from .handoffs import feedback

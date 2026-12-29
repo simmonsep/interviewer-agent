@@ -1,0 +1,86 @@
+{
+ "schema_version": "eval-suite-v1",
+ "agent_metrics": {
+  "cases": 64,
+  "tool_selection": {
+   "accuracy": 0.5625,
+   "wrong_tool_rate": 0.0385,
+   "redundant_call_rate": 0.1923
+  },
+  "tool_arguments": {
+   "first_pass_accuracy": 0.25,
+   "post_repair_accuracy": 0.5,
+   "repair_recovery_rate": 1.0
+  },
+  "task_success": {
+   "overall": 0.8125,
+   "by_scenario": {
+    "interview_followup": 1.0,
+    "interview_natural_end": 0.75,
+    "interview_opening": 1.0,
+    "job_research": 1.0,
+    "material_rewrite": 0.5
+   }
+  },
+  "faithfulness": {
+   "resume_grounding_rate": 0.5,
+   "citation_grounding_rate": 0.375,
+   "overall_faithfulness": 0.4375
+  }
+ },
+ "retrieval_recall": {
+  "R0": {
+   "normalized_recall@5": 0.1292,
+   "ndcg@5": 0.6421,
+   "mrr@10": 0.7798,
+   "fp@5_per_k": 0.245,
+   "zero_relevant_triggered": 10
+  },
+  "R1": {
+   "normalized_recall@5": 0.1292,
+   "ndcg@5": 0.6421,
+   "mrr@10": 0.7798,
+   "fp@5_per_k": 0.245,
+   "zero_relevant_triggered": 10
+  },
+  "R2": {
+   "normalized_recall@5": 0.1307,
+   "ndcg@5": 0.6535,
+   "mrr@10": 0.7798,
+   "fp@5_per_k": 0.0,
+   "zero_relevant_triggered": 0
+  }
+ },
+ "prompts": [
+  {
+   "prompt_id": "interviewer.system",
+   "version": 1,
+   "sha256": "b9c0aa6a23a1",
+   "description": "面试官：读冻结 scope、按需读题、提交一个决策。"
+  },
+  {
+   "prompt_id": "materials.rewrite",
+   "version": 1,
+   "sha256": "77525dbfe3d3",
+   "description": "材料 Agent：在冻结范围内改写与对齐简历材料。"
+  },
+  {
+   "prompt_id": "career.coordinator",
+   "version": 1,
+   "sha256": "bb559c2fabc4",
+   "description": "求职协调器：读取目标并选择一个下一动作。"
+  },
+  {
+   "prompt_id": "research.agent",
+   "version": 1,
+   "sha256": "88713db7c0cf",
+   "description": "岗位研究 Agent：在受控工具内读取与汇总岗位。"
+  },
+  {
+   "prompt_id": "prep.planner",
+   "version": 1,
+   "sha256": "74cfd2de5ed4",
+   "description": "面试准备规划：用只读工具生成冻结计划。"
+  }
+ ]
+}

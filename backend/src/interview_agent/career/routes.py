@@ -36,8 +36,17 @@ def routes():
         response.status_code=202 if created else 200
         return await request.app.state.career.get(user,identity)
     @router.get('/', responses=errors(401))
-    async def listing(request:Request,user:PrincipalDep):
-        return {'items':await request.app.state.career.list(user)}
+    async def listing(request:Request,user:PrincipalDep,include_archived:bool=False):
+        return {'items':await request.app.state.career.list(user,include_archived=include_archived)}
+
+    @router.post('/{goal_id}/archive')
+    async def archive(goal_id:UuidString,request:Request,user:PrincipalDep):
+        # Soft hide only: the history, reviews, materials and the ledger stay untouched.
+        return await request.app.state.career.set_archived(user,goal_id,True)
+
+    @router.post('/{goal_id}/unarchive')
+    async def unarchive(goal_id:UuidString,request:Request,user:PrincipalDep):
+        return await request.app.state.career.set_archived(user,goal_id,False)
     @router.get('/{goal_id}')
     async def get(goal_id:UuidString,request:Request,user:PrincipalDep):
         return await request.app.state.career.get(user,goal_id)

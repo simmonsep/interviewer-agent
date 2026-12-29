@@ -1,0 +1,15 @@
+# Local tracing backend only: Jaeger all-in-one.
+#   docker compose -f docker-compose.observability.yml up -d
+#   export INTERVIEW_AGENT_OTLP_ENDPOINT=http://127.0.0.1:4318
+#   open http://127.0.0.1:16686
+# Both ports bind to this machine only; the JSONL trace stays the primary record.
+name: interview-workbench-observability
+
+services:
+  jaeger:
+    image: jaegertracing/all-in-one:1.60
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "127.0.0.1:4318:4318"   # OTLP HTTP
+      - "127.0.0.1:16686:16686" # Jaeger UI

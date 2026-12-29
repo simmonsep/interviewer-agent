@@ -204,6 +204,8 @@ export function AgentPipeline({goal,hasJobDescription,onOpenPane,next,nextDisabl
 
  // F07Z-166: the workbench owns the single primary while a preparation waits or fails.
  const decideRef=useRef(decide);
+ // A click that lands while another action holds the lock is kept, not dropped.
+ const queuedPrep=useRef<PrepOptions|null>(null);
  const quickRef=useRef(quickPrepare);
  decideRef.current=decide;
  quickRef.current=quickPrepare;
@@ -394,7 +396,8 @@ export function AgentPipeline({goal,hasJobDescription,onOpenPane,next,nextDisabl
 
  // F07Z-166 step 1: prepare from the current goal/JD without the resume-rewrite phase.
  async function quickPrepare(options:PrepOptions={}){
-  if(!goal||busy||lock.current)return;
+  if(!goal)return;
+  if(busy||lock.current){queuedPrep.current=options;return;}
   autoOpen.current=true;
   lock.current=true;setBusy(true);setError('');setRoleRequest(null);
   current.current='interview';
@@ -448,7 +451,9 @@ export function AgentPipeline({goal,hasJobDescription,onOpenPane,next,nextDisabl
     return;
    }
    const text=reason(e);setError(text);put('interview','failed',text);
-  }finally{lock.current=false;setBusy(false);}
+  }finally{lock.current=false;setBusy(false);
+   const queued=queuedPrep.current;queuedPrep.current=null;
+   if(queued)void quickRef.current(queued);}
  }
  async function reselect(){
   if(!goal||!prep||busy||lock.current)return;

@@ -11,6 +11,11 @@ from interview_agent.storage.operations import OperationRepository
 from .config import MAX_AUTHORIZED_NANO
 
 
+# Transient provider answers that a bounded retry may repeat. The row still counts
+# against the HTTP fuse and the authorization, so the retry can never bypass them.
+RETRYABLE_HTTP = frozenset({429, 502, 503})
+
+
 class BillingUnavailable(Exception):
     """Admission refusal. `code` is the stable contract; `limit` names which fuse blew.
 
@@ -121,13 +126,26 @@ class BillingLedger:
                  context_hash(context), payload_hash, payload_bytes, self.policy.reservation_nano))
             return call_id
 
-    async def settle(self, call_id, *, http_status=None, usage=None, response_model=None, error_code=None, response_meta=None):
+    async def settle(self, call_id, *, http_status=None, usage=None, response_model=None,
+                     error_code=None, response_meta=None, definitive_failure=False):
+        """Record one attempt's outcome.
+
+        ``definitive_failure`` is only for a transient provider answer (429/502/503)
+        where the provider itself said the request did not run and reported no
+        usage. The row is then KNOWN with zero cost instead of UNKNOWN, so a bounded
+        retry stays inside the same authorization and money cap. Any other non-200
+        outcome keeps the strict rule: unknown is never zero, and the authorization
+        pauses.
+        """
         counts, upper = None, None
         if http_status == 200 and error_code is None:
             try:
                 counts, upper = usage_upper(self.policy, usage)
             except ValueError:
                 error_code = "usage_unavailable"
+        elif definitive_failure and http_status in RETRYABLE_HTTP:
+            counts = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+            upper = 0
         known = counts is not None
         # Retain observed numeric fields even when incomplete; unknown is never zero.
         observed = counts if known else ({key: value for key, value in usage.items()

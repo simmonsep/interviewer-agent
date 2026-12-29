@@ -50,6 +50,15 @@ FIELDS = frozenset({
     # transport / budget shape
     "http_status", "request_bytes", "response_bytes", "usage_status",
     "reserved_nano", "accounted_nano", "context_bytes", "truncated_fields",
+    # v1.0 dashboard: prompt identity, model usage and repair shape
+    "prompt_version", "prompt_sha256", "tool_arg_keys", "model", "input_tokens",
+    "output_tokens", "cost_nano", "repair_attempt", "user_id",
+})
+
+# Never written, even if a future FIELDS entry or a caller names one of them.
+SENSITIVE_KEYS = frozenset({
+    "api_key", "authorization", "password", "secret", "token", "cookie",
+    "resume_text", "answer_text",
 })
 
 _MAX_TEXT = 160
@@ -120,12 +129,43 @@ def _attributes(stage, identity, fields):
     attributes = {"stage": _coerce(stage)}
     for source in (identity, fields):
         for key, value in source.items():
-            if key not in FIELDS and key != "reason_code":
+            if key in SENSITIVE_KEYS or (key not in FIELDS and key != "reason_code"):
                 continue
             cleaned = _coerce(value)
             if cleaned is not None:
                 attributes[key] = cleaned
     return {k: v for k, v in attributes.items() if v is not None}
+
+
+def validate_otlp_endpoint(url):
+    """Only https, or plain http to this machine; nothing else can become an OTLP target."""
+    from urllib.parse import urlsplit
+    text = str(url or "").strip()
+    if not text:
+        raise ValueError("otlp_endpoint_required")
+    try:
+        parts = urlsplit(text)
+        port = parts.port
+    except ValueError:
+        raise ValueError("otlp_endpoint_invalid") from None
+    if parts.username or parts.password or parts.query or parts.fragment:
+        raise ValueError("otlp_endpoint_invalid")
+    host = (parts.hostname or "").lower()
+    if parts.scheme == "https":
+        return text
+    if parts.scheme == "http" and host in ("127.0.0.1", "localhost", "::1") and port:
+        return text
+    raise ValueError("otlp_endpoint_not_allowed")
+
+
+def otlp_endpoint_from_env():
+    value = os.environ.get("INTERVIEW_AGENT_OTLP_ENDPOINT", "").strip()
+    if not value:
+        return None
+    try:
+        return validate_otlp_endpoint(value)
+    except ValueError:
+        return None
 
 
 class NullTracer:
@@ -168,6 +208,8 @@ class _Span:
     def set(self, **fields):
         try:
             for key, value in fields.items():
+                if key in SENSITIVE_KEYS:
+                    continue
                 if key in FIELDS or key == "reason_code":
                     cleaned = _coerce(value)
                     if cleaned is not None:
@@ -224,14 +266,19 @@ def _record(span, sequence=None):
     context = span.get_span_context()
     if not context.is_valid:
         return None
-    attributes = dict(span.attributes or {})
+    attributes = {key: value for key, value in dict(span.attributes or {}).items()
+                  if key not in SENSITIVE_KEYS}
+    ended = span.end_time or span.start_time
     record = {
         "schema_version": SCHEMA_VERSION,
         "event_name": span.name,
         "stage": _coerce(attributes.get("stage")),
         "timestamp": datetime.fromtimestamp(span.start_time / 1e9, tz=timezone.utc).isoformat(timespec="microseconds"),
         "sequence": sequence,
-        "duration_ms": round((span.end_time - span.start_time) / 1e6, 3) if span.end_time else None,
+        # Epoch milliseconds keep the JSONL comparable with the OTLP timestamps.
+        "start_ms": int(span.start_time // 1_000_000),
+        "end_ms": int(ended // 1_000_000),
+        "duration_ms": round((ended - span.start_time) / 1e6, 3),
         "status": _status(span),
         "reason_code": _coerce(attributes.get("reason_code")),
         "trace_id": format(context.trace_id, "032x"),
@@ -239,7 +286,7 @@ def _record(span, sequence=None):
         "parent_span_id": format(span.parent.span_id, "016x") if span.parent else None,
     }
     for key in FIELDS:
-        if key in attributes:
+        if key in attributes and key not in SENSITIVE_KEYS:
             cleaned = _coerce(attributes[key])
             if cleaned is not None:
                 record[key] = cleaned
@@ -527,6 +574,17 @@ def _build(process, directory, identity, *, flush_every=1, max_events=1000):
         exporter = JsonlSpanExporter(path, max_events=max_events, flush_every=flush_every)
         provider = TracerProvider()
         provider.add_span_processor(SimpleSpanProcessor(exporter))
+        # Optional OTLP export (e.g. the local Jaeger in docker-compose.observability.yml).
+        # The endpoint was validated; a missing exporter package degrades silently because
+        # the JSONL trace above is the primary record.
+        endpoint = otlp_endpoint_from_env()
+        if endpoint:
+            try:
+                from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+                target = endpoint if endpoint.rstrip('/').endswith('/v1/traces') else endpoint.rstrip('/') + '/v1/traces'
+                provider.add_span_processor(SimpleSpanProcessor(OTLPSpanExporter(endpoint=target)))
+            except Exception:
+                pass
         full_identity = {"process": process, **identity}
         full_identity.setdefault("deployment_commit", _git_commit())
         return Tracer(provider, exporter, full_identity)

@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import inspect
 import json
 import os
 
@@ -10,8 +11,9 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langchain_deepseek import ChatDeepSeek
 from langsmith import tracing_context
 
-from interview_agent.billing.ledger import BillingUnavailable
+from interview_agent.billing.ledger import RETRYABLE_HTTP, BillingUnavailable
 from interview_agent import observability
+from .response_normalizer import normalize_json_object
 from .types import AssistantResponse, ScopeError, ToolCall
 
 SYSTEM_PROMPT = """你是面试训练反馈助手。只评价当前真实提交的回答，不替用户作答，不给正式分数。
@@ -128,19 +130,63 @@ class PayloadTooLarge(BillingUnavailable):
 
 
 class BudgetedTransport(httpx.AsyncBaseTransport):
-    def __init__(self, inner, ledger, claim, context, tracer=None):
+    def __init__(self, inner, ledger, claim, context, tracer=None, *, max_retries=2,
+                 sleep_fn=None, retry_after_cap=10.0):
         self.inner, self.ledger, self.claim, self.context = inner, ledger, claim, context
         self.tracer = tracer if tracer is not None else observability.current()
         self.failure_code = None
+        self.max_retries = max(0, int(max_retries))
+        self.sleep_fn = sleep_fn
+        self.retry_after_cap = retry_after_cap
+        # Bounded metadata only (status and delay), never a header or a body.
+        self.retry_log = []
+
+    def _delay(self, retry_index, retry_after):
+        if retry_after is not None:
+            try:
+                seconds = float(str(retry_after).strip())
+            except ValueError:
+                seconds = None
+            if seconds is not None and seconds >= 0:
+                return min(seconds, self.retry_after_cap)
+        return min(0.5 * (2 ** retry_index), self.retry_after_cap)
+
+    async def _sleep(self, seconds):
+        if seconds <= 0:
+            return
+        if self.sleep_fn is None:
+            await asyncio.sleep(seconds)
+            return
+        value = self.sleep_fn(seconds)
+        if inspect.isawaitable(value):
+            await value
 
     async def handle_async_request(self, request):
+        # The body is read once and a fresh request is built per attempt: the inner
+        # transport may consume the stream, and a retry must send the same bytes.
+        body = await request.aread()
+        attempt = 0
+        while True:
+            prepared = httpx.Request(request.method, request.url, headers=request.headers,
+                                     content=body)
+            response, status, retry_after, settled = await self._attempt(prepared, body)
+            if status in RETRYABLE_HTTP and settled and attempt < self.max_retries:
+                delay = self._delay(attempt, retry_after)
+                self.retry_log.append({'status': status, 'attempt': attempt + 1,
+                                       'delay_s': round(delay, 3)})
+                await response.aclose()
+                await self._sleep(delay)
+                attempt += 1
+                continue
+            return response
+
+    async def _attempt(self, request, body):
         message = getattr(self.claim, 'message', None)
         span = self.tracer.open('provider.http', stage='provider',
                                 operation_id=getattr(message, 'operation_id', None),
                                 job_id=getattr(message, 'job_id', None),
                                 attempt=getattr(self.claim, 'attempt', None))
         policy = self.ledger.policy
-        body = await request.aread()
         span.set(request_bytes=len(body))
         try:
             payload = json.loads(body)
@@ -194,10 +240,13 @@ class BudgetedTransport(httpx.AsyncBaseTransport):
             except (ValueError, UnicodeError):
                 raw = {}
             wire["json_object"] = isinstance(raw, dict) and bool(raw)
+            retryable = response.status_code in RETRYABLE_HTTP
             known = await self.ledger.settle(call_id, http_status=response.status_code,
                 usage=raw.get("usage") if isinstance(raw, dict) else None,
                 response_model=raw.get("model") if isinstance(raw, dict) else None,
-                error_code=None if response.status_code == 200 else "http_error", response_meta=wire)
+                error_code=None if response.status_code == 200 else (
+                    f"http_{response.status_code}" if retryable else "http_error"),
+                response_meta=wire, definitive_failure=retryable)
             span.set(http_status=response.status_code, response_bytes=size,
                      usage_status='known' if known else 'unknown')
             if not known:
@@ -207,7 +256,8 @@ class BudgetedTransport(httpx.AsyncBaseTransport):
             span.ok()
             # Bytes have already been decoded. Do not tell HTTPX/SDK to decompress them a second time.
             headers = [(k, v) for k, v in response.headers.multi_items() if k.lower() not in {"content-encoding", "content-length"}]
-            return httpx.Response(response.status_code, headers=headers, content=content)
+            return (httpx.Response(response.status_code, headers=headers, content=content),
+                    response.status_code, response.headers.get('retry-after'), True)
         except BillingUnavailable as error:
             self.failure_code = error.code
             span.fail(error.code)
@@ -239,6 +289,13 @@ class DeepSeekProvider:
         self.transport = transport
         self.system_prompt = system_prompt
         self.tracer = tracer if tracer is not None else observability.current()
+        # Registered prompts are identified once, so every model span carries which
+        # prompt (id, version, short hash) produced it - never the prompt text.
+        try:
+            from interview_agent.prompts.registry import attributes, identify
+            self.prompt_identity = attributes(identify(system_prompt))
+        except Exception:
+            self.prompt_identity = {}
         policy = transport.ledger.policy
         self.client = httpx.AsyncClient(transport=transport, timeout=policy.timeout_seconds,
                                         follow_redirects=False, trust_env=False)
@@ -265,7 +322,8 @@ class DeepSeekProvider:
                                                name=message.tool_name, status="error" if message.is_error else "success"))
         bound = self.model.bind_tools([{"type": "function", "function": {
             "name": tool.name, "description": tool.description, "parameters": tool.parameters}} for tool in tools], tool_choice="required")
-        with self.tracer.span('provider.complete', stage='provider', tool_count=len(tools)) as span:
+        with self.tracer.span('provider.complete', stage='provider', tool_count=len(tools),
+                              **self.prompt_identity) as span:
             # Do not export answers/tool contents to a globally configured LangSmith tracer.
             with tracing_context(enabled=False):
                 value = await bound.ainvoke(translated, config={"callbacks": []})
@@ -273,7 +331,19 @@ class DeepSeekProvider:
             if value.invalid_tool_calls and not value.additional_kwargs.get("reasoning_content"):
                 repaired, kept = [], []
                 for index, call in enumerate(value.invalid_tool_calls):
-                    parsed = salvage_tool_call(call.get("args"))
+                    raw = call.get("args")
+                    parsed = salvage_tool_call(raw)
+                    if parsed is None and isinstance(raw, str):
+                        # Deterministic repair of fences, trailing commas and wrapped objects.
+                        # Only a repaired payload changes behaviour: a legal object string
+                        # keeps exactly the old outcome.
+                        try:
+                            candidate, repairs = normalize_json_object(raw)
+                        except ValueError:
+                            candidate, repairs = None, []
+                        if candidate is not None and repairs:
+                            parsed = candidate
+                            span.set(normalized_tool_args=True)
                     if parsed is None:
                         kept.append(call)
                     else:

@@ -4,6 +4,8 @@ import type {ResearchCommands,ResearchSelection} from './JobResearchPanel.tsx';
 import {MaterialsPanel} from './MaterialsPanel.tsx';
 import {ModelSettingsSection} from './ModelSettingsPanel.tsx';
 import {FirstRunGuide} from './FirstRunGuide.tsx';
+import {ObservabilityPanel} from './ObservabilityPanel.tsx';
+import {DataBackupPanel} from './DataBackupPanel.tsx';
 import {AgentPolicySection} from './AgentPolicySection.tsx';
 import {ConnectorsSection} from './ConnectorsSection.tsx';
 import {SkillsSection} from './SkillsSection.tsx';
@@ -31,6 +33,7 @@ interface Conditions{direction:string;cities:string[];city_policy:'unknown'|'pre
 interface Extract{value:string;message_id:string;quote:string}
 interface Goal{
  id:string;version:number;revision:number;status:string;conditions:Conditions;jd_text:string;model_requests:number;
+ archived_at?:string|null;
  profile:{direction:Extract|null;cities:Extract[];recruitment:Extract|null}|null;
  action:{type:string;text:string}|null;
  steps:{id:string;goal_version:number;message:string;status:string;error_code:string|null;origin:string|null;model_requests:number;tool_log:{tool:string;status:string}[]|null}[];
@@ -90,7 +93,8 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
  const [goalSheetOpen,setGoalSheetOpen]=useState(false);
  const [moreSheetOpen,setMoreSheetOpen]=useState(false);
  const [mobileAiOpen,setMobileAiOpen]=useState(false);
- const [activeSettingGroup,setActiveSettingGroup]=useState<'appearance'|'autonomy'|'model'|'local'>('appearance');
+ type SettingGroup='appearance'|'autonomy'|'model'|'observability'|'local';
+ const [activeSettingGroup,setActiveSettingGroup]=useState<SettingGroup>('appearance');
  const mobileAiRef=useRef<HTMLTextAreaElement|null>(null);
  // The host injects its bridge after the page starts loading, so the first render
  // may run before it exists. Poll briefly, then stop: in a browser tab it never
@@ -174,7 +178,7 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
   setPane(next);setTabletDrawerOpen(false);setMoreSheetOpen(false);
  };
  const scrollSpyLockUntil=useRef(0);
- const jumpSettingGroup=(group:'appearance'|'autonomy'|'model'|'local')=>{
+ const jumpSettingGroup=(group:SettingGroup)=>{
   scrollSpyLockUntil.current=Date.now()+600;
   setActiveSettingGroup(group);
   setSettingsTab('general');setPane('settings');setTabletDrawerOpen(false);setMoreSheetOpen(false);
@@ -184,7 +188,7 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
   if(!desktop||pane!=='settings'||settingsTab!=='general')return;
   const body=document.querySelector('.desktop-body') as HTMLElement|null;
   if(!body)return;
-  const keys=['appearance','autonomy','model','local'] as const;
+  const keys=['appearance','autonomy','model','observability','local'] as const;
   const sync=()=>{
    if(Date.now()<scrollSpyLockUntil.current)return;
    const bodyRect=body.getBoundingClientRect();
@@ -231,7 +235,9 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
  const [researchProgress,setResearchProgress]=useState<ResearchProgress|null>(null);
  const researchCommands=useRef<ResearchCommands>(null);
  const pipelineCommands=useRef<PipelineCommands>(null);
- const [goals,setGoals]=useState<{id:string;direction:string;status:string;version:number}[]>([]);
+ const [goals,setGoals]=useState<{id:string;direction:string;status:string;version:number;archived_at?:string|null}[]>([]);
+ // Archived goals are hidden by default; the switch asks the server for them.
+ const [showArchived,setShowArchived]=useState(false);
  // The agent's run artifacts are fetched once by the console and shared with the
  // side rail, so the two views never disagree about what the agent has produced.
  const [agentFlow,setAgentFlow]=useState<AgentWorkflow|null>(null);
@@ -304,13 +310,23 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
  const extra=(c:Conditions)=>{setAutoResearch(c.auto_research??false);setRecruitment(c.recruitment??'unknown');setGraduation(c.graduation_year?.toString()??'');setDays(c.days_per_week?.toString()??'');setMonths(c.duration_months?.toString()??'');setSkills(c.skills?.join('、')??'');};
  const fill=(value:Goal)=>{setDirection(value.conditions.direction);setCities(value.conditions.cities.join('、'));setPolicy(value.conditions.city_policy);setJd(value.jd_text);extra(value.conditions);draftVersion.current=value.version;};
  function failure(e:unknown){if(e instanceof ApiError&&e.status===401)onAuthLost();else if(e instanceof ApiError&&e.status===400)setError('请检查意向、方向和城市长度；JD最多2800字。');else if(e instanceof ApiError&&e.status===404)setError('这个求职目标不存在，或不属于当前账号。');else setError(describeError(e));}
- async function history(){
-  const value=await api<{items:string[]}>('/api/career-goals/');
+ async function history(includeArchived=showArchived){
+  const value=await api<{items:string[]}>(`/api/career-goals/${includeArchived?'?include_archived=true':''}`);
   setIds(value.items);
   // The listing endpoint returns ids only; the switch list needs a label per goal.
-  const details=await Promise.all(value.items.slice(0,6).map(id=>api<Goal>(`/api/career-goals/${id}`).catch(()=>null)));
-  setGoals(details.filter((item):item is Goal=>Boolean(item)).map(item=>({id:item.id,direction:item.conditions.direction,status:item.status,version:item.version})));
+  const details=await Promise.all(value.items.slice(0,10).map(id=>api<Goal>(`/api/career-goals/${id}`).catch(()=>null)));
+  setGoals(details.filter((item):item is Goal=>Boolean(item)).map(item=>({id:item.id,direction:item.conditions.direction,status:item.status,version:item.version,archived_at:item.archived_at??null})));
  }
+ async function archiveGoal(item:{id:string;direction:string}, archived:boolean){
+  if(!archived&&!window.confirm(`归档「${item.direction||'未命名目标'}」？只会从列表隐藏，历史数据完好，随时可以恢复。`))return;
+  setBusy(true);setError('');
+  try{await post(`/api/career-goals/${item.id}/${archived?'unarchive':'archive'}`,{});
+   if(archived===false&&goal?.id===item.id){const value=await api<Goal>(`/api/career-goals/${item.id}`);accept(value);}
+   await history();}
+  catch(e){failure(e);}
+  finally{setBusy(false);}
+ }
+ useEffect(()=>{void history(showArchived).catch(()=>{});},[showArchived]);
  // F07Z-151 (arbiter Q3=C): a deep link names a goal. Until that read finishes the workbench must
  // not show the create form, and a failed read must not silently degrade into it either.
  const [goalLoading,setGoalLoading]=useState(false);
@@ -966,6 +982,17 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
      </nav>}
      {goal&&progress&&!careerHandoff&&shouldExplainOptionalStages(progress)&&
       <p className="fine-print d-progress-hint" data-testid="progress-optional-hint">{OPTIONAL_STAGE_HINT}</p>}
+     {goal?.archived_at&&<div className="notice d-archived-notice" role="status" data-testid="current-goal-archived">
+      <strong>当前目标已归档</strong>
+      <p>它只是从默认列表里隐藏，历史数据完好。你可以随时恢复，或切回一个活跃目标继续。</p>
+      <div className="d-set-actions">
+       <button type="button" className="secondary" disabled={busy}
+        onClick={()=>void archiveGoal({id:goal.id,direction:goal.conditions.direction},true)}>恢复这个目标</button>
+       {goals.some(item=>!item.archived_at&&item.id!==goal.id)&&
+        <button type="button" className="text-button" disabled={busy}
+         onClick={()=>void choose(goals.find(item=>!item.archived_at&&item.id!==goal.id)!.id)}>切回活跃目标</button>}
+      </div>
+     </div>}
      {!goalRoutePending&&<div className="d-workbench">
       <aside className="d-workbench-left" aria-label="运行详情与原始记录">
        <details className="d-side-details d-coordinator-details" id="agent-rail" open>
@@ -1025,16 +1052,28 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
         <p className="muted" style={{margin:'4px 0 0'}}>场次 {activeSession.id.slice(0,8)} · 已出 {activeSession.questions} 题 / {activeSession.answers} 答</p>
         <button type="button" className="d-btn-soft d-side-action" onClick={primaryAction}>继续这场<span aria-hidden="true">→</span></button>
        </section>}
-       {goals.length>1&&<section className="card d-card">
-        <div className="d-card-head"><h2>其他目标</h2><button type="button" className="text-button" disabled={busy} onClick={newGoal}>新建</button></div>
-        <div className="d-goal-list">
-         {goals.filter(item=>item.id!==goal?.id).slice(0,4).map(item=>
-          <button key={item.id} type="button" className="d-goal-item" title={item.direction||'未命名目标'} onClick={()=>void choose(item.id)}>
-           <span>{item.direction||'未命名目标'}</span>
-           <small>{phases[item.status]??item.status}</small>
-          </button>)}
-        </div>
-       </section>}
+        {(goals.length>1||showArchived)&&<section className="card d-card" data-testid="goal-manager">
+         <div className="d-card-head"><h2>其他目标</h2>
+          <div className="d-goal-head-actions">
+           <label className="fine-print d-check-row"><input type="checkbox" data-testid="show-archived"
+            checked={showArchived} onChange={event=>setShowArchived(event.target.checked)}/>显示已归档</label>
+           <button type="button" className="text-button" disabled={busy} onClick={newGoal}>新建</button>
+          </div></div>
+         <div className="d-goal-list">
+          {goals.filter(item=>item.id!==goal?.id).slice(0,6).map(item=>
+           <div key={item.id} className="d-goal-item is-row">
+            <button type="button" className="d-goal-open" title={item.direction||'未命名目标'} onClick={()=>void choose(item.id)}>
+             <span>{item.direction||'未命名目标'}</span>
+             <small>{phases[item.status]??item.status}</small>
+             {item.archived_at&&<span className="tag" data-testid={`goal-archived-${item.id}`}>已归档</span>}
+            </button>
+            <button type="button" className="text-button" disabled={busy}
+             data-testid={`goal-${item.archived_at?'unarchive':'archive'}-${item.id}`}
+             onClick={()=>void archiveGoal(item,Boolean(item.archived_at))}>
+             {item.archived_at?'恢复':'归档'}</button>
+           </div>)}
+         </div>
+        </section>}
        <AgentArtifacts workflow={agentFlow} onOpenPane={openAgentPane} onNewGoal={newGoal} compact/>
       </aside>
      </div>}
@@ -1125,7 +1164,7 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
         focusSection={materialsFocus.section} focusVisit={materialsFocus.visit}/>
       :<div className="d-settings-layout">
        <nav className="d-settings-nav" aria-label="通用设置分组导航">
-        {([['appearance','外观与账号'],['autonomy','Agent 自治与定制'],['model','模型与费用安全'],['local','本机数据与关于']] as const).map(([key,label])=>
+        {([['appearance','外观与账号'],['autonomy','Agent 自治与定制'],['model','模型与费用安全'],['observability','可观测性与用量'],['local','本机数据与关于']] as const).map(([key,label])=>
          <button key={key} type="button" className={`d-settings-nav-btn${activeSettingGroup===key?' is-active':''}`}
           onClick={()=>jumpSettingGroup(key)}>{label}</button>)}
        </nav>
@@ -1185,6 +1224,16 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
         </div>
        </section>
 
+       <section id="settings-observability" className={`d-settings-master${activeSettingGroup==='observability'?' is-focused':''}`} aria-labelledby="master-observability-title">
+        <header className="d-settings-master-head">
+         <h2 id="master-observability-title">可观测性与用量</h2>
+         <p>本机 Trace 瀑布流、多模型性能与你的调用账本汇总（只读）</p>
+        </header>
+        <div className="d-settings-master-body">
+         <ObservabilityPanel/>
+        </div>
+       </section>
+
        <section id="settings-local" className={`d-settings-master${activeSettingGroup==='local'?' is-focused':''}`} aria-labelledby="master-local-title">
         <header className="d-settings-master-head">
          <h2 id="master-local-title">本机数据与关于</h2>
@@ -1213,6 +1262,7 @@ export function CareerPanel({userId,onAuthLost,variant='web',accountName,account
           </>
           :<p className="fine-print">浏览器里读不到本机目录；桌面版会在这里给出配置目录与日志目录，并能直接打开。</p>}
         </section>
+        <DataBackupPanel/>
         <section className="d-set-group" data-testid="about-version">
          <h3>关于本版本</h3>
          <div className="d-set-row"><span>版本</span><span className="val d-num">{__APP_VERSION__} · 预览版</span></div>

@@ -1,0 +1,18 @@
+# Build context exclusions for the production image.
+.git
+.private
+.env
+.env.*
+!.env.example
+.venv
+.bootstrap
+.uv-cache
+**/node_modules
+**/__pycache__
+browser-out-*
+verify/
+docs/records/
+fixtures/private/
+test-results/
+.pytest_cache
+*.bundle
